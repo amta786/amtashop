@@ -1,0 +1,459 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { User, CartItem, Product, Coupon, Order } from '../types';
+
+export type Currency = 'USD' | 'EUR' | 'INR';
+export type Language = 'en' | 'hi' | 'ar';
+export type AppView = 'home' | 'products' | 'product-details' | 'checkout' | 'orders' | 'admin' | 'seller';
+
+interface AppContextType {
+  user: User | null;
+  cart: CartItem[];
+  wishlist: string[];
+  currency: Currency;
+  language: Language;
+  theme: 'light' | 'dark';
+  currentView: AppView;
+  selectedProductId: string | null;
+  searchQuery: string;
+  selectedCategory: string | null;
+  savedForLater: CartItem[];
+  
+  // Translation
+  t: (key: string) => string;
+  
+  // Setters/Actions
+  login: (user: User) => void;
+  logout: () => void;
+  updateUserAddress: (address: any) => void;
+  addToCart: (productId: string, variant: Record<string, string>, quantity?: number) => void;
+  removeFromCart: (productId: string, variant: Record<string, string>) => void;
+  updateCartQuantity: (productId: string, variant: Record<string, string>, quantity: number) => void;
+  saveForLaterItem: (productId: string, variant: Record<string, string>) => void;
+  moveToCartFromLater: (productId: string, variant: Record<string, string>) => void;
+  clearCart: () => void;
+  toggleWishlist: (productId: string) => void;
+  setCurrency: (curr: Currency) => void;
+  setLanguage: (lang: Language) => void;
+  setTheme: (theme: 'light' | 'dark') => void;
+  setView: (view: AppView, productId?: string | null) => void;
+  setSearchQuery: (q: string) => void;
+  setSelectedCategory: (cat: string | null) => void;
+  formatPrice: (price: number) => string;
+}
+
+const translations = {
+  en: {
+    'nav.search': 'Search premium tech, apparel & more...',
+    'nav.categories': 'Categories',
+    'nav.wishlist': 'Wishlist',
+    'nav.cart': 'Cart',
+    'nav.orders': 'My Orders',
+    'nav.admin': 'Admin Portal',
+    'nav.seller': 'Seller Studio',
+    'nav.login': 'Sign In',
+    'nav.logout': 'Sign Out',
+    'home.hero.title': 'The Next Generation of Curated Living',
+    'home.hero.subtitle': 'Experience artisanal craft, professional gear, and high-performance electronics seamlessly engineered for the modern home.',
+    'home.hero.cta': 'Explore Catalog',
+    'home.trending': 'Trending Products',
+    'home.flash': 'Flash Sale',
+    'home.arrivals': 'New Arrivals',
+    'home.newsletter.title': 'Join the Craft Circular',
+    'home.newsletter.subtitle': 'Receive curations, restock alerts, and exclusive coupon updates straight to your inbox.',
+    'home.newsletter.placeholder': 'Enter your email address',
+    'home.newsletter.button': 'Subscribe',
+    'product.add_to_cart': 'Add to Cart',
+    'product.buy_now': 'Buy Now',
+    'product.variants': 'Select Variants',
+    'product.specifications': 'Specifications',
+    'product.shipping': 'Shipping & Returns',
+    'product.in_stock': 'In Stock',
+    'product.out_of_stock': 'Out of Stock',
+    'product.verified': 'Verified Purchase',
+    'product.write_review': 'Write a Review',
+    'cart.title': 'Shopping Cart',
+    'cart.empty': 'Your shopping cart is currently empty.',
+    'cart.subtotal': 'Subtotal',
+    'cart.shipping': 'Shipping',
+    'cart.tax': 'Est. Tax',
+    'cart.discount': 'Discount',
+    'cart.total': 'Total',
+    'cart.coupon': 'Apply Coupon Code',
+    'cart.coupon_btn': 'Apply',
+    'cart.save_later': 'Save for Later',
+    'cart.move_cart': 'Move to Cart',
+    'cart.checkout_btn': 'Proceed to Checkout',
+    'checkout.title': 'Checkout Securely',
+    'checkout.shipping': 'Shipping Address',
+    'checkout.billing': 'Billing Address',
+    'checkout.payment': 'Payment Method',
+    'checkout.pay_now': 'Authorize Payment',
+    'checkout.success': 'Thank you! Your payment has been authorized.',
+    'checkout.order_id': 'Order Ref',
+    'checkout.tracking': 'Track Shipment'
+  },
+  hi: {
+    'nav.search': 'प्रीमियम टेक, कपड़े और अन्य खोजें...',
+    'nav.categories': 'श्रेणियाँ',
+    'nav.wishlist': 'इच्छा-सूची',
+    'nav.cart': 'कार्ट',
+    'nav.orders': 'मेरे ऑर्डर',
+    'nav.admin': 'एडमिन पोर्टल',
+    'nav.seller': 'विक्रेता स्टूडियो',
+    'nav.login': 'लॉग इन करें',
+    'nav.logout': 'लॉग आउट',
+    'home.hero.title': 'क्यूरेटेड लिविंग की अगली पीढ़ी',
+    'home.hero.subtitle': 'आधुनिक घरों के लिए विशेष रूप से तैयार किए गए शानदार टेक, हस्तशिल्प और प्रीमियम कपड़ों का अनुभव करें।',
+    'home.hero.cta': 'कैटलॉग देखें',
+    'home.trending': 'लोकप्रिय उत्पाद',
+    'home.flash': 'फ्लैश सेल',
+    'home.arrivals': 'नए आगमन',
+    'home.newsletter.title': 'क्राफ्ट सर्कुलर से जुड़ें',
+    'home.newsletter.subtitle': 'सीधे अपने इनबॉक्स में नए उत्पाद अपडेट, छूट कूपन और विशेष समाचार प्राप्त करें।',
+    'home.newsletter.placeholder': 'अपना ईमेल पता दर्ज करें',
+    'home.newsletter.button': 'सदस्य बनें',
+    'product.add_to_cart': 'कार्ट में जोड़ें',
+    'product.buy_now': 'अभी खरीदें',
+    'product.variants': 'वेरिएंट चुनें',
+    'product.specifications': 'विशेष विवरण',
+    'product.shipping': 'शिपिंग और वापसी',
+    'product.in_stock': 'स्टॉक में उपलब्ध',
+    'product.out_of_stock': 'आउट ऑफ स्टॉक',
+    'product.verified': 'सत्यापित खरीद',
+    'product.write_review': 'समीक्षा लिखें',
+    'cart.title': 'शॉपिंग कार्ट',
+    'cart.empty': 'आपका शॉपिंग कार्ट अभी खाली है।',
+    'cart.subtotal': 'उपयोगिता',
+    'cart.shipping': 'शिपिंग शुल्क',
+    'cart.tax': 'अनुमानित टैक्स',
+    'cart.discount': 'छूट',
+    'cart.total': 'कुल योग',
+    'cart.coupon': 'कूपन कोड लागू करें',
+    'cart.coupon_btn': 'लागू करें',
+    'cart.save_later': 'बाद के लिए सहेजें',
+    'cart.move_cart': 'कार्ट में भेजें',
+    'cart.checkout_btn': 'चेकआउट पर जाएं',
+    'checkout.title': 'सुरक्षित चेकआउट',
+    'checkout.shipping': 'शिपिंग पता',
+    'checkout.billing': 'बिलिंग पता',
+    'checkout.payment': 'भुगतान विधि',
+    'checkout.pay_now': 'भुगतान अधिकृत करें',
+    'checkout.success': 'धन्यवाद! आपका भुगतान अधिकृत हो गया है।',
+    'checkout.order_id': 'ऑर्डर संदर्भ',
+    'checkout.tracking': 'ऑर्डर ट्रैक करें'
+  },
+  ar: {
+    'nav.search': 'ابحث عن أحدث المنتجات التقنية، والملابس...',
+    'nav.categories': 'الفئات',
+    'nav.wishlist': 'المفضلة',
+    'nav.cart': 'عربة التسوق',
+    'nav.orders': 'طلباتي',
+    'nav.admin': 'لوحة المسؤول',
+    'nav.seller': 'ستوديو البائع',
+    'nav.login': 'تسجيل الدخول',
+    'nav.logout': 'تسجيل الخروج',
+    'home.hero.title': 'الجيل القادم من العيش الراقي',
+    'home.hero.subtitle': 'اختبر الأجهزة المصنوعة يدويًا، والأدوات المهنية، والإلكترونيات عالية الأداء المصممة للمنازل العصرية.',
+    'home.hero.cta': 'تصفح الدليل',
+    'home.trending': 'المنتجات الرائجة',
+    'home.flash': 'عروض خاطفة',
+    'home.arrivals': 'وصل حديثاً',
+    'home.newsletter.title': 'انضم إلى نشرتنا الإخبارية',
+    'home.newsletter.subtitle': 'احصل على تحديثات المنتجات الحصرية، وتنبيهات إعادة التخزين والخصومات مباشرة في بريدك.',
+    'home.newsletter.placeholder': 'أدخل عنوان بريدك الإلكتروني',
+    'home.newsletter.button': 'اشتراك',
+    'product.add_to_cart': 'أضف إلى السلة',
+    'product.buy_now': 'اشترِ الآن',
+    'product.variants': 'اختر الخيارات',
+    'product.specifications': 'المواصفات',
+    'product.shipping': 'الشحن والإرجاع',
+    'product.in_stock': 'متوفر في المخزون',
+    'product.out_of_stock': 'نفذت الكمية',
+    'product.verified': 'عملية شراء مؤكدة',
+    'product.write_review': 'كتابة تقييم',
+    'cart.title': 'عربة التسوق',
+    'cart.empty': 'عربة التسوق الخاصة بك فارغة حالياً.',
+    'cart.subtotal': 'المجموع الفرعي',
+    'cart.shipping': 'تكاليف الشحن',
+    'cart.tax': 'الضريبة التقديرية',
+    'cart.discount': 'الخصم',
+    'cart.total': 'المجموع الإجمالي',
+    'cart.coupon': 'أدخل رمز القسيمة',
+    'cart.coupon_btn': 'تطبيق',
+    'cart.save_later': 'حفظ لوقت لاحق',
+    'cart.move_cart': 'نقل إلى السلة',
+    'cart.checkout_btn': 'الذهاب للدفع',
+    'checkout.title': 'الدفع الآمن',
+    'checkout.shipping': 'عنوان الشحن',
+    'checkout.billing': 'عنوان الدفع',
+    'checkout.payment': 'طريقة الدفع',
+    'checkout.pay_now': 'تأكيد الدفع والطلب',
+    'checkout.success': 'نشكرك! تمت عملية الدفع والتأكيد بنجاح.',
+    'checkout.order_id': 'مرجع الطلب',
+    'checkout.tracking': 'تتبع الشحنة'
+  }
+};
+
+const AppContext = createContext<AppContextType | undefined>(undefined);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [wishlist, setWishlist] = useState<string[]>([]);
+  const [savedForLater, setSavedForLater] = useState<CartItem[]>([]);
+  const [currency, setCurrencyState] = useState<Currency>('USD');
+  const [language, setLanguageState] = useState<Language>('en');
+  const [theme, setThemeState] = useState<'light' | 'dark'>('light');
+  const [currentView, setView] = useState<AppView>('home');
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+
+  // Initialize state from localstorage
+  useEffect(() => {
+    const savedUser = localStorage.getItem('eco_user');
+    const savedCart = localStorage.getItem('eco_cart');
+    const savedWish = localStorage.getItem('eco_wishlist');
+    const savedLater = localStorage.getItem('eco_saved_later');
+    const savedCurr = localStorage.getItem('eco_currency');
+    const savedLang = localStorage.getItem('eco_lang');
+    const savedTheme = localStorage.getItem('eco_theme');
+
+    if (savedUser) setUser(JSON.parse(savedUser));
+    if (savedCart) setCart(JSON.parse(savedCart));
+    if (savedWish) setWishlist(JSON.parse(savedWish));
+    if (savedLater) setSavedForLater(JSON.parse(savedLater));
+    if (savedCurr) setCurrencyState(savedCurr as Currency);
+    if (savedLang) setLanguageState(savedLang as Language);
+    if (savedTheme) {
+      setThemeState(savedTheme as 'light' | 'dark');
+    }
+  }, []);
+
+  // Set RTL direction dynamically based on Arabic language
+  useEffect(() => {
+    if (language === 'ar') {
+      document.documentElement.dir = 'rtl';
+      document.documentElement.lang = 'ar';
+    } else {
+      document.documentElement.dir = 'ltr';
+      document.documentElement.lang = 'en';
+    }
+  }, [language]);
+
+  // Set theme body classes
+  useEffect(() => {
+    if (theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [theme]);
+
+  const login = (newUser: User) => {
+    setUser(newUser);
+    localStorage.setItem('eco_user', JSON.stringify(newUser));
+  };
+
+  const logout = () => {
+    setUser(null);
+    localStorage.removeItem('eco_user');
+    setView('home');
+  };
+
+  const updateUserAddress = (address: any) => {
+    if (!user) return;
+    const updatedUser = {
+      ...user,
+      addresses: [...(user.addresses || []), address]
+    };
+    setUser(updatedUser);
+    localStorage.setItem('eco_user', JSON.stringify(updatedUser));
+  };
+
+  const setCurrency = (curr: Currency) => {
+    setCurrencyState(curr);
+    localStorage.setItem('eco_currency', curr);
+  };
+
+  const setLanguage = (lang: Language) => {
+    setLanguageState(lang);
+    localStorage.setItem('eco_lang', lang);
+  };
+
+  const setTheme = (t: 'light' | 'dark') => {
+    setThemeState(t);
+    localStorage.setItem('eco_theme', t);
+  };
+
+  const navigateToView = (view: AppView, productId: string | null = null) => {
+    setView(view);
+    setSelectedProductId(productId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Cart operations
+  const addToCart = (productId: string, variant: Record<string, string>, quantity: number = 1) => {
+    const nextCart = [...cart];
+    const existingIndex = nextCart.findIndex(
+      (item) =>
+        item.productId === productId &&
+        JSON.stringify(item.variant) === JSON.stringify(variant)
+    );
+
+    if (existingIndex > -1) {
+      nextCart[existingIndex].quantity += quantity;
+    } else {
+      nextCart.push({ productId, variant, quantity });
+    }
+
+    setCart(nextCart);
+    localStorage.setItem('eco_cart', JSON.stringify(nextCart));
+  };
+
+  const removeFromCart = (productId: string, variant: Record<string, string>) => {
+    const nextCart = cart.filter(
+      (item) =>
+        !(item.productId === productId && JSON.stringify(item.variant) === JSON.stringify(variant))
+    );
+    setCart(nextCart);
+    localStorage.setItem('eco_cart', JSON.stringify(nextCart));
+  };
+
+  const updateCartQuantity = (productId: string, variant: Record<string, string>, quantity: number) => {
+    if (quantity <= 0) {
+      removeFromCart(productId, variant);
+      return;
+    }
+
+    const nextCart = cart.map((item) => {
+      if (item.productId === productId && JSON.stringify(item.variant) === JSON.stringify(variant)) {
+        return { ...item, quantity };
+      }
+      return item;
+    });
+
+    setCart(nextCart);
+    localStorage.setItem('eco_cart', JSON.stringify(nextCart));
+  };
+
+  const saveForLaterItem = (productId: string, variant: Record<string, string>) => {
+    // Remove from cart
+    const activeItem = cart.find(
+      (item) => item.productId === productId && JSON.stringify(item.variant) === JSON.stringify(variant)
+    );
+    if (!activeItem) return;
+
+    const nextCart = cart.filter(
+      (item) => !(item.productId === productId && JSON.stringify(item.variant) === JSON.stringify(variant))
+    );
+    setCart(nextCart);
+    localStorage.setItem('eco_cart', JSON.stringify(nextCart));
+
+    // Add to saved
+    const nextLater = [...savedForLater, activeItem];
+    setSavedForLater(nextLater);
+    localStorage.setItem('eco_saved_later', JSON.stringify(nextLater));
+  };
+
+  const moveToCartFromLater = (productId: string, variant: Record<string, string>) => {
+    const activeItem = savedForLater.find(
+      (item) => item.productId === productId && JSON.stringify(item.variant) === JSON.stringify(variant)
+    );
+    if (!activeItem) return;
+
+    // Remove from saved
+    const nextLater = savedForLater.filter(
+      (item) => !(item.productId === productId && JSON.stringify(item.variant) === JSON.stringify(variant))
+    );
+    setSavedForLater(nextLater);
+    localStorage.setItem('eco_saved_later', JSON.stringify(nextLater));
+
+    // Add to cart
+    addToCart(productId, variant, activeItem.quantity);
+  };
+
+  const clearCart = () => {
+    setCart([]);
+    localStorage.removeItem('eco_cart');
+  };
+
+  // Wishlist operations
+  const toggleWishlist = (productId: string) => {
+    let nextWish = [...wishlist];
+    if (nextWish.includes(productId)) {
+      nextWish = nextWish.filter((id) => id !== productId);
+    } else {
+      nextWish.push(productId);
+    }
+    setWishlist(nextWish);
+    localStorage.setItem('eco_wishlist', JSON.stringify(nextWish));
+  };
+
+  // Helper for translating
+  const t = (key: string): string => {
+    const langSet = translations[language] || translations['en'];
+    return (langSet as any)[key] || (translations['en'] as any)[key] || key;
+  };
+
+  // Price conversion rates (using standard constant mock values)
+  const formatPrice = (usdAmount: number): string => {
+    if (currency === 'EUR') {
+      const amt = usdAmount * 0.92;
+      return `€${amt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    } else if (currency === 'INR') {
+      const amt = usdAmount * 83.50;
+      return `₹${amt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+    return `$${usdAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        user,
+        cart,
+        wishlist,
+        savedForLater,
+        currency,
+        language,
+        theme,
+        currentView,
+        selectedProductId,
+        searchQuery,
+        selectedCategory,
+        t,
+        login,
+        logout,
+        updateUserAddress,
+        addToCart,
+        removeFromCart,
+        updateCartQuantity,
+        saveForLaterItem,
+        moveToCartFromLater,
+        clearCart,
+        toggleWishlist,
+        setCurrency,
+        setLanguage,
+        setTheme,
+        setView: navigateToView,
+        setSearchQuery,
+        setSelectedCategory,
+        formatPrice
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export const useApp = () => {
+  const context = useContext(AppContext);
+  if (!context) throw new Error('useApp must be used inside AppProvider');
+  return context;
+};

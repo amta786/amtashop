@@ -1,0 +1,303 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
+import firebaseConfig from '../../firebase-applet-config.json';
+
+// Initialize Firebase App gracefully (prevent double-init)
+const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+const auth = getAuth(app);
+
+const provider = new GoogleAuthProvider();
+provider.addScope('https://www.googleapis.com/auth/spreadsheets');
+provider.addScope('https://www.googleapis.com/auth/drive.file');
+
+let isSigningIn = false;
+let cachedAccessToken: string | null = localStorage.getItem('google_sheets_token');
+
+export const initAuth = (
+  onAuthSuccess?: (user: User, token: string) => void,
+  onAuthFailure?: () => void
+) => {
+  return onAuthStateChanged(auth, async (user: User | null) => {
+    if (user) {
+      if (cachedAccessToken) {
+        if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
+      } else if (!isSigningIn) {
+        cachedAccessToken = null;
+        if (onAuthFailure) onAuthFailure();
+      }
+    } else {
+      cachedAccessToken = null;
+      if (onAuthFailure) onAuthFailure();
+    }
+  });
+};
+
+export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error('Failed to get access token from Firebase Auth');
+    }
+
+    cachedAccessToken = credential.accessToken;
+    localStorage.setItem('google_sheets_token', cachedAccessToken);
+    return { user: result.user, accessToken: cachedAccessToken };
+  } catch (error: any) {
+    console.error('Sign in error:', error);
+    throw error;
+  } finally {
+    isSigningIn = false;
+  }
+};
+
+export const getAccessToken = async (): Promise<string | null> => {
+  return cachedAccessToken || localStorage.getItem('google_sheets_token');
+};
+
+export const logoutGoogle = async () => {
+  await auth.signOut();
+  cachedAccessToken = null;
+  localStorage.removeItem('google_sheets_token');
+  localStorage.removeItem('apex_craft_sheet_id');
+};
+
+/**
+ * Create or append order details to Google Spreadsheet
+ */
+export const saveOrderToSheet = async (order: any): Promise<string | null> => {
+  const token = await getAccessToken();
+  if (!token) {
+    console.warn('Google Access Token is not available. Skipping Google Sheets export.');
+    return null;
+  }
+
+  try {
+    // 1. Find or Create Spreadsheet
+    let spreadsheetId = localStorage.getItem('apex_craft_sheet_id');
+    
+    if (!spreadsheetId) {
+      // Search Drive for an existing "Apex Craft Orders" spreadsheet
+      const searchUrl = `https://www.googleapis.com/drive/v3/files?q=name='Apex Craft Orders' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`;
+      const searchRes = await fetch(searchUrl, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      
+      if (searchRes.ok) {
+        const searchData = await searchRes.json();
+        if (searchData.files && searchData.files.length > 0) {
+          spreadsheetId = searchData.files[0].id;
+          localStorage.setItem('apex_craft_sheet_id', spreadsheetId!);
+        }
+      }
+    }
+
+    // 2. If it still doesn't exist, create a new spreadsheet
+    if (!spreadsheetId) {
+      console.log('Creating new Google Spreadsheet: Apex Craft Orders');
+      const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          properties: {
+            title: 'Apex Craft Orders'
+          },
+          sheets: [
+            {
+              properties: {
+                title: 'Orders'
+              }
+            }
+          ]
+        })
+      });
+
+      if (!createRes.ok) {
+        throw new Error('Failed to create new spreadsheet');
+      }
+
+      const createData = await createRes.json();
+      spreadsheetId = createData.spreadsheetId;
+      localStorage.setItem('apex_craft_sheet_id', spreadsheetId!);
+
+      // Initialize headers
+      const headers = [
+        'Order ID',
+        'Date',
+        'Customer Name',
+        'Customer Email',
+        'Total Amount',
+        'Payment Method',
+        'Payment Status',
+        'Order Status',
+        'Carrier',
+        'Tracking Number',
+        'Items (Name x Qty)'
+      ];
+
+      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Orders!A1:K1?valueInputOption=USER_ENTERED`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          values: [headers]
+        })
+      });
+    }
+
+    // 3. Format order row
+    const itemsStr = order.items
+      .map((item: any) => `${item.name} (${item.quantity})`)
+      .join(', ');
+
+    const dateStr = order.createdAt ? new Date(order.createdAt).toLocaleString() : new Date().toLocaleString();
+
+    const rowValue = [
+      order.orderId || order.id,
+      dateStr,
+      order.address?.name || order.shippingAddress?.name || 'Guest User',
+      order.guestEmail || order.shippingAddress?.email || 'guest@gmail.com',
+      order.total || order.totalAmount,
+      order.paymentMethod || 'Credit Card',
+      order.paymentStatus || 'paid',
+      order.orderStatus || 'processing',
+      order.trackingCarrier || 'Pending',
+      order.trackingNumber || 'Pending',
+      itemsStr
+    ];
+
+    // Append to sheet
+    const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Orders!A:K:append?valueInputOption=USER_ENTERED`;
+    const appendRes = await fetch(appendUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        values: [rowValue]
+      })
+    });
+
+    if (!appendRes.ok) {
+      const errText = await appendRes.text();
+      throw new Error(`Failed to append row to Google Sheet: ${errText}`);
+    }
+
+    console.log('Successfully saved order to Google Sheets!', spreadsheetId);
+    return spreadsheetId;
+  } catch (err) {
+    console.error('Error saving order to Google Sheets:', err);
+    return null;
+  }
+};
+
+/**
+ * Update order details in Google Spreadsheet
+ */
+export const updateOrderInSheet = async (order: any): Promise<boolean> => {
+  const token = await getAccessToken();
+  if (!token) {
+    console.warn('Google Access Token is not available. Skipping Google Sheets update.');
+    return false;
+  }
+
+  try {
+    const spreadsheetId = localStorage.getItem('apex_craft_sheet_id');
+    if (!spreadsheetId) {
+      console.warn('No spreadsheet ID found in localStorage.');
+      return false;
+    }
+
+    // 1. Fetch current values of sheet
+    const range = 'Orders!A:K';
+    const getRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (!getRes.ok) {
+      throw new Error('Failed to fetch spreadsheet rows');
+    }
+
+    const getData = await getRes.json();
+    const rows: any[][] = getData.values || [];
+    if (rows.length === 0) {
+      return false;
+    }
+
+    // 2. Find row matching Order ID
+    const targetId = order.orderId || order.id;
+    let rowIndex = -1;
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i][0] === targetId) {
+        rowIndex = i;
+        break;
+      }
+    }
+
+    if (rowIndex === -1) {
+      console.warn(`Order ID ${targetId} not found in Google Sheets.`);
+      return false;
+    }
+
+    // 3. Format item names & description string
+    const itemsStr = order.items
+      ? order.items.map((item: any) => `${item.name} (${item.quantity})`).join(', ')
+      : rows[rowIndex][10] || '';
+
+    const dateStr = order.createdAt ? new Date(order.createdAt).toLocaleString() : rows[rowIndex][1];
+
+    // Build the updated row matching the exact headers format
+    const updatedRow = [
+      targetId,
+      dateStr,
+      order.address?.name || order.shippingAddress?.name || rows[rowIndex][2] || 'Guest User',
+      order.guestEmail || order.shippingAddress?.email || rows[rowIndex][3] || 'guest@gmail.com',
+      order.total || order.totalAmount || rows[rowIndex][4],
+      order.paymentMethod || rows[rowIndex][5] || 'Credit Card',
+      order.paymentStatus || rows[rowIndex][6] || 'paid',
+      order.orderStatus || rows[rowIndex][7] || 'processing',
+      order.trackingCarrier || rows[rowIndex][8] || 'Pending',
+      order.trackingNumber || rows[rowIndex][9] || 'Pending',
+      itemsStr
+    ];
+
+    // 4. Update the exact row in Google Sheet
+    // rowIndex is 0-indexed, so Google Sheets row number is rowIndex + 1
+    const rowNumber = rowIndex + 1;
+    const updateUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Orders!A${rowNumber}:K${rowNumber}?valueInputOption=USER_ENTERED`;
+    const updateRes = await fetch(updateUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        values: [updatedRow]
+      })
+    });
+
+    if (!updateRes.ok) {
+      const errText = await updateRes.text();
+      throw new Error(`Failed to update row in Google Sheet: ${errText}`);
+    }
+
+    console.log(`Successfully updated Order ${targetId} in Google Sheets row ${rowNumber}!`);
+    return true;
+  } catch (err) {
+    console.error('Error updating order in Google Sheets:', err);
+    return false;
+  }
+};
+

@@ -1,0 +1,169 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+export interface Address {
+  id: string;
+  name: string;
+  street: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  phone: string;
+  type: 'shipping' | 'billing';
+}
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  password?: string;
+  role: 'customer' | 'seller' | 'admin';
+  avatar: string;
+  phone?: string;
+  addresses: Address[];
+  createdAt: string;
+}
+
+export interface ProductVariant {
+  name: string;
+  options: string[];
+}
+
+export interface ShippingInfo {
+  weight: number;
+  dimensions: string;
+  estimatedDays: string;
+  returnPolicy: string;
+  cost: number;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  description: string;
+  images: string[];
+  price: number;
+  discount: number; // percentage
+  category: string;
+  brand: string;
+  sku: string;
+  stock: number;
+  rating: number;
+  reviewsCount: number;
+  tags: string[];
+  specifications: Record<string, string>;
+  variants: ProductVariant[];
+  shippingInfo: ShippingInfo;
+  sellerId?: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  image: string;
+  description: string;
+}
+
+export interface CartItem {
+  productId: string;
+  variant: Record<string, string>;
+  quantity: number;
+}
+
+export interface Cart {
+  userId: string | null;
+  items: CartItem[];
+}
+
+export interface ReviewReply {
+  userName: string;
+  comment: string;
+  date: string;
+}
+
+export interface Review {
+  id: string;
+  productId: string;
+  userId: string;
+  userName: string;
+  rating: number;
+  title: string;
+  comment: string;
+  date: string;
+  verifiedPurchase: boolean;
+  likes: number;
+  replies: ReviewReply[];
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  type: 'percentage' | 'flat' | 'bogo' | 'free_shipping';
+  value: number;
+  minPurchase: number;
+  expiryDate: string;
+  active: boolean;
+  usageLimit: number;
+  usageCount: number;
+}
+
+export interface OrderItem {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  variant: Record<string, string>;
+  image: string;
+}
+
+export interface OrderTrackingStep {
+  status: string;
+  date: string;
+  description: string;
+}
+
+export interface Order {
+  id: string;
+  userId: string | null;
+  guestEmail?: string;
+  items: OrderItem[];
+  shippingAddress: Address;
+  billingAddress: Address;
+  paymentMethod: string;
+  paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded';
+  orderStatus: 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'returned';
+  couponApplied: string | null;
+  discountAmount: number;
+  taxAmount: number;
+  shippingCost: number;
+  totalAmount: number;
+  trackingNumber: string | null;
+  trackingCarrier: string | null;
+  trackingHistory: OrderTrackingStep[];
+  createdAt: string;
+}
+
+export interface AnalyticsSummary {
+  revenue: number;
+  salesCount: number;
+  usersCount: number;
+  ordersCount: number;
+  conversionRate: number;
+  recentOrders: Order[];
+  topProducts: {
+    id: string;
+    name: string;
+    sales: number;
+    revenue: number;
+    image: string;
+  }[];
+  monthlySales: {
+    month: string;
+    sales: number;
+    revenue: number;
+  }[];
+}

@@ -1,0 +1,578 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { useApp } from '../context/AppContext';
+import { Product, Review } from '../types';
+import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft } from 'lucide-react';
+
+export const ProductDetails: React.FC = () => {
+  const {
+    selectedProductId,
+    setView,
+    user,
+    addToCart,
+    wishlist,
+    toggleWishlist,
+    formatPrice,
+    t
+  } = useApp();
+
+  const [product, setProduct] = useState<Product | null>(null);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [activeImage, setActiveImage] = useState('');
+  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+  const [quantity, setQuantity] = useState(1);
+  const [loading, setLoading] = useState(true);
+
+  // Review Form States
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewTitle, setReviewTitle] = useState('');
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedProductId) return;
+    
+    setLoading(true);
+    // Fetch product details
+    fetch(`/api/products/${selectedProductId}`)
+      .then((res) => {
+        if (!res.ok) throw new Error('Product not found');
+        return res.json();
+      })
+      .then((data: Product) => {
+        setProduct(data);
+        setActiveImage(data.images[0]);
+        
+        // Setup initial default variants
+        const initialVars: Record<string, string> = {};
+        if (data.variants && data.variants.length > 0) {
+          data.variants.forEach((v) => {
+            if (v.options && v.options.length > 0) {
+              initialVars[v.name] = v.options[0];
+            }
+          });
+        }
+        setSelectedVariants(initialVars);
+      })
+      .catch((err) => console.error(err));
+
+    // Fetch product reviews
+    fetch(`/api/reviews/${selectedProductId}`)
+      .then((res) => res.json())
+      .then((data: Review[]) => setReviews(data))
+      .catch((err) => console.error(err))
+      .finally(() => setLoading(false));
+  }, [selectedProductId]);
+
+  if (loading) {
+    return (
+      <div className="py-16 text-center">
+        <div className="h-12 w-12 border-4 border-neutral-900 border-t-transparent dark:border-white rounded-full animate-spin mx-auto mb-4" />
+        <p className="text-sm text-neutral-500">Retrieving product craft sheets...</p>
+      </div>
+    );
+  }
+
+  if (!product) {
+    return (
+      <div className="py-16 text-center">
+        <p className="text-lg font-bold text-neutral-900 dark:text-white">Product not found.</p>
+        <button onClick={() => setView('home')} className="mt-4 px-4 py-2 bg-neutral-900 text-white rounded-lg">
+          Return to Catalog
+        </button>
+      </div>
+    );
+  }
+
+  const isStarred = wishlist.includes(product.id);
+  const finalPrice = product.price * (1 - product.discount / 100);
+
+  const handleVariantChange = (variantName: string, option: string) => {
+    setSelectedVariants((prev) => ({
+      ...prev,
+      [variantName]: option
+    }));
+  };
+
+  const handleAddToCart = () => {
+    addToCart(product.id, selectedVariants, quantity);
+  };
+
+  const handleLikeReview = async (reviewId: string) => {
+    try {
+      const res = await fetch(`/api/reviews/${reviewId}/like`, { method: 'POST' });
+      if (res.ok) {
+        const updatedReview = await res.json();
+        setReviews(reviews.map(r => r.id === reviewId ? updatedReview : r));
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      alert('You must be logged in to post reviews.');
+      return;
+    }
+
+    setSubmittingReview(true);
+    setReviewSuccess(null);
+
+    try {
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: product.id,
+          userId: user.id,
+          userName: user.name,
+          rating: reviewRating,
+          title: reviewTitle,
+          comment: reviewComment
+        })
+      });
+
+      if (!res.ok) throw new Error('Failed to post review');
+
+      const data = await res.json();
+      setReviews([data, ...reviews]);
+      setReviewTitle('');
+      setReviewComment('');
+      setReviewSuccess('Thank you! Your verified-purchase review was recorded and integrated.');
+      
+      // Update local product reviews counts
+      setProduct({
+        ...product,
+        reviewsCount: product.reviewsCount + 1,
+        rating: parseFloat(((product.rating * product.reviewsCount + reviewRating) / (product.reviewsCount + 1)).toFixed(1))
+      });
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  return (
+    <div className="py-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" id={`product-details-${product.id}`}>
+      
+      {/* Back button */}
+      <button
+        onClick={() => setView('home')}
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 mb-6 cursor-pointer"
+        id="btn-back-to-home"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back to Catalog
+      </button>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
+        {/* Left: Gallery Panel */}
+        <div className="space-y-4">
+          <div className="relative aspect-square overflow-hidden rounded-3xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-800">
+            <img
+              src={activeImage}
+              alt={product.name}
+              className="h-full w-full object-cover object-center transition-all duration-300"
+            />
+          </div>
+          
+          <div className="flex gap-3 overflow-x-auto pb-2">
+            {product.images.map((img, idx) => (
+              <button
+                key={idx}
+                onClick={() => setActiveImage(img)}
+                className={`relative h-20 w-20 overflow-hidden rounded-xl bg-neutral-100 border transition-all cursor-pointer shrink-0 ${
+                  activeImage === img ? 'border-neutral-900 dark:border-white ring-1 ring-neutral-950' : 'border-neutral-200 hover:border-neutral-400 dark:border-neutral-700'
+                }`}
+              >
+                <img src={img} alt={`Thumbnail ${idx}`} className="h-full w-full object-cover" />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Right: Info Panel */}
+        <div className="flex flex-col justify-between">
+          <div className="space-y-4">
+            <div>
+              <span className="text-xs font-mono font-bold tracking-widest text-neutral-400 uppercase">
+                {product.brand}
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-bold font-sans tracking-tight text-neutral-900 dark:text-neutral-100 mt-1">
+                {product.name}
+              </h2>
+            </div>
+
+            {/* Rating summary */}
+            <div className="flex items-center gap-2 border-b border-neutral-100 dark:border-neutral-800 pb-4">
+              <div className="flex text-yellow-400">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Star
+                    key={i}
+                    className={`h-4 w-4 ${i < Math.floor(product.rating) ? 'fill-current' : ''}`}
+                  />
+                ))}
+              </div>
+              <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                {product.rating.toFixed(1)} rating
+              </span>
+              <span className="text-neutral-300 dark:text-neutral-700">|</span>
+              <span className="text-xs text-neutral-500 font-medium">
+                {product.reviewsCount} Customer Reviews
+              </span>
+            </div>
+
+            {/* Pricing Section */}
+            <div className="py-2 flex items-baseline gap-3">
+              <span className="text-2xl font-black font-mono text-neutral-900 dark:text-neutral-100">
+                {formatPrice(finalPrice)}
+              </span>
+              {product.discount > 0 && (
+                <>
+                  <span className="text-sm font-semibold text-neutral-400 line-through font-mono">
+                    {formatPrice(product.price)}
+                  </span>
+                  <span className="text-xs font-bold text-red-500 bg-red-50 dark:bg-red-950/20 px-2 py-0.5 rounded">
+                    Save {product.discount}%
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Product description */}
+            <p className="text-neutral-600 dark:text-neutral-400 text-sm leading-relaxed">
+              {product.description}
+            </p>
+
+            {/* Variants Selector */}
+            {product.variants && product.variants.map((v) => (
+              <div key={v.name} className="space-y-2 py-2">
+                <span className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 uppercase tracking-wider font-mono">
+                  {v.name}: {selectedVariants[v.name]}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {v.options.map((opt) => {
+                    const isSelected = selectedVariants[v.name] === opt;
+                    return (
+                      <button
+                        key={opt}
+                        onClick={() => handleVariantChange(v.name, opt)}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-neutral-900 border-neutral-900 text-white dark:bg-white dark:border-white dark:text-neutral-950 font-bold'
+                            : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+
+            {/* Actions & Inventory */}
+            <div className="py-4 border-t border-neutral-100 dark:border-neutral-800 space-y-4">
+              <div className="flex items-center gap-4">
+                {/* Quantity selection */}
+                <div className="flex items-center border border-neutral-200 dark:border-neutral-700 rounded-lg overflow-hidden">
+                  <button
+                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                    className="px-3 py-1.5 text-sm font-bold bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100"
+                  >
+                    -
+                  </button>
+                  <span className="px-4 text-xs font-mono font-bold text-neutral-800 dark:text-neutral-200">
+                    {quantity}
+                  </span>
+                  <button
+                    onClick={() => setQuantity(Math.min(product.stock, quantity + 1))}
+                    className="px-3 py-1.5 text-sm font-bold bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100"
+                  >
+                    +
+                  </button>
+                </div>
+
+                {/* Stock Tag */}
+                <div className="text-xs">
+                  {product.stock > 0 ? (
+                    <span className="text-green-600 dark:text-green-400 font-semibold">
+                      ● In Stock ({product.stock} units available)
+                    </span>
+                  ) : (
+                    <span className="text-red-500 font-semibold">
+                      ● Out of Stock
+                    </span>
+                  )}
+                  <p className="text-[10px] text-neutral-400 uppercase tracking-wider font-mono mt-0.5">SKU: {product.sku}</p>
+                </div>
+              </div>
+
+              <div className="flex gap-4">
+                <button
+                  onClick={handleAddToCart}
+                  disabled={product.stock === 0}
+                  className="flex-1 py-3 px-6 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-neutral-100 dark:hover:bg-neutral-200 dark:text-neutral-950 font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-black/10 disabled:opacity-40"
+                >
+                  <ShoppingCart className="h-4 w-4" />
+                  {t('product.add_to_cart')}
+                </button>
+
+                <button
+                  onClick={() => toggleWishlist(product.id)}
+                  className={`p-3 rounded-xl border transition cursor-pointer ${
+                    isStarred
+                      ? 'bg-red-50 dark:bg-red-950/20 text-red-500 border-red-200'
+                      : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+                  }`}
+                  title="Toggle Wishlist"
+                >
+                  <Heart className={`h-5 w-5 ${isStarred ? 'fill-current' : ''}`} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Shipping estimates and warranty badges */}
+          <div className="bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl p-4 border border-neutral-100 dark:border-neutral-800/60 mt-4 space-y-3">
+            <div className="flex items-start gap-3">
+              <Truck className="h-4 w-4 text-neutral-600 dark:text-neutral-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
+                  Reliable Carrier Shipping Support
+                </p>
+                <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                  Est. Delivery: <span className="font-semibold text-neutral-700 dark:text-neutral-300">{product.shippingInfo.estimatedDays}</span> (Standard Rate: {product.shippingInfo.cost === 0 ? 'FREE' : formatPrice(product.shippingInfo.cost)})
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="h-4 w-4 text-neutral-600 dark:text-neutral-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
+                  Full Return Policy & Specifications Guarantee
+                </p>
+                <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                  {product.shippingInfo.returnPolicy}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Section: Specifications Tab */}
+      <div className="mt-16 border-t border-neutral-200 dark:border-neutral-800 pt-8">
+        <h3 className="text-lg font-bold font-sans tracking-tight text-neutral-900 dark:text-neutral-100 mb-4">
+          {t('product.specifications')}
+        </h3>
+        <div className="max-w-3xl overflow-hidden rounded-xl border border-neutral-100 dark:border-neutral-800">
+          <table className="w-full text-left text-xs text-neutral-600 dark:text-neutral-400 border-collapse">
+            <tbody>
+              {Object.entries(product.specifications).map(([key, value], idx) => (
+                <tr
+                  key={key}
+                  className={`border-b border-neutral-100 dark:border-neutral-800/60 ${idx % 2 === 0 ? 'bg-neutral-50/50 dark:bg-neutral-800/20' : 'bg-white dark:bg-neutral-900'}`}
+                >
+                  <td className="px-6 py-3 font-semibold text-neutral-950 dark:text-neutral-200 w-1/3">
+                    {key}
+                  </td>
+                  <td className="px-6 py-3">
+                    {value}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Section: Reviews Panel */}
+      <div className="mt-16 border-t border-neutral-200 dark:border-neutral-800 pt-8 max-w-4xl">
+        <div className="flex flex-col md:flex-row gap-12">
+          {/* Reviews Rating Stats Column */}
+          <div className="w-full md:w-1/3 space-y-4">
+            <h3 className="text-lg font-bold font-sans tracking-tight text-neutral-900 dark:text-white">
+              Customer Feedback
+            </h3>
+            
+            <div className="bg-neutral-50 dark:bg-neutral-800/30 p-6 rounded-2xl border border-neutral-100 dark:border-neutral-800 text-center">
+              <span className="text-4xl font-extrabold font-sans text-neutral-900 dark:text-white">
+                {product.rating.toFixed(1)}
+              </span>
+              <p className="text-xs text-neutral-400 font-medium mt-1">out of 5.0 stars</p>
+              
+              <div className="flex justify-center text-yellow-400 my-2">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Star
+                    key={i}
+                    className={`h-4 w-4 ${i < Math.round(product.rating) ? 'fill-current' : ''}`}
+                  />
+                ))}
+              </div>
+              <p className="text-[11px] text-neutral-500 font-semibold">{reviews.length} total votes</p>
+            </div>
+            
+            {/* Review form block */}
+            {user ? (
+              <div className="space-y-3 pt-2">
+                <h4 className="text-sm font-bold text-neutral-800 dark:text-neutral-200">
+                  {t('product.write_review')}
+                </h4>
+                {reviewSuccess && (
+                  <div className="p-3 text-xs bg-green-50 dark:bg-green-950/30 text-green-600 dark:text-green-400 rounded-lg border border-green-100 dark:border-green-900/40">
+                    {reviewSuccess}
+                  </div>
+                )}
+                <form onSubmit={handleSubmitReview} className="space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-neutral-500 uppercase tracking-wider font-mono mb-1">Rating</label>
+                    <div className="flex gap-1 text-yellow-400">
+                      {[1, 2, 3, 4, 5].map((starValue) => (
+                        <button
+                          key={starValue}
+                          type="button"
+                          onClick={() => setReviewRating(starValue)}
+                          className="p-1 hover:scale-110 transition cursor-pointer"
+                        >
+                          <Star className={`h-5 w-5 ${starValue <= reviewRating ? 'fill-current' : ''}`} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  
+                  <div>
+                    <input
+                      type="text"
+                      required
+                      value={reviewTitle}
+                      onChange={(e) => setReviewTitle(e.target.value)}
+                      placeholder="Summarize your experience..."
+                      className="w-full px-3 py-1.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div>
+                    <textarea
+                      required
+                      rows={3}
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Share details about performance, packaging, or speed..."
+                      className="w-full px-3 py-1.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submittingReview}
+                    className="w-full py-1.5 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 font-semibold text-xs rounded-lg hover:bg-neutral-800 transition cursor-pointer"
+                  >
+                    {submittingReview ? 'Recording...' : 'Submit Verified Review'}
+                  </button>
+                </form>
+              </div>
+            ) : (
+              <p className="text-[11px] text-neutral-400 text-center italic py-2">
+                Sign in to post a verified customer review.
+              </p>
+            )}
+          </div>
+
+          {/* Review List Column */}
+          <div className="flex-1 space-y-6">
+            <h3 className="text-lg font-bold font-sans tracking-tight text-neutral-900 dark:text-white">
+              Verified Buyer Logs ({reviews.length})
+            </h3>
+            
+            {reviews.length === 0 ? (
+              <p className="text-xs text-neutral-400 italic">No buyer reviews recorded yet.</p>
+            ) : (
+              <div className="space-y-4">
+                {reviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="p-4 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800/80 shadow-xs space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-2">
+                        <div className="h-7 w-7 rounded-full bg-neutral-200 dark:bg-neutral-800 flex items-center justify-center text-xs font-bold text-neutral-700 dark:text-neutral-300 uppercase">
+                          {rev.userName.slice(0, 2)}
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-neutral-900 dark:text-neutral-100">{rev.userName}</p>
+                          <p className="text-[10px] text-neutral-400">{new Date(rev.date).toLocaleDateString()}</p>
+                        </div>
+                      </div>
+                      
+                      <div className="flex text-yellow-400">
+                        {Array.from({ length: 5 }).map((_, i) => (
+                          <Star
+                            key={i}
+                            className={`h-3 w-3 ${i < rev.rating ? 'fill-current' : ''}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Verified purchase tag */}
+                    {rev.verifiedPurchase && (
+                      <div className="inline-flex items-center gap-1 text-[10px] text-green-600 dark:text-green-400 font-bold bg-green-50 dark:bg-green-950/20 px-2 py-0.5 rounded-md">
+                        <BadgeCheck className="h-3.5 w-3.5 text-green-500" />
+                        <span>{t('product.verified')}</span>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <h4 className="text-xs font-bold text-neutral-800 dark:text-neutral-200">{rev.title}</h4>
+                      <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                        {rev.comment}
+                      </p>
+                    </div>
+
+                    {/* Footer likes and reply */}
+                    <div className="flex items-center gap-4 pt-1 text-[11px] font-semibold text-neutral-400">
+                      <button
+                        onClick={() => handleLikeReview(rev.id)}
+                        className="flex items-center gap-1 hover:text-neutral-900 dark:hover:text-white cursor-pointer transition"
+                      >
+                        <ThumbsUp className="h-3.5 w-3.5" />
+                        Helpful ({rev.likes})
+                      </button>
+                    </div>
+
+                    {/* Replies */}
+                    {rev.replies && rev.replies.map((rep, rIdx) => (
+                      <div
+                        key={rIdx}
+                        className="ml-6 p-3 rounded-lg bg-neutral-50 dark:bg-neutral-800/40 border-l-2 border-neutral-400 dark:border-neutral-600 space-y-1"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <MessageSquare className="h-3 w-3 text-neutral-400" />
+                          <span className="text-[10px] font-bold text-neutral-800 dark:text-neutral-200">{rep.userName}</span>
+                          <span className="text-[9px] text-neutral-400">{new Date(rep.date).toLocaleDateString()}</span>
+                        </div>
+                        <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                          {rep.comment}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

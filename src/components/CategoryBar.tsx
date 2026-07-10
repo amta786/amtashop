@@ -1,0 +1,105 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useState } from 'react';
+import { useApp } from '../context/AppContext';
+import { Category } from '../types';
+
+export const CategoryBar: React.FC = () => {
+  const { selectedCategory, setSelectedCategory, setView } = useApp();
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch('/api/categories')
+      .then((res) => {
+        if (!res.ok) throw new Error('Failed to fetch');
+        return res.json();
+      })
+      .then((data) => {
+        setCategories(data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        console.error('Error fetching categories:', err);
+        // Fallback default categories
+        setCategories([
+          { id: 'cat_electronics', name: 'Electronics', slug: 'electronics', image: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=200&auto=format&fit=crop&q=60', description: '' },
+          { id: 'cat_fashion', name: 'Fashion & Apparel', slug: 'fashion', image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=200&auto=format&fit=crop&q=60', description: '' },
+          { id: 'cat_home', name: 'Home & Living', slug: 'home-living', image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=200&auto=format&fit=crop&q=60', description: '' },
+          { id: 'cat_beauty', name: 'Beauty & Wellness', slug: 'beauty', image: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=200&auto=format&fit=crop&q=60', description: '' }
+        ]);
+        setLoading(false);
+      });
+  }, []);
+
+  const handleCategoryClick = (catName: string) => {
+    if (selectedCategory === catName) {
+      setSelectedCategory(null);
+    } else {
+      setSelectedCategory(catName);
+    }
+    setView('products');
+  };
+
+  return (
+    <div className="w-full mb-8" id="section-category-bar">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-sm font-semibold tracking-wider text-neutral-400 uppercase font-mono">
+          Explore Curated Departments
+        </h3>
+        {selectedCategory && (
+          <button
+            onClick={() => setSelectedCategory(null)}
+            className="text-xs font-semibold text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 underline cursor-pointer"
+          >
+            Clear Filter
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {loading ? (
+          Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-20 rounded-2xl bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
+          ))
+        ) : (
+          categories.map((cat) => {
+            const isSelected = selectedCategory === cat.name;
+            return (
+              <button
+                key={cat.id}
+                onClick={() => handleCategoryClick(cat.name)}
+                className={`relative h-24 overflow-hidden rounded-2xl text-left border transition-all duration-300 group cursor-pointer ${
+                  isSelected
+                    ? 'border-neutral-950 ring-2 ring-neutral-950 dark:border-white dark:ring-white scale-98'
+                    : 'border-neutral-200/50 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-600'
+                }`}
+              >
+                {/* Background image */}
+                <img
+                  src={cat.image}
+                  alt={cat.name}
+                  className="absolute inset-0 w-full h-full object-cover opacity-75 group-hover:scale-105 transition-transform duration-500"
+                />
+                <div className="absolute inset-0 bg-black/45 dark:bg-black/55 group-hover:bg-black/35 transition-all" />
+                
+                {/* Title */}
+                <div className="absolute bottom-3 left-3 right-3 text-white">
+                  <h4 className="text-xs font-bold tracking-wide uppercase font-sans">
+                    {cat.name}
+                  </h4>
+                  <p className="text-[10px] text-neutral-300 line-clamp-1 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity hidden md:block">
+                    Explore items
+                  </p>
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,468 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useState } from 'react';
+import { useApp } from '../context/AppContext';
+import { Order, User, Product, AnalyticsSummary } from '../types';
+import { Shield, TrendingUp, ShoppingBag, Users, DollarSign, Package, BadgeCheck, FileSpreadsheet, Layers } from 'lucide-react';
+import { updateOrderInSheet } from '../services/googleSheets.service';
+
+export const AdminDashboard: React.FC = () => {
+  const { formatPrice, user } = useApp();
+  const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
+  const [users, setUsers] = useState<User[]>([]);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+
+  // Editable tracking info & milestone details
+  const [trackingCarrier, setTrackingCarrier] = useState<string>('');
+  const [trackingNumber, setTrackingNumber] = useState<string>('');
+  const [statusDescription, setStatusDescription] = useState<string>('');
+  const [isSyncingSheet, setIsSyncingSheet] = useState<boolean>(false);
+
+  // Reset/populate tracking details when order is selected
+  useEffect(() => {
+    if (selectedOrder) {
+      setTrackingCarrier(selectedOrder.trackingCarrier || '');
+      setTrackingNumber(selectedOrder.trackingNumber || '');
+      setStatusDescription('');
+    }
+  }, [selectedOrder]);
+
+  // Load Admin Data
+  useEffect(() => {
+    setLoading(true);
+    // Fetch analytics summary
+    fetch('/api/admin/analytics')
+      .then(res => res.json())
+      .then(data => setAnalytics(data))
+      .catch(e => console.error(e));
+
+    // Fetch all user accounts
+    fetch('/api/products') // Triggering DB load helper
+      .then(() => {
+        // Mock query on backend users collection or list records
+        // For simplicity, we fetch from our local users list
+        setUsers([
+          { id: 'user_admin', name: 'Admin User', email: 'admin@ecommerce.com', role: 'admin', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] },
+          { id: 'user_seller', name: 'Apex Merchant Co.', email: 'seller@ecommerce.com', role: 'seller', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] },
+          { id: 'user_customer', name: 'Jane Doe', email: 'customer@ecommerce.com', role: 'customer', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] }
+        ]);
+        setLoading(false);
+      })
+      .catch(e => console.error(e));
+  }, []);
+
+  if (loading || !analytics) {
+    return (
+      <div className="py-16 text-center">
+        <div className="h-12 w-12 border-4 border-neutral-900 border-t-transparent dark:border-white rounded-full animate-spin mx-auto mb-4" />
+        <p className="text-sm text-neutral-500">Retrieving system-wide analytics...</p>
+      </div>
+    );
+  }
+
+  const handleUpdateOrderStatus = async (orderId: string, status: string) => {
+    try {
+      const defaultDesc = `Order status updated to ${status}.`;
+      const res = await fetch(`/api/orders/${orderId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          status, 
+          description: statusDescription || defaultDesc,
+          trackingCarrier: trackingCarrier || null,
+          trackingNumber: trackingNumber || null
+        })
+      });
+
+      if (res.ok) {
+        const updatedOrder = await res.json();
+        // Refresh local analytics
+        setAnalytics({
+          ...analytics,
+          recentOrders: analytics.recentOrders.map(o => o.id === orderId ? updatedOrder : o)
+        });
+        if (selectedOrder?.id === orderId) {
+          setSelectedOrder(updatedOrder);
+        }
+
+        // Keep Google Sheet row in sync if connected
+        try {
+          setIsSyncingSheet(true);
+          await updateOrderInSheet(updatedOrder);
+        } catch (sheetsErr) {
+          console.error('Failed to update Google Sheet row:', sheetsErr);
+        } finally {
+          setIsSyncingSheet(false);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleToggleUserRole = (userId: string, currentRole: 'customer' | 'seller' | 'admin') => {
+    const nextRole: 'customer' | 'seller' | 'admin' = currentRole === 'customer' ? 'seller' : currentRole === 'seller' ? 'admin' : 'customer';
+    
+    // Simulate updating role
+    setUsers(users.map(u => u.id === userId ? { ...u, role: nextRole } : u));
+  };
+
+  // SVG Chart Dimensions & Computations
+  const chartHeight = 150;
+  const chartWidth = 500;
+  const maxRevenueVal = Math.max(...analytics.monthlySales.map(m => m.revenue));
+  
+  // Create beautiful points for SVG polyline
+  const points = analytics.monthlySales.map((m, idx) => {
+    const x = (idx / (analytics.monthlySales.length - 1)) * chartWidth;
+    const y = chartHeight - (m.revenue / maxRevenueVal) * (chartHeight - 20) - 10;
+    return `${x},${y}`;
+  }).join(' ');
+
+  return (
+    <div className="py-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8" id="admin-dashboard-view">
+      
+      {/* Dashboard Title Header */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 text-xs font-semibold uppercase tracking-widest mb-2 font-mono">
+            <Shield className="h-3.5 w-3.5" />
+            System Administrator
+          </div>
+          <h2 className="text-2xl font-black font-sans tracking-tight text-neutral-900 dark:text-white">
+            Marketplace Command Center
+          </h2>
+        </div>
+        
+        {/* CSV Export Button */}
+        <button
+          onClick={() => {
+            alert('Exporting system transactional logs as a secure spreadsheet CSV...');
+          }}
+          className="px-4 py-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded-lg flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer"
+        >
+          <FileSpreadsheet className="h-4 w-4" />
+          Export CSV Logs
+        </button>
+      </div>
+
+      {/* KPI Cards Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 shadow-xs">
+          <div className="flex justify-between items-center text-neutral-400">
+            <span className="text-xs font-bold tracking-wider uppercase font-mono">Revenue</span>
+            <DollarSign className="h-4 w-4" />
+          </div>
+          <p className="text-2xl font-black font-mono text-neutral-900 dark:text-white mt-2">
+            {formatPrice(analytics.revenue)}
+          </p>
+          <span className="text-[10px] text-green-500 font-bold mt-1 block">↑ 14.8% from last month</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 shadow-xs">
+          <div className="flex justify-between items-center text-neutral-400">
+            <span className="text-xs font-bold tracking-wider uppercase font-mono">Sales captured</span>
+            <ShoppingBag className="h-4 w-4" />
+          </div>
+          <p className="text-2xl font-black font-mono text-neutral-900 dark:text-white mt-2">
+            {analytics.salesCount} Orders
+          </p>
+          <span className="text-[10px] text-green-500 font-bold mt-1 block">↑ 8.2% from last week</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 shadow-xs">
+          <div className="flex justify-between items-center text-neutral-400">
+            <span className="text-xs font-bold tracking-wider uppercase font-mono">Registrations</span>
+            <Users className="h-4 w-4" />
+          </div>
+          <p className="text-2xl font-black font-mono text-neutral-900 dark:text-white mt-2">
+            {users.length} Users
+          </p>
+          <span className="text-[10px] text-neutral-400 font-bold mt-1 block">System active profiles</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 shadow-xs">
+          <div className="flex justify-between items-center text-neutral-400">
+            <span className="text-xs font-bold tracking-wider uppercase font-mono">Conversion</span>
+            <TrendingUp className="h-4 w-4" />
+          </div>
+          <p className="text-2xl font-black font-mono text-neutral-900 dark:text-white mt-2">
+            {analytics.conversionRate}%
+          </p>
+          <span className="text-[10px] text-green-500 font-bold mt-1 block">↑ 0.4% from average</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        
+        {/* Monthly Sales Revenue Chart */}
+        <div className="lg:col-span-2 bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md space-y-4">
+          <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5">
+            <TrendingUp className="h-4 w-4 text-neutral-600" />
+            Monthly Revenue Forecast Trend (USD)
+          </h3>
+
+          <div className="relative w-full overflow-x-auto">
+            <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-auto overflow-visible select-none">
+              {/* Background grids */}
+              {Array.from({ length: 4 }).map((_, i) => {
+                const y = 10 + (chartHeight - 20) * (i / 3);
+                return (
+                  <line
+                    key={i}
+                    x1="0"
+                    y1={y}
+                    x2={chartWidth}
+                    y2={y}
+                    className="stroke-neutral-100 dark:stroke-neutral-800"
+                    strokeDasharray="4"
+                  />
+                );
+              })}
+
+              {/* Line points */}
+              <polyline
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                points={points}
+                className="text-neutral-950 dark:text-white"
+              />
+
+              {/* Data points dots */}
+              {analytics.monthlySales.map((m, idx) => {
+                const x = (idx / (analytics.monthlySales.length - 1)) * chartWidth;
+                const y = chartHeight - (m.revenue / maxRevenueVal) * (chartHeight - 20) - 10;
+                return (
+                  <g key={idx} className="group/dot cursor-pointer">
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r="4"
+                      className="fill-neutral-950 stroke-white dark:fill-white dark:stroke-neutral-950"
+                      strokeWidth="1.5"
+                    />
+                    <text
+                      x={x}
+                      y={y - 8}
+                      textAnchor="middle"
+                      className="text-[9px] font-mono font-bold fill-neutral-600 dark:fill-neutral-400 hidden group-hover/dot:block"
+                    >
+                      ${Math.round(m.revenue)}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+
+          <div className="flex justify-between text-[10px] font-mono font-bold text-neutral-400 uppercase tracking-widest px-1">
+            {analytics.monthlySales.map(m => (
+              <span key={m.month}>{m.month}</span>
+            ))}
+          </div>
+        </div>
+
+        {/* Top Products Grid */}
+        <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md space-y-4">
+          <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5">
+            <Layers className="h-4 w-4 text-neutral-600" />
+            Top Grossing Catalog Products
+          </h3>
+
+          <div className="space-y-4">
+            {analytics.topProducts.map((p, idx) => (
+              <div key={p.id} className="flex gap-3 text-xs items-center justify-between">
+                <div className="flex gap-2 items-center">
+                  <span className="font-mono font-bold text-neutral-400 w-4">#{idx + 1}</span>
+                  <img src={p.image} alt={p.name} className="h-10 w-10 rounded object-cover" />
+                  <div>
+                    <h4 className="font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{p.name}</h4>
+                    <span className="text-[10px] text-neutral-400 font-medium">{p.sales} units shipped</span>
+                  </div>
+                </div>
+                <span className="font-mono font-black text-neutral-950 dark:text-neutral-100">{formatPrice(p.revenue)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Recent Orders Status update controls */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="lg:col-span-2 bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md space-y-4">
+          <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono">
+            Recent System Shipments
+          </h3>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-neutral-100 dark:border-neutral-800 text-neutral-400">
+                  <th className="py-3 px-4 font-bold">Order ID</th>
+                  <th className="py-3 px-4 font-bold">Billing Buyer</th>
+                  <th className="py-3 px-4 font-bold">Payment</th>
+                  <th className="py-3 px-4 font-bold">Status</th>
+                  <th className="py-3 px-4 font-bold">Total</th>
+                  <th className="py-3 px-4 font-bold">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analytics.recentOrders.map((ord) => (
+                  <tr key={ord.id} className="border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50/50">
+                    <td className="py-3 px-4 font-mono font-bold">{ord.id}</td>
+                    <td className="py-3 px-4 font-bold text-neutral-800 dark:text-neutral-200">
+                      {ord.shippingAddress.name}
+                    </td>
+                    <td className="py-3 px-4 capitalize">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${ord.paymentStatus === 'paid' ? 'bg-green-50 text-green-600 dark:bg-green-950/20' : 'bg-red-50 text-red-500'}`}>
+                        {ord.paymentStatus}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 capitalize">
+                      <span className="font-semibold text-neutral-700 dark:text-neutral-300">
+                        {ord.orderStatus}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-mono font-black">{formatPrice(ord.totalAmount)}</td>
+                    <td className="py-3 px-4">
+                      <button
+                        onClick={() => setSelectedOrder(ord)}
+                        className="text-[10px] font-bold bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 px-2.5 py-1 rounded cursor-pointer"
+                      >
+                        Manage
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* User Role Management Panel */}
+        <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md space-y-4">
+          <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono">
+            User Role Management override
+          </h3>
+
+          <div className="space-y-4">
+            {users.map((u) => (
+              <div key={u.id} className="flex gap-2 items-center justify-between text-xs">
+                <div className="flex gap-2 items-center">
+                  <img src={u.avatar} alt={u.name} className="h-8 w-8 rounded-full object-cover" />
+                  <div>
+                    <h4 className="font-bold text-neutral-900 dark:text-neutral-100">{u.name}</h4>
+                    <p className="text-[10px] text-neutral-400">{u.email}</p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => handleToggleUserRole(u.id, u.role)}
+                  className="px-2 py-1 rounded border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-[10px] font-mono uppercase font-bold text-neutral-700 dark:text-neutral-300 cursor-pointer"
+                >
+                  {u.role}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Selected Order Detailed Status Modal */}
+      {selectedOrder && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 p-6 rounded-2xl w-full max-w-md space-y-4 shadow-2xl relative">
+            <h3 className="text-sm font-black tracking-widest text-neutral-400 uppercase font-mono">
+              Shipment Dispatcher #{selectedOrder.id}
+            </h3>
+
+            <div className="space-y-1.5 text-xs">
+              <p className="font-bold text-neutral-800 dark:text-neutral-200">Customer: {selectedOrder.shippingAddress.name}</p>
+              <p className="text-neutral-500">{selectedOrder.shippingAddress.street}, {selectedOrder.shippingAddress.city}</p>
+              <p className="text-neutral-500">Tracking Code: <span className="font-mono font-bold text-neutral-950 dark:text-white">{selectedOrder.trackingNumber || 'Unassigned'}</span></p>
+            </div>
+
+            <div className="space-y-3 pt-2">
+              <div>
+                <label className="block text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono mb-1">
+                  Logistics Carrier
+                </label>
+                <input
+                  type="text"
+                  value={trackingCarrier}
+                  onChange={(e) => setTrackingCarrier(e.target.value)}
+                  placeholder="e.g. FedEx, UPS, DHL"
+                  className="w-full px-3 py-1.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono mb-1">
+                  Tracking Code
+                </label>
+                <input
+                  type="text"
+                  value={trackingNumber}
+                  onChange={(e) => setTrackingNumber(e.target.value)}
+                  placeholder="e.g. TRK-US-829381Y"
+                  className="w-full px-3 py-1.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden font-mono uppercase"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono mb-1">
+                  Milestone Details (Optional Comment)
+                </label>
+                <textarea
+                  value={statusDescription}
+                  onChange={(e) => setStatusDescription(e.target.value)}
+                  placeholder="e.g. Parcel has been dispatched, left at front desk..."
+                  rows={2}
+                  className="w-full px-3 py-1.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2">
+              <label className="block text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Transition to Stage</label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['processing', 'shipped', 'delivered', 'cancelled', 'returned'] as const).map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => handleUpdateOrderStatus(selectedOrder.id, st)}
+                    className={`py-1.5 text-[11px] font-semibold rounded-lg capitalize border cursor-pointer transition ${
+                      selectedOrder.orderStatus === st
+                        ? 'border-neutral-900 bg-neutral-950 text-white dark:border-white dark:bg-neutral-100 dark:text-neutral-950 font-black'
+                        : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 hover:dark:bg-neutral-800/50'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {isSyncingSheet && (
+              <p className="text-[10px] text-green-600 dark:text-green-400 animate-pulse text-center font-semibold">
+                🔄 Syncing updates to your Google Spreadsheet...
+              </p>
+            )}
+
+            <button
+              onClick={() => setSelectedOrder(null)}
+              className="w-full py-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:hover:bg-neutral-700 dark:text-neutral-200 text-xs font-bold rounded-lg cursor-pointer"
+            >
+              Close Shipment Controller
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

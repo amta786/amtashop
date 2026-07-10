@@ -1,0 +1,805 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { useApp } from '../context/AppContext';
+import { Product, Address, Coupon, Order } from '../types';
+import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft } from 'lucide-react';
+import { getAccessToken, googleSignIn, saveOrderToSheet } from '../services/googleSheets.service';
+
+export const CheckoutModal: React.FC = () => {
+  const {
+    cart,
+    user,
+    currency,
+    formatPrice,
+    clearCart,
+    setView,
+    t
+  } = useApp();
+
+  const [step, setStep] = useState<1 | 2 | 3>(1); // 1: Address, 2: Carrier, 3: Payment
+  const [products, setProducts] = useState<Record<string, Product>>({});
+  const [coupon, setCoupon] = useState<Coupon | null>(null);
+
+  // Address Details Form
+  const [shippingAddress, setShippingAddress] = useState<Address>({
+    id: '',
+    name: user?.name || '',
+    street: user?.addresses?.[0]?.street || '',
+    city: user?.addresses?.[0]?.city || '',
+    state: user?.addresses?.[0]?.state || '',
+    postalCode: user?.addresses?.[0]?.postalCode || '',
+    country: user?.addresses?.[0]?.country || 'United States',
+    phone: user?.phone || '',
+    type: 'shipping'
+  });
+
+  // Carrier Config
+  const [selectedCarrier, setSelectedCarrier] = useState<'Standard Shipping' | 'FedEx' | 'UPS'>('Standard Shipping');
+  const [shippingCost, setShippingCost] = useState(5.99);
+  const [carrierDays, setCarrierDays] = useState('3-5 Business Days');
+
+  // Payment Selection
+  const [paymentGateway, setPaymentGateway] = useState<'stripe' | 'razorpay' | 'paypal'>('stripe');
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+  const [upiId, setUpiId] = useState('');
+
+  // Statuses
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [completedOrder, setCompletedOrder] = useState<any | null>(null);
+
+  // Google Sheets state
+  const [isGoogleConnected, setIsGoogleConnected] = useState(false);
+  const [isSavingToSheet, setIsSavingToSheet] = useState(false);
+  const [saveSheetError, setSaveSheetError] = useState<string | null>(null);
+  const [savedSheetId, setSavedSheetId] = useState<string | null>(null);
+
+  // Check Google connection status on mount
+  useEffect(() => {
+    getAccessToken().then(token => {
+      setIsGoogleConnected(!!token);
+    });
+  }, []);
+
+  // Load active metadata
+  useEffect(() => {
+    if (cart.length === 0) return;
+
+    // Load products
+    const ids = Array.from(new Set(cart.map(i => i.productId)));
+    Promise.all(ids.map(id => fetch(`/api/products/${id}`).then(res => res.json())))
+      .then((prods: Product[]) => {
+        const prodMap: Record<string, Product> = {};
+        prods.forEach(p => {
+          if (p && p.id) prodMap[p.id] = p;
+        });
+        setProducts(prodMap);
+      })
+      .catch(e => console.error(e));
+
+    // Load coupon cached from cart
+    const cachedCoupon = localStorage.getItem('eco_applied_coupon');
+    if (cachedCoupon) {
+      setCoupon(JSON.parse(cachedCoupon));
+    }
+  }, [cart]);
+
+  // Handle Carrier Cost Recalculation
+  useEffect(() => {
+    // Call server API shipping cost calculator
+    const weightSum = cart.reduce((sum, item) => sum + (item.quantity * 0.4), 0);
+    
+    fetch('/api/shipping/calculate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        weight: weightSum,
+        state: shippingAddress.state || 'CA',
+        carrier: selectedCarrier
+      })
+    })
+      .then(res => res.json())
+      .then(data => {
+        setShippingCost(subtotal > 50 && selectedCarrier === 'Standard Shipping' ? 0 : data.cost);
+        setCarrierDays(data.estimatedDays);
+      })
+      .catch(e => console.error(e));
+  }, [selectedCarrier, shippingAddress.state]);
+
+  // Financial Summary Breakdown
+  const subtotal = cart.reduce((sum, item) => {
+    const prod = products[item.productId];
+    if (!prod) return sum;
+    const finalPrice = prod.price * (1 - prod.discount / 100);
+    return sum + (finalPrice * item.quantity);
+  }, 0);
+
+  let discountAmount = 0;
+  if (coupon) {
+    if (coupon.type === 'percentage') {
+      discountAmount = (subtotal * coupon.value) / 100;
+    } else if (coupon.type === 'flat') {
+      discountAmount = Math.min(subtotal, coupon.value);
+    }
+  }
+
+  const taxAmount = (subtotal - discountAmount) * 0.085;
+  const finalTotal = subtotal - discountAmount + taxAmount + shippingCost;
+
+  const handleNextStep = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (step < 3) {
+      setStep((prev) => (prev + 1) as any);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handlePrevStep = () => {
+    if (step > 1) {
+      setStep((prev) => (prev - 1) as any);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  // Secure checkout submit
+  const handleCheckoutSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+
+    // Convert items structure for backend
+    const itemsData = cart.map(item => {
+      const prod = products[item.productId];
+      return {
+        productId: item.productId,
+        name: prod?.name || 'Curated Product',
+        price: prod ? (prod.price * (1 - prod.discount / 100)) : 0,
+        quantity: item.quantity,
+        variant: item.variant,
+        image: prod?.images[0] || ''
+      };
+    });
+
+    try {
+      // 1. Create Order Draft on Server
+      const createRes = await fetch('/api/payments/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gateway: paymentGateway,
+          items: itemsData,
+          shippingAddress,
+          billingAddress: shippingAddress, // Simple billing address match
+          userId: user?.id || null,
+          guestEmail: user ? undefined : 'guest.buyer@gmail.com',
+          couponCode: coupon?.code || null,
+          subtotal,
+          shippingCost,
+          taxAmount,
+          discountAmount,
+          totalAmount: finalTotal
+        })
+      });
+
+      if (!createRes.ok) {
+        const data = await createRes.json();
+        throw new Error(data.message || 'Payment Order initialization failed');
+      }
+
+      const { orderId, paymentOrder } = await createRes.json();
+
+      // 2. Mock payment gateway verify transaction signature
+      const verifyRes = await fetch('/api/payments/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          paymentId: paymentOrder.id,
+          gateway: paymentGateway,
+          signature: `sig_mock_${Math.random().toString(36).substring(2, 10)}`
+        })
+      });
+
+      if (!verifyRes.ok) {
+        const data = await verifyRes.json();
+        throw new Error(data.message || 'Payment Verification failed');
+      }
+
+      const verifyData = await verifyRes.json();
+      
+      // Success completion!
+      const finalOrder = {
+        orderId,
+        trackingNumber: verifyData.trackingNumber,
+        trackingCarrier: verifyData.trackingCarrier,
+        items: itemsData,
+        address: shippingAddress,
+        total: finalTotal,
+        createdAt: new Date().toISOString()
+      };
+      
+      setCompletedOrder(finalOrder);
+
+      // Attempt to save to Google Sheet automatically if connected
+      setIsSavingToSheet(true);
+      try {
+        const sheetId = await saveOrderToSheet(finalOrder);
+        if (sheetId) {
+          setSavedSheetId(sheetId);
+        }
+      } catch (sheetsErr) {
+        console.error('Auto-saving to Google Sheets failed:', sheetsErr);
+      } finally {
+        setIsSavingToSheet(false);
+      }
+
+      clearCart();
+      localStorage.removeItem('eco_applied_coupon');
+    } catch (err: any) {
+      setError(err.message || 'Transaction authorization declined.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // If order was successfully completed, show visual invoice card!
+  if (completedOrder) {
+    return (
+      <div className="py-12 max-w-2xl mx-auto px-4" id="checkout-success-view">
+        <div className="rounded-3xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 p-8 shadow-2xl text-center space-y-6">
+          <div className="mx-auto h-16 w-16 bg-green-50 dark:bg-green-950/20 rounded-full flex items-center justify-center text-green-500 scale-110">
+            <CheckCircle className="h-10 w-10" />
+          </div>
+
+          <div className="space-y-1">
+            <h2 className="text-2xl font-black font-sans tracking-tight text-neutral-900 dark:text-white">
+              {t('checkout.success')}
+            </h2>
+            <p className="text-xs text-neutral-500">
+              An invoice email confirmation has been dispatched.
+            </p>
+          </div>
+
+          {/* Details summary */}
+          <div className="p-5 bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl border border-neutral-100 dark:border-neutral-800 text-left space-y-4">
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-neutral-400 font-semibold">{t('checkout.order_id')}</span>
+              <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100">{completedOrder.orderId}</span>
+            </div>
+            
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-neutral-400 font-semibold">Delivery Carrier</span>
+              <span className="font-sans font-bold text-neutral-900 dark:text-neutral-200">
+                {completedOrder.trackingCarrier}
+              </span>
+            </div>
+
+            <div className="flex justify-between items-center text-xs border-b border-neutral-200/50 dark:border-neutral-800 pb-3">
+              <span className="text-neutral-400 font-semibold">{t('checkout.tracking')}</span>
+              <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100">
+                {completedOrder.trackingNumber}
+              </span>
+            </div>
+
+            {/* Address */}
+            <div className="text-xs space-y-1 border-b border-neutral-200/50 dark:border-neutral-800 pb-3">
+              <span className="text-neutral-400 font-semibold block">{t('checkout.shipping')}</span>
+              <p className="font-bold text-neutral-800 dark:text-neutral-200">{completedOrder.address.name}</p>
+              <p className="text-neutral-500">{completedOrder.address.street}, {completedOrder.address.city}, {completedOrder.address.state} {completedOrder.address.postalCode}</p>
+            </div>
+
+            {/* Total */}
+            <div className="flex justify-between items-baseline text-xs">
+              <span className="text-neutral-400 font-semibold">Authorized Amount</span>
+              <span className="font-mono font-black text-sm text-neutral-950 dark:text-neutral-100">
+                {formatPrice(completedOrder.total)}
+              </span>
+            </div>
+          </div>
+
+          {/* Google Sheets Sync status */}
+          <div className="p-5 bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl border border-neutral-100 dark:border-neutral-800 text-left space-y-3">
+            <h4 className="text-xs font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5">
+              <Package className="h-4 w-4" />
+              Google Sheets Synchronization
+            </h4>
+
+            {savedSheetId ? (
+              <div className="space-y-2">
+                <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1.5 font-semibold">
+                  <CheckCircle className="h-4 w-4 shrink-0" />
+                  Order successfully backed up to your Google Sheet!
+                </p>
+                <a
+                  href={`https://docs.google.com/spreadsheets/d/${savedSheetId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-neutral-900 dark:text-white font-bold underline hover:opacity-80"
+                >
+                  Open "Apex Craft Orders" Spreadsheet
+                  <ArrowRight className="h-3 w-3" />
+                </a>
+              </div>
+            ) : isSavingToSheet ? (
+              <p className="text-xs text-neutral-500 animate-pulse">
+                Saving transaction data to Google Sheets...
+              </p>
+            ) : isGoogleConnected ? (
+              <p className="text-xs text-red-500 font-semibold">
+                {saveSheetError || "Could not synchronize. Please verify Google Drive file authorization permissions."}
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-neutral-500">
+                  Connect your Google Drive and Google Sheets to automatically export order transaction data.
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await googleSignIn();
+                      if (res) {
+                        setIsGoogleConnected(true);
+                        setIsSavingToSheet(true);
+                        const sheetId = await saveOrderToSheet(completedOrder);
+                        setIsSavingToSheet(false);
+                        if (sheetId) {
+                          setSavedSheetId(sheetId);
+                        } else {
+                          setSaveSheetError("Could not save to Google Sheet. Check API scopes.");
+                        }
+                      }
+                    } catch (err: any) {
+                      console.error(err);
+                      setSaveSheetError(err.message || "Failed to sign in with Google.");
+                    }
+                  }}
+                  className="py-2 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-lg flex items-center gap-1.5 cursor-pointer shadow-md"
+                >
+                  Connect to Google Sheets
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 pt-4">
+            <button
+              onClick={() => setView('orders')}
+              className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl transition cursor-pointer"
+            >
+              My Order Tracker
+            </button>
+            <button
+              onClick={() => setView('home')}
+              className="flex-1 py-3 px-4 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-700 dark:text-neutral-300 font-semibold text-xs rounded-xl transition"
+            >
+              Continue Shopping
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="py-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" id="checkout-view">
+      
+      {/* Back button */}
+      <button
+        onClick={() => setView('home')}
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 mb-6 cursor-pointer"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Return to Catalog
+      </button>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-12 items-start">
+        {/* Left: Interactive Multi-step Form */}
+        <div className="lg:col-span-2 space-y-6">
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 sm:p-8 shadow-xl">
+            
+            {/* Step Indicators */}
+            <div className="flex justify-between items-center mb-8 pb-6 border-b border-neutral-100 dark:border-neutral-800">
+              <div className="flex items-center gap-2">
+                <div className={`h-7 w-7 rounded-full flex items-center justify-center font-bold text-xs ${step >= 1 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-400'}`}>1</div>
+                <span className={`text-xs font-bold ${step === 1 ? 'text-neutral-900 dark:text-white' : 'text-neutral-400'}`}>Shipping</span>
+              </div>
+              <div className="h-px bg-neutral-200 dark:bg-neutral-800 flex-1 mx-3" />
+              <div className="flex items-center gap-2">
+                <div className={`h-7 w-7 rounded-full flex items-center justify-center font-bold text-xs ${step >= 2 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-400'}`}>2</div>
+                <span className={`text-xs font-bold ${step === 2 ? 'text-neutral-900 dark:text-white' : 'text-neutral-400'}`}>Delivery</span>
+              </div>
+              <div className="h-px bg-neutral-200 dark:bg-neutral-800 flex-1 mx-3" />
+              <div className="flex items-center gap-2">
+                <div className={`h-7 w-7 rounded-full flex items-center justify-center font-bold text-xs ${step >= 3 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-400'}`}>3</div>
+                <span className={`text-xs font-bold ${step === 3 ? 'text-neutral-900 dark:text-white' : 'text-neutral-400'}`}>Payment</span>
+              </div>
+            </div>
+
+            {error && (
+              <div className="mb-6 text-xs bg-red-50 text-red-600 dark:bg-red-950/20 dark:text-red-400 p-4 rounded-xl border border-red-100 dark:border-red-900/30">
+                {error}
+              </div>
+            )}
+
+            {/* STEP 1: SHIPPING ADDRESS */}
+            {step === 1 && (
+              <form onSubmit={handleNextStep} className="space-y-4">
+                <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5 mb-4">
+                  <MapPin className="h-4 w-4" />
+                  {t('checkout.shipping')}
+                </h3>
+                
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Full Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={shippingAddress.name}
+                      onChange={(e) => setShippingAddress({ ...shippingAddress, name: e.target.value })}
+                      placeholder="Jane Doe"
+                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Phone Number</label>
+                    <input
+                      type="tel"
+                      required
+                      value={shippingAddress.phone}
+                      onChange={(e) => setShippingAddress({ ...shippingAddress, phone: e.target.value })}
+                      placeholder="+1 (555) 123-4567"
+                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Street Address</label>
+                  <input
+                    type="text"
+                    required
+                    value={shippingAddress.street}
+                    onChange={(e) => setShippingAddress({ ...shippingAddress, street: e.target.value })}
+                    placeholder="742 Evergreen Terrace"
+                    className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="col-span-2">
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">City</label>
+                    <input
+                      type="text"
+                      required
+                      value={shippingAddress.city}
+                      onChange={(e) => setShippingAddress({ ...shippingAddress, city: e.target.value })}
+                      placeholder="Springfield"
+                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">State / Prov</label>
+                    <input
+                      type="text"
+                      required
+                      value={shippingAddress.state}
+                      onChange={(e) => setShippingAddress({ ...shippingAddress, state: e.target.value })}
+                      placeholder="IL"
+                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Postal Code</label>
+                    <input
+                      type="text"
+                      required
+                      value={shippingAddress.postalCode}
+                      onChange={(e) => setShippingAddress({ ...shippingAddress, postalCode: e.target.value })}
+                      placeholder="62704"
+                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full mt-6 py-3 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-black/10"
+                >
+                  Configure Delivery options
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+            )}
+
+            {/* STEP 2: DELIVERY CARRIER */}
+            {step === 2 && (
+              <form onSubmit={handleNextStep} className="space-y-4">
+                <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5 mb-4">
+                  <Truck className="h-4 w-4" />
+                  Delivery Methods
+                </h3>
+                
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCarrier('Standard Shipping')}
+                    className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition ${
+                      selectedCarrier === 'Standard Shipping'
+                        ? 'border-neutral-800 bg-neutral-50/50 dark:border-white dark:bg-neutral-800/40'
+                        : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50'
+                    }`}
+                  >
+                    <div>
+                      <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100">Standard Postal Delivery</h4>
+                      <p className="text-[10px] text-neutral-400 mt-0.5">Estimated timeline: 3-5 Business Days</p>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-200">
+                      {subtotal > 50 ? 'FREE' : formatPrice(5.99)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCarrier('UPS')}
+                    className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition ${
+                      selectedCarrier === 'UPS'
+                        ? 'border-neutral-800 bg-neutral-50/50 dark:border-white dark:bg-neutral-800/40'
+                        : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50'
+                    }`}
+                  >
+                    <div>
+                      <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100">UPS Ground Express</h4>
+                      <p className="text-[10px] text-neutral-400 mt-0.5">Estimated timeline: 2-3 Business Days</p>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-200">
+                      {formatPrice(9.99)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCarrier('FedEx')}
+                    className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition ${
+                      selectedCarrier === 'FedEx'
+                        ? 'border-neutral-800 bg-neutral-50/50 dark:border-white dark:bg-neutral-800/40'
+                        : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50'
+                    }`}
+                  >
+                    <div>
+                      <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100">FedEx Priority Overnight</h4>
+                      <p className="text-[10px] text-neutral-400 mt-0.5">Estimated timeline: 1-2 Business Days</p>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-200">
+                      {formatPrice(12.50)}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex gap-4 mt-6">
+                  <button
+                    type="button"
+                    onClick={handlePrevStep}
+                    className="flex-1 py-3 px-4 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 rounded-xl font-bold text-xs text-neutral-700 dark:text-neutral-300"
+                  >
+                    Back to Address
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-black/10"
+                  >
+                    Proceed to Payment
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* STEP 3: PAYMENT GATEWAY SELECTION */}
+            {step === 3 && (
+              <form onSubmit={handleCheckoutSubmit} className="space-y-6">
+                <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5 mb-4">
+                  <CreditCard className="h-4 w-4" />
+                  {t('checkout.payment')}
+                </h3>
+
+                {/* Gateway Strategy Choice */}
+                <div className="grid grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentGateway('stripe')}
+                    className={`py-2 text-center rounded-lg border text-xs font-bold transition ${
+                      paymentGateway === 'stripe'
+                        ? 'border-neutral-800 bg-neutral-50 dark:border-white dark:bg-neutral-800/40 text-neutral-950 dark:text-white'
+                        : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-500'
+                    }`}
+                  >
+                    Stripe
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentGateway('razorpay')}
+                    className={`py-2 text-center rounded-lg border text-xs font-bold transition ${
+                      paymentGateway === 'razorpay'
+                        ? 'border-neutral-800 bg-neutral-50 dark:border-white dark:bg-neutral-800/40 text-neutral-950 dark:text-white'
+                        : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-500'
+                    }`}
+                  >
+                    Razorpay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentGateway('paypal')}
+                    className={`py-2 text-center rounded-lg border text-xs font-bold transition ${
+                      paymentGateway === 'paypal'
+                        ? 'border-neutral-800 bg-neutral-50 dark:border-white dark:bg-neutral-800/40 text-neutral-950 dark:text-white'
+                        : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-500'
+                    }`}
+                  >
+                    PayPal
+                  </button>
+                </div>
+
+                {/* Strategy forms */}
+                {paymentGateway === 'stripe' && (
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Credit Card Number</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={19}
+                        value={cardNumber}
+                        onChange={(e) => setCardNumber(e.target.value.replace(/\D/g, '').replace(/(.{4})/g, '$1 ').trim())}
+                        placeholder="4111 2222 3333 4444"
+                        className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Expiration (MM/YY)</label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={5}
+                          value={cardExpiry}
+                          onChange={(e) => setCardExpiry(e.target.value)}
+                          placeholder="12/28"
+                          className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Security Code (CVV)</label>
+                        <input
+                          type="password"
+                          required
+                          maxLength={3}
+                          value={cardCvv}
+                          onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ''))}
+                          placeholder="321"
+                          className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {paymentGateway === 'razorpay' && (
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Unified Payment Interface ID (UPI ID)</label>
+                    <input
+                      type="text"
+                      required
+                      value={upiId}
+                      onChange={(e) => setUpiId(e.target.value)}
+                      placeholder="buyer.name@okhdfcbank"
+                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    />
+                    <p className="text-[10px] text-neutral-400 mt-1">Razorpay secure processing node will request this ID for biometric authorization.</p>
+                  </div>
+                )}
+
+                {paymentGateway === 'paypal' && (
+                  <div className="rounded-xl bg-neutral-50 dark:bg-neutral-800/40 p-4 border border-neutral-100 dark:border-neutral-800/60 text-center">
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                      Redirecting to PayPal Sandbox checkout loop to sign in to secure digital wallet.
+                    </p>
+                  </div>
+                )}
+
+                <div className="bg-neutral-50 dark:bg-neutral-800/40 rounded-xl p-3 border border-neutral-100 dark:border-neutral-800/60 flex items-center gap-2 text-[10px] text-neutral-500 font-semibold">
+                  <Shield className="h-4 w-4 text-neutral-400" />
+                  Your transaction is processed via secure TLS/SSL lines. We comply fully with PCI-DSS guidelines.
+                </div>
+
+                <div className="flex gap-4">
+                  <button
+                    type="button"
+                    onClick={handlePrevStep}
+                    className="flex-1 py-3 px-4 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 rounded-xl font-bold text-xs text-neutral-700 dark:text-neutral-300"
+                  >
+                    Back to Carrier
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-black/10"
+                  >
+                    {loading ? 'Authorizing Secure Payment...' : t('checkout.pay_now')}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Checkout Sidebar Order Summary Card */}
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-xl space-y-6">
+            <h3 className="text-xs font-black tracking-widest text-neutral-400 uppercase font-mono">
+              Cart Summary
+            </h3>
+
+            {/* List items */}
+            <div className="space-y-4 max-h-[220px] overflow-y-auto pr-2">
+              {cart.map((item, idx) => {
+                const prod = products[item.productId];
+                if (!prod) return null;
+                const finalPrice = prod.price * (1 - prod.discount / 100);
+                return (
+                  <div key={idx} className="flex gap-3 text-xs">
+                    <img src={prod.images[0]} alt={prod.name} className="h-10 w-10 rounded object-cover" />
+                    <div className="flex-1">
+                      <h4 className="font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{prod.name}</h4>
+                      <p className="text-[10px] text-neutral-400">Qty: {item.quantity}</p>
+                    </div>
+                    <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{formatPrice(finalPrice * item.quantity)}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Pricing totals */}
+            <div className="border-t border-neutral-100 dark:border-neutral-800 pt-4 space-y-2 text-xs text-neutral-500 dark:text-neutral-400">
+              <div className="flex justify-between">
+                <span>Subtotal</span>
+                <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{formatPrice(subtotal)}</span>
+              </div>
+              
+              {discountAmount > 0 && (
+                <div className="flex justify-between text-red-500 font-semibold">
+                  <span>Promo Code Applied</span>
+                  <span className="font-mono">- {formatPrice(discountAmount)}</span>
+                </div>
+              )}
+
+              <div className="flex justify-between">
+                <span>Shipping Charges</span>
+                <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{shippingCost === 0 ? 'FREE' : formatPrice(shippingCost)}</span>
+              </div>
+
+              <div className="flex justify-between">
+                <span>Est. State Tax (8.5%)</span>
+                <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{formatPrice(taxAmount)}</span>
+              </div>
+
+              <div className="border-t border-neutral-100 dark:border-neutral-800 pt-3 flex justify-between items-baseline">
+                <span className="text-sm font-black text-neutral-900 dark:text-white">Authorized Total</span>
+                <span className="text-lg font-black font-mono text-neutral-900 dark:text-white">
+                  {formatPrice(finalTotal)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

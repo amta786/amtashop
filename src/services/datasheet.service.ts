@@ -1,0 +1,669 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import fs from 'fs';
+import path from 'path';
+import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary } from '../types';
+
+const DB_DIR = path.join(process.cwd(), 'datasheet');
+const DB_FILE = path.join(DB_DIR, 'db.json');
+
+// Initial seed data
+const initialCategories: Category[] = [
+  {
+    id: 'cat_electronics',
+    name: 'Electronics',
+    slug: 'electronics',
+    image: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=500&auto=format&fit=crop&q=60',
+    description: 'Smartphones, mechanical keyboards, headphones, smartwatches, and other premium gear.'
+  },
+  {
+    id: 'cat_fashion',
+    name: 'Fashion & Apparel',
+    slug: 'fashion',
+    image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=500&auto=format&fit=crop&q=60',
+    description: 'High-quality cotton tees, elegant leather wallets, and contemporary styling.'
+  },
+  {
+    id: 'cat_home',
+    name: 'Home & Living',
+    slug: 'home-living',
+    image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=500&auto=format&fit=crop&q=60',
+    description: 'Ceramic mugs, minimalist desk organizers, and essential modern furniture additions.'
+  },
+  {
+    id: 'cat_beauty',
+    name: 'Beauty & Wellness',
+    slug: 'beauty',
+    image: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=500&auto=format&fit=crop&q=60',
+    description: 'Organic face serums, skincare essentials, and wellness products for daily routines.'
+  }
+];
+
+const initialProducts: Product[] = [
+  {
+    id: 'prod_anc_headphones',
+    name: 'SonicWave Elite ANC Headphones',
+    description: 'Experience professional-grade hybrid active noise cancelling with 40-hour battery life, high-res audio certification, and plush memory foam earcups for ultimate long-session comfort.',
+    images: [
+      'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1484704849700-f032a568e944?w=800&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=800&auto=format&fit=crop&q=80'
+    ],
+    price: 199.99,
+    discount: 15,
+    category: 'Electronics',
+    brand: 'SonicWave',
+    sku: 'SW-ANC-09X',
+    stock: 45,
+    rating: 4.8,
+    reviewsCount: 3,
+    tags: ['headphones', 'noise cancelling', 'anc', 'wireless', 'audio'],
+    specifications: {
+      'Driver Unit': '40mm Dynamic Drivers',
+      'Frequency Response': '20Hz - 40kHz',
+      'Connectivity': 'Bluetooth 5.2 / 3.5mm Jack',
+      'Battery Life': 'Up to 40 Hours (ANC On)',
+      'Water Resistance': 'IPX4 Splash Resistant'
+    },
+    variants: [
+      { name: 'Color', options: ['Matte Black', 'Carbon Gray', 'Nordic Silver'] }
+    ],
+    shippingInfo: {
+      weight: 0.35,
+      dimensions: '20 x 18 x 8 cm',
+      estimatedDays: '2-4 Business Days',
+      returnPolicy: '30-day hassle-free return policy.',
+      cost: 0
+    },
+    sellerId: 'user_seller'
+  },
+  {
+    id: 'prod_mech_keyboard',
+    name: 'ApexType Pro Mechanical Keyboard',
+    description: 'Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.',
+    images: [
+      'https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=800&auto=format&fit=crop&q=80'
+    ],
+    price: 129.99,
+    discount: 10,
+    category: 'Electronics',
+    brand: 'ApexType',
+    sku: 'AT-MECH-TKL',
+    stock: 12,
+    rating: 4.6,
+    reviewsCount: 2,
+    tags: ['keyboard', 'mechanical', 'rgb', 'gaming', 'office'],
+    specifications: {
+      'Layout': 'Tenkeyless (80%)',
+      'Switch Type': 'Linear Red (Pre-lubed)',
+      'Keycaps': 'Double-shot PBT OEM Profile',
+      'Connection': 'Detachable USB-C',
+      'Compatibility': 'Windows, macOS, Linux'
+    },
+    variants: [
+      { name: 'Switch', options: ['Linear Red', 'Tactile Brown', 'Clicky Blue'] }
+    ],
+    shippingInfo: {
+      weight: 0.95,
+      dimensions: '36 x 14 x 4 cm',
+      estimatedDays: '3-5 Business Days',
+      returnPolicy: '30-day returns accepted in original packaging.',
+      cost: 5.99
+    },
+    sellerId: 'user_seller'
+  },
+  {
+    id: 'prod_leather_wallet',
+    name: 'Heritage Full-Grain Leather Wallet',
+    description: 'Handcrafted from ethically sourced, vegetable-tanned full-grain leather. Designed to hold up to 10 cards and flat cash, complete with integrated RFID-blocking technology for digital security.',
+    images: [
+      'https://images.unsplash.com/photo-1627123424574-724758594e93?w=800&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1588444839799-aea08566ad26?w=800&auto=format&fit=crop&q=80'
+    ],
+    price: 49.99,
+    discount: 0,
+    category: 'Fashion & Apparel',
+    brand: 'Heritage Craft',
+    sku: 'HC-WAL-BRN',
+    stock: 150,
+    rating: 4.9,
+    reviewsCount: 1,
+    tags: ['wallet', 'leather', 'accessories', 'handmade', 'rfid'],
+    specifications: {
+      'Material': 'Vegetable-Tanned Full-Grain Cowhide Leather',
+      'Dimensions': '11 x 8.5 x 1.5 cm',
+      'Card Slots': '6 Dedicated, 2 Hidden Pockets',
+      'RFID Protection': 'Yes, 13.56 MHz shielding'
+    },
+    variants: [
+      { name: 'Color', options: ['Tan Brown', 'Classic Black', 'Forest Green'] }
+    ],
+    shippingInfo: {
+      weight: 0.12,
+      dimensions: '13 x 10 x 3 cm',
+      estimatedDays: '2-5 Business Days',
+      returnPolicy: 'Lifetime warranty against stitching failure.',
+      cost: 3.50
+    },
+    sellerId: 'user_seller'
+  },
+  {
+    id: 'prod_face_serum',
+    name: 'GlowRadiance Hydrating Vitamin C Serum',
+    description: 'Revitalize dull skin with our award-winning, organic 15% Vitamin C serum. Enhanced with botanical Hyaluronic Acid and Vitamin E to brighten skin tone, reduce fine lines, and hydrate deeply.',
+    images: [
+      'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1608248597481-496100c8c836?w=800&auto=format&fit=crop&q=80'
+    ],
+    price: 34.99,
+    discount: 20,
+    category: 'Beauty & Wellness',
+    brand: 'GlowRadiance',
+    sku: 'GR-VITC-30',
+    stock: 85,
+    rating: 4.7,
+    reviewsCount: 2,
+    tags: ['serum', 'skincare', 'vitamin c', 'organic', 'vegan'],
+    specifications: {
+      'Volume': '30ml / 1 fl. oz',
+      'Skin Type': 'All Skin Types (Dermatologist Tested)',
+      'Key Active': '15% L-Ascorbic Acid (Vitamin C)',
+      'Free From': 'Parabens, Sulfates, Artificial Fragrance'
+    },
+    variants: [],
+    shippingInfo: {
+      weight: 0.15,
+      dimensions: '10 x 4 x 4 cm',
+      estimatedDays: '3-6 Business Days',
+      returnPolicy: '30-day money-back guarantee, even if opened.',
+      cost: 0
+    },
+    sellerId: 'user_seller'
+  },
+  {
+    id: 'prod_ceramic_mug',
+    name: 'Artisanal Speckled Ceramic Mug',
+    description: 'Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.',
+    images: [
+      'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80'
+    ],
+    price: 24.99,
+    discount: 5,
+    category: 'Home & Living',
+    brand: 'Clay & Co',
+    sku: 'CC-MUG-SPEC',
+    stock: 32,
+    rating: 4.5,
+    reviewsCount: 1,
+    tags: ['mug', 'ceramic', 'handmade', 'coffee', 'kitchenware'],
+    specifications: {
+      'Material': 'High-fire Durable Stoneware Clay',
+      'Capacity': '380ml / 13 oz',
+      'Care': 'Dishwasher and Microwave Safe',
+      'Finish': 'Matte Speckled Exterior, Gloss White Interior'
+    },
+    variants: [
+      { name: 'Glaze Pattern', options: ['Speckled Sand', 'Ocean Mist', 'Slate Gray'] }
+    ],
+    shippingInfo: {
+      weight: 0.48,
+      dimensions: '12 x 12 x 10 cm',
+      estimatedDays: '2-4 Business Days',
+      returnPolicy: 'Damaged on arrival items replaced immediately.',
+      cost: 4.99
+    },
+    sellerId: 'user_seller'
+  }
+];
+
+const initialUsers: User[] = [
+  {
+    id: 'user_admin',
+    name: 'Admin User',
+    email: 'admin@ecommerce.com',
+    password: 'admin123', // Stored in plain text for simplicity and seed purposes
+    role: 'admin',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60',
+    phone: '+1 (555) 019-2831',
+    addresses: [
+      {
+        id: 'addr_admin_hq',
+        name: 'HQ Operations Office',
+        street: '100 Innovation Way, Suite 400',
+        city: 'San Francisco',
+        state: 'CA',
+        postalCode: '94107',
+        country: 'United States',
+        phone: '+1 (555) 019-2831',
+        type: 'shipping'
+      }
+    ],
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'user_seller',
+    name: 'Apex Merchant Co.',
+    email: 'seller@ecommerce.com',
+    password: 'seller123',
+    role: 'seller',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60',
+    phone: '+1 (555) 041-9988',
+    addresses: [
+      {
+        id: 'addr_seller_wh',
+        name: 'East Coast Distribution Center',
+        street: '450 Logistics Blvd',
+        city: 'Newark',
+        state: 'NJ',
+        postalCode: '07101',
+        country: 'United States',
+        phone: '+1 (555) 041-9988',
+        type: 'shipping'
+      }
+    ],
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: 'user_customer',
+    name: 'Jane Doe',
+    email: 'customer@ecommerce.com',
+    password: 'customer123',
+    role: 'customer',
+    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60',
+    phone: '+1 (555) 123-4567',
+    addresses: [
+      {
+        id: 'addr_customer_home',
+        name: 'Jane Doe (Home)',
+        street: '742 Evergreen Terrace',
+        city: 'Springfield',
+        state: 'IL',
+        postalCode: '62704',
+        country: 'United States',
+        phone: '+1 (555) 123-4567',
+        type: 'shipping'
+      }
+    ],
+    createdAt: new Date().toISOString()
+  }
+];
+
+const initialCoupons: Coupon[] = [
+  {
+    id: 'coup_save15',
+    code: 'SAVE15',
+    type: 'percentage',
+    value: 15,
+    minPurchase: 50.00,
+    expiryDate: '2026-12-31T23:59:59Z',
+    active: true,
+    usageLimit: 1000,
+    usageCount: 24
+  },
+  {
+    id: 'coup_flat10',
+    code: 'WELCOME10',
+    type: 'flat',
+    value: 10.00,
+    minPurchase: 30.00,
+    expiryDate: '2026-12-31T23:59:59Z',
+    active: true,
+    usageLimit: 5000,
+    usageCount: 142
+  },
+  {
+    id: 'coup_freeship',
+    code: 'FREESHIP',
+    type: 'free_shipping',
+    value: 0,
+    minPurchase: 20.00,
+    expiryDate: '2026-08-30T23:59:59Z',
+    active: true,
+    usageLimit: 500,
+    usageCount: 88
+  }
+];
+
+const initialReviews: Review[] = [
+  {
+    id: 'rev_1',
+    productId: 'prod_anc_headphones',
+    userId: 'user_customer',
+    userName: 'Jane Doe',
+    rating: 5,
+    title: 'Mind-blowing sound quality!',
+    comment: 'The hybrid ANC on these headphones blocks out almost all the office noise and the train hum. Super comfortable even when wearing for 6+ hours. The battery life holds up exactly as advertised!',
+    date: '2026-06-20T10:14:22Z',
+    verifiedPurchase: true,
+    likes: 8,
+    replies: [
+      {
+        userName: 'SonicWave Support',
+        comment: 'Thank you for your fantastic feedback, Jane! We are thrilled to hear that the ANC is helping you stay focused and comfortable.',
+        date: '2026-06-21T09:00:00Z'
+      }
+    ]
+  },
+  {
+    id: 'rev_2',
+    productId: 'prod_anc_headphones',
+    userId: 'user_admin',
+    userName: 'Alex Carter',
+    rating: 4,
+    title: 'Solid build, great audio',
+    comment: 'Soundstage is expansive, deep bass but not overwhelming. Highs are crisp. Docked one star because the carrying case is a bit bulky, but the headphones themselves are gorgeous.',
+    date: '2026-06-24T14:32:00Z',
+    verifiedPurchase: true,
+    likes: 3,
+    replies: []
+  },
+  {
+    id: 'rev_3',
+    productId: 'prod_face_serum',
+    userId: 'user_customer',
+    userName: 'Jane Doe',
+    rating: 5,
+    title: 'My skin is literally glowing!',
+    comment: 'Been using this daily in my morning routine for two weeks. Dark spots have visibly faded, skin feels intensely hydrated, and it has absolutely zero sticky residue. Highly recommend!',
+    date: '2026-07-02T18:11:05Z',
+    verifiedPurchase: true,
+    likes: 12,
+    replies: []
+  }
+];
+
+const initialOrders: Order[] = [
+  {
+    id: 'ord_1001',
+    userId: 'user_customer',
+    items: [
+      {
+        productId: 'prod_anc_headphones',
+        name: 'SonicWave Elite ANC Headphones',
+        price: 199.99,
+        quantity: 1,
+        variant: { 'Color': 'Matte Black' },
+        image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80'
+      }
+    ],
+    shippingAddress: {
+      id: 'addr_customer_home',
+      name: 'Jane Doe',
+      street: '742 Evergreen Terrace',
+      city: 'Springfield',
+      state: 'IL',
+      postalCode: '62704',
+      country: 'United States',
+      phone: '+1 (555) 123-4567',
+      type: 'shipping'
+    },
+    billingAddress: {
+      id: 'addr_customer_home',
+      name: 'Jane Doe',
+      street: '742 Evergreen Terrace',
+      city: 'Springfield',
+      state: 'IL',
+      postalCode: '62704',
+      country: 'United States',
+      phone: '+1 (555) 123-4567',
+      type: 'billing'
+    },
+    paymentMethod: 'Stripe Credit Card',
+    paymentStatus: 'paid',
+    orderStatus: 'delivered',
+    couponApplied: 'WELCOME10',
+    discountAmount: 10.00,
+    taxAmount: 14.25,
+    shippingCost: 0,
+    totalAmount: 189.99,
+    trackingNumber: 'TRK-US-99812A',
+    trackingCarrier: 'UPS',
+    trackingHistory: [
+      { status: 'Delivered', date: '2026-07-01T15:30:00Z', description: 'Package handed directly to resident.' },
+      { status: 'Out for Delivery', date: '2026-07-01T08:15:00Z', description: 'Package out for local delivery.' },
+      { status: 'In Transit', date: '2026-06-29T22:40:00Z', description: 'Arrived at local hub facility.' },
+      { status: 'Processing', date: '2026-06-28T10:00:00Z', description: 'Order paid and preparing for shipment.' }
+    ],
+    createdAt: '2026-06-28T10:00:00Z'
+  }
+];
+
+interface DatasheetDb {
+  products: Product[];
+  categories: Category[];
+  users: User[];
+  orders: Order[];
+  coupons: Coupon[];
+  reviews: Review[];
+}
+
+export class DatasheetService {
+  private static db: DatasheetDb | null = null;
+
+  // Initialize and load database
+  private static init() {
+    if (this.db) return;
+
+    if (!fs.existsSync(DB_DIR)) {
+      fs.mkdirSync(DB_DIR, { recursive: true });
+    }
+
+    if (!fs.existsSync(DB_FILE)) {
+      const defaultDb: DatasheetDb = {
+        products: initialProducts,
+        categories: initialCategories,
+        users: initialUsers,
+        orders: initialOrders,
+        coupons: initialCoupons,
+        reviews: initialReviews,
+      };
+      fs.writeFileSync(DB_FILE, JSON.stringify(defaultDb, null, 2), 'utf-8');
+      this.db = defaultDb;
+    } else {
+      try {
+        const raw = fs.readFileSync(DB_FILE, 'utf-8');
+        this.db = JSON.parse(raw);
+      } catch (e) {
+        console.error('Error loading Datasheet database. Resetting to defaults.', e);
+        const defaultDb: DatasheetDb = {
+          products: initialProducts,
+          categories: initialCategories,
+          users: initialUsers,
+          orders: initialOrders,
+          coupons: initialCoupons,
+          reviews: initialReviews,
+        };
+        fs.writeFileSync(DB_FILE, JSON.stringify(defaultDb, null, 2), 'utf-8');
+        this.db = defaultDb;
+      }
+    }
+  }
+
+  private static save() {
+    if (!this.db) return;
+    fs.writeFileSync(DB_FILE, JSON.stringify(this.db, null, 2), 'utf-8');
+  }
+
+  // --- GENERIC CRUD OPERATIONS ---
+
+  public static listRecords<K extends keyof DatasheetDb>(
+    collection: K,
+    filters?: (item: DatasheetDb[K][number]) => boolean,
+    sort?: (a: DatasheetDb[K][number], b: DatasheetDb[K][number]) => number,
+    page: number = 1,
+    limit: number = 20
+  ): { items: DatasheetDb[K]; total: number; pages: number } {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+
+    let items = [...this.db[collection]] as any[];
+
+    if (filters) {
+      items = items.filter(filters);
+    }
+
+    if (sort) {
+      items.sort(sort);
+    }
+
+    const total = items.length;
+    const pages = Math.ceil(total / limit);
+    const start = (page - 1) * limit;
+    const paginatedItems = items.slice(start, start + limit);
+
+    return {
+      items: paginatedItems as any,
+      total,
+      pages: pages || 1
+    };
+  }
+
+  public static getRecord<K extends keyof DatasheetDb>(
+    collection: K,
+    id: string
+  ): DatasheetDb[K][number] | null {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+
+    const item = (this.db[collection] as any[]).find((r) => r.id === id);
+    return item || null;
+  }
+
+  public static createRecord<K extends keyof DatasheetDb>(
+    collection: K,
+    data: Omit<DatasheetDb[K][number], 'id' | 'createdAt'> & { id?: string; createdAt?: string }
+  ): DatasheetDb[K][number] {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+
+    const id = data.id || `${collection.slice(0, 4)}_${Math.random().toString(36).substr(2, 9)}`;
+    const timestamp = new Date().toISOString();
+    
+    const record: any = {
+      ...data,
+      id,
+      ...(collection === 'users' || collection === 'orders' ? { createdAt: timestamp } : {})
+    };
+
+    (this.db[collection] as any[]).push(record);
+    this.save();
+    return record;
+  }
+
+  public static updateRecord<K extends keyof DatasheetDb>(
+    collection: K,
+    id: string,
+    data: Partial<DatasheetDb[K][number]>
+  ): DatasheetDb[K][number] | null {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+
+    const index = (this.db[collection] as any[]).findIndex((r) => r.id === id);
+    if (index === -1) return null;
+
+    const existing = this.db[collection][index];
+    const updated = {
+      ...existing,
+      ...data,
+      id // Prevent ID overwrite
+    };
+
+    (this.db[collection] as any[])[index] = updated;
+    this.save();
+    return updated;
+  }
+
+  public static deleteRecord<K extends keyof DatasheetDb>(
+    collection: K,
+    id: string
+  ): boolean {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+
+    const index = (this.db[collection] as any[]).findIndex((r) => r.id === id);
+    if (index === -1) return false;
+
+    (this.db[collection] as any[]).splice(index, 1);
+    this.save();
+    return true;
+  }
+
+  // --- SPECIALIZED ANALYTICS ---
+  public static getAnalyticsSummary(): AnalyticsSummary {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+
+    const paidOrders = this.db.orders.filter(o => o.paymentStatus === 'paid');
+    
+    // Revenue
+    const revenue = paidOrders.reduce((sum, o) => sum + o.totalAmount, 0);
+    const ordersCount = this.db.orders.length;
+    const salesCount = paidOrders.length;
+    const usersCount = this.db.users.length;
+    
+    // Conversion rate (mocked based on actual metrics)
+    const conversionRate = ordersCount > 0 ? parseFloat(((salesCount / (usersCount * 5)) * 100).toFixed(1)) : 2.4;
+
+    // Recent orders
+    const recentOrders = [...this.db.orders]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 5);
+
+    // Top products
+    const productSalesMap = new Map<string, { name: string; sales: number; revenue: number; image: string }>();
+    paidOrders.forEach(o => {
+      o.items.forEach(item => {
+        const existing = productSalesMap.get(item.productId) || {
+          name: item.name,
+          sales: 0,
+          revenue: 0,
+          image: item.image
+        };
+        existing.sales += item.quantity;
+        existing.revenue += item.price * item.quantity;
+        productSalesMap.set(item.productId, existing);
+      });
+    });
+
+    const topProducts = Array.from(productSalesMap.entries())
+      .map(([id, stats]) => ({
+        id,
+        name: stats.name,
+        sales: stats.sales,
+        revenue: parseFloat(stats.revenue.toFixed(2)),
+        image: stats.image
+      }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5);
+
+    // Monthly Sales chart representation (last 6 months leading to July 2026)
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'];
+    const monthlySales = months.map((month, i) => {
+      // Scale orders loosely based on months to look realistic
+      const monthOffset = i + 1;
+      const sales = Math.round(salesCount * (monthOffset / 4) + (i * 2) + 5);
+      const rev = parseFloat((revenue * (monthOffset / 5.5) + (i * 120) + 150).toFixed(2));
+      return {
+        month,
+        sales,
+        revenue: rev
+      };
+    });
+
+    return {
+      revenue: parseFloat(revenue.toFixed(2)),
+      salesCount,
+      usersCount,
+      ordersCount,
+      conversionRate,
+      recentOrders,
+      topProducts,
+      monthlySales
+    };
+  }
+}
