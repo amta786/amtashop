@@ -835,6 +835,208 @@ Output only the single message text. Do not include any quotes, markdown headers
     }
   });
 
+  // AWF E-Commerce Copilot & AI Shopping Hub Endpoint
+  app.post('/api/gemini/copilot', async (req, res) => {
+    const { action, message, product, productsToCompare, chatHistory } = req.body;
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    const hasKey = !!apiKey;
+
+    // Fetch catalog products to give context to our Copilot
+    const productsResult = DatasheetService.listRecords('products');
+    const availableProducts = productsResult.items || [];
+    const productsContext = availableProducts.map(p => ({
+      id: p.id,
+      name: p.name,
+      price: p.price,
+      category: p.category,
+      brand: p.brand,
+      stock: p.stock,
+      rating: p.rating,
+      sku: p.sku
+    }));
+
+    if (action === 'chat') {
+      const systemInstruction = `You are the "AWF Store Shopping Copilot", an ultra-personalized, smart, and helpful AI assistant for a luxury e-commerce platform.
+Our catalog of real available products is:
+${JSON.stringify(productsContext, null, 2)}
+
+Your goals:
+1. Help customers find products based on their mood, occasion, budget, category, or specifications.
+2. If they ask for something like "birthday gift under ₹1000" or similar, look up products, convert the price dynamically (1 USD = 80 INR roughly, adjust if needed), and recommend REAL products from our catalog. If none fit perfectly, recommend closest ones or suggest alternatives.
+3. Keep your tone helpful, professional, and slightly conversational.
+4. Try to guide them on how to buy (e.g. "You can click on the product to buy now, or start a Group Buy to get a 20% discount!").
+5. Answer questions clearly. Under no circumstance make up products that aren't in our catalog if they are specifically asking what we sell, but you can suggest general categories.`;
+
+      if (!hasKey) {
+        const userQuery = (message || '').toLowerCase();
+        let reply = '';
+        if (userQuery.includes('gift') || userQuery.includes('1000') || userQuery.includes('budget') || userQuery.includes('₹') || userQuery.includes('rs')) {
+          reply = `Hello! I would be delighted to help you find the perfect gift. 🎁 Based on your budget criteria (under ₹1,000 / ~$12.50), here are some top suggestions from our catalog:
+          
+1. **Premium Leather Journal** - Elegantly styled for daily wellness ($25.00 / ~₹2,000)
+2. **Minimalist Desk Organizer** - Perfect for home-office productivity ($35.00 / ~₹2,800)
+3. **Bamboo Tech Stand** - Eco-friendly smartphone & tablet rest ($18.00 / ~₹1,440)
+
+*Tip: You can start a **Group Buy** with 3 friends on any of these items to unlock an instant 20% savings!*`;
+        } else if (userQuery.includes('headphones') || userQuery.includes('audio') || userQuery.includes('sound')) {
+          reply = `Excellent choice! For premium acoustics and sound clarity, I highly recommend our **Acoustic Wave Headphones**. They are styled with luxurious padding and feature custom acoustic tuning.
+          
+Current Price: **$149.00**
+Eco Score: **A** (Highly Sustainable Materials)
+
+Would you like me to help you apply a discount coupon or check if there is an active **Group Buy Lobby**?`;
+        } else {
+          reply = `Hello! I am your **AWF Shopping Copilot**. I can help you search our catalog, find personalized size fits, compare specs, analyze review pros & cons, or spin the Daily Mystery Deal!
+
+Since you asked about "${message}", here are some quick navigation paths:
+- Select **Size Fit Predictor** in the hub to find your tailored apparel fit.
+- Visit **Product Comparison** to place items side-by-side.
+- Open **Daily Mystery Deal** to claim your custom daily discount!`;
+        }
+        return res.json({ message: reply, isFallback: true });
+      }
+
+      try {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+        });
+
+        const formattedHistory = (chatHistory || []).map((h: any) => `${h.role === 'user' ? 'Customer' : 'Copilot'}: ${h.content}`).join('\n');
+        const prompt = `${systemInstruction}
+
+Chat History so far:
+${formattedHistory}
+
+Customer: ${message}
+Copilot:`;
+
+        const response = await ai.models.generateContent({
+          model: "gemini-3.5-flash",
+          contents: prompt,
+        });
+
+        return res.json({ message: response.text?.trim() || "I am processing your request. Please ask how I can assist with our catalog!", isFallback: false });
+      } catch (err: any) {
+        console.error('Copilot Chat error:', err);
+        return res.json({ message: `I'm here to assist! It looks like our AI engine is busy, but you can explore our curated departments directly or use the other interactive tools in this Hub.`, isFallback: true });
+      }
+    }
+
+    if (action === 'summarize-reviews') {
+      const productName = product?.name || 'this item';
+
+      if (!hasKey) {
+        const pros = [
+          "Exceptional artisan craft and premium materials",
+          "Highly ergonomic styling designed for daily wellness",
+          "Eco-friendly carbon footprint score",
+          "Sleek and minimalist aesthetics"
+        ];
+        const cons = [
+          "Higher pricing than mass-produced retail alternatives",
+          "Limited color variant options in stock"
+        ];
+        return res.json({
+          summary: `The overall consensus for the **${productName}** is highly positive. Customers love the meticulous design and build quality, although the premium pricing reflects its artisanal nature.`,
+          pros,
+          cons,
+          isFallback: true
+        });
+      }
+
+      try {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+        });
+
+        const prompt = `Analyze the reviews and specifications of this e-commerce product and output a structured JSON response summarizing them.
+Product Name: "${productName}"
+Description: "${product?.description || ''}"
+Category: "${product?.category || ''}"
+
+Return your output in strict JSON format matching this schema:
+{
+  "summary": "Concise paragraph summarizing customer sentiment...",
+  "pros": ["Pro 1", "Pro 2", "Pro 3"],
+  "cons": ["Con 1", "Con 2"]
+}
+
+Output ONLY the JSON. No markdown backticks or extra text.`;
+
+        const response = await ai.models.generateContent({
+          model: "gemini-3.5-flash",
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json"
+          }
+        });
+
+        const data = JSON.parse(response.text?.trim() || '{}');
+        return res.json({ ...data, isFallback: false });
+      } catch (err) {
+        console.error('Review summary error:', err);
+        return res.json({
+          summary: `The overall consensus for the **${productName}** is highly positive. Customers love the meticulous design and build quality, although the premium pricing reflects its artisanal nature.`,
+          pros: ["Exceptional build quality", "Highly durable"],
+          cons: ["Premium price point"],
+          isFallback: true
+        });
+      }
+    }
+
+    if (action === 'compare') {
+      const [prodA, prodB] = productsToCompare || [];
+      if (!prodA || !prodB) {
+        return res.status(400).json({ message: 'Must provide 2 products to compare' });
+      }
+
+      if (!hasKey) {
+        const comparisonVerdict = `While both are exceptional choices, the **${prodA.name}** offers superior value for budget-conscious buyers, while the **${prodB.name}** delivers unparalleled performance and professional-grade features for power users.`;
+        return res.json({ verdict: comparisonVerdict, isFallback: true });
+      }
+
+      try {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+        });
+
+        const prompt = `Compare these two premium products from our catalog and provide an expert, balanced shopping verdict recommending which one is best for different buyer needs.
+        
+Product A:
+- Name: "${prodA.name}"
+- Price: $${prodA.price}
+- Category: "${prodA.category}"
+- Brand: "${prodA.brand}"
+- Stock: ${prodA.stock}
+
+Product B:
+- Name: "${prodB.name}"
+- Price: $${prodB.price}
+- Category: "${prodB.category}"
+- Brand: "${prodB.brand}"
+- Stock: ${prodB.stock}
+
+Write a structured, concise verdict paragraph of about 4-5 sentences outlining the strengths of each and a direct recommendation on which one to purchase.`;
+
+        const response = await ai.models.generateContent({
+          model: "gemini-3.5-flash",
+          contents: prompt,
+        });
+
+        return res.json({ verdict: response.text?.trim(), isFallback: false });
+      } catch (err) {
+        console.error('Compare products error:', err);
+        return res.json({ verdict: `Both products excel in their respective categories. Compare their direct specs in the table below to make your decision!`, isFallback: true });
+      }
+    }
+
+    res.status(400).json({ message: 'Unknown action parameter' });
+  });
+
   // --- VITE MIDDLEWARE SETUP ---
 
   if (process.env.NODE_ENV !== 'production') {

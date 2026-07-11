@@ -8,7 +8,7 @@ import { User, CartItem, Product, Coupon, Order } from '../types';
 
 export type Currency = 'USD' | 'EUR' | 'INR';
 export type Language = 'en' | 'hi' | 'ar';
-export type AppView = 'home' | 'products' | 'product-details' | 'checkout' | 'orders' | 'admin' | 'seller';
+export type AppView = 'home' | 'products' | 'product-details' | 'checkout' | 'orders' | 'admin' | 'seller' | 'copilot';
 
 interface AppContextType {
   user: User | null;
@@ -22,6 +22,15 @@ interface AppContextType {
   searchQuery: string;
   selectedCategory: string | null;
   savedForLater: CartItem[];
+  
+  // Live Stream Shared State
+  isSellerLive: boolean;
+  setIsSellerLive: (val: boolean) => void;
+  liveStreamProduct: Product | null;
+  setLiveStreamProduct: (prod: Product | null) => void;
+  liveStreamComments: any[];
+  setLiveStreamComments: React.Dispatch<React.SetStateAction<any[]>>;
+  addLiveComment: (comment: any) => void;
   
   // Translation
   t: (key: string) => string;
@@ -213,6 +222,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+
+  // Live Stream Shared States
+  const [isSellerLive, setIsSellerLive] = useState<boolean>(false);
+  const [liveStreamProduct, setLiveStreamProduct] = useState<Product | null>(null);
+  const [liveStreamComments, setLiveStreamComments] = useState<any[]>([
+    { id: 1, name: 'Arman Mallik', text: 'Wow, is this product custom crafted?', avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&fit=crop' },
+    { id: 2, name: 'Suhana Sen', text: 'This looks amazing! Does it come in beige color?', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&fit=crop' }
+  ]);
+
+  const addLiveComment = (comment: any) => {
+    setLiveStreamComments(prev => [...prev, comment]);
+  };
 
   // Initialize state from localstorage
   useEffect(() => {
@@ -444,7 +465,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setView: navigateToView,
         setSearchQuery,
         setSelectedCategory,
-        formatPrice
+        formatPrice,
+        isSellerLive,
+        setIsSellerLive,
+        liveStreamProduct,
+        setLiveStreamProduct,
+        liveStreamComments,
+        setLiveStreamComments,
+        addLiveComment
       }}
     >
       {children}

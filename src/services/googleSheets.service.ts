@@ -196,6 +196,8 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
     }
 
     console.log('Successfully saved order to Google Sheets!', spreadsheetId);
+    // Sync product sales & inventory in background
+    syncProductsToSheet(token, spreadsheetId).catch(err => console.error('Product sheet sync failed:', err));
     return spreadsheetId;
   } catch (err) {
     console.error('Error saving order to Google Sheets:', err);
@@ -294,9 +296,135 @@ export const updateOrderInSheet = async (order: any): Promise<boolean> => {
     }
 
     console.log(`Successfully updated Order ${targetId} in Google Sheets row ${rowNumber}!`);
+    // Sync product sales & inventory in background
+    syncProductsToSheet(token, spreadsheetId).catch(err => console.error('Product sheet sync failed:', err));
     return true;
   } catch (err) {
     console.error('Error updating order in Google Sheets:', err);
+    return false;
+  }
+};
+
+/**
+ * Synchronize all products, stock counts, and sales metrics to a "Products" sheet tab
+ */
+export const syncProductsToSheet = async (token: string, spreadsheetId: string): Promise<boolean> => {
+  try {
+    // 1. Fetch products and orders from local server database
+    const productsRes = await fetch('/api/products?limit=100');
+    const ordersRes = await fetch('/api/orders?limit=1000');
+    if (!productsRes.ok || !ordersRes.ok) {
+      throw new Error('Failed to fetch data from database for product sheet synchronization');
+    }
+
+    const productsData = await productsRes.json();
+    const ordersData = await ordersRes.json();
+    
+    const products = productsData.items || [];
+    const orders = ordersData.items || [];
+    const paidOrders = orders.filter((o: any) => o.paymentStatus === 'paid');
+
+    // Calculate sales counts and total revenue per product
+    const statsMap = new Map<string, { sales: number; revenue: number }>();
+    paidOrders.forEach((o: any) => {
+      if (o.items && Array.isArray(o.items)) {
+        o.items.forEach((item: any) => {
+          const existing = statsMap.get(item.productId) || { sales: 0, revenue: 0 };
+          existing.sales += Number(item.quantity || 0);
+          existing.revenue += Number(item.price || 0) * Number(item.quantity || 0);
+          statsMap.set(item.productId, existing);
+        });
+      }
+    });
+
+    // 2. Query spreadsheet metadata to check if the "Products" sheet tab already exists
+    const metaRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!metaRes.ok) {
+      throw new Error('Failed to fetch spreadsheet metadata');
+    }
+    const metaData = await metaRes.json();
+    const hasProductsSheet = metaData.sheets?.some((s: any) => s.properties?.title === 'Products');
+
+    // 3. If "Products" sheet tab does not exist, append/create it dynamically
+    if (!hasProductsSheet) {
+      const addSheetRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          requests: [
+            {
+              addSheet: {
+                properties: {
+                  title: 'Products'
+                }
+              }
+            }
+          ]
+        })
+      });
+      if (!addSheetRes.ok) {
+        throw new Error('Failed to create Products sheet tab inside spreadsheet');
+      }
+    }
+
+    // 4. Format header row and product detail rows
+    const headers = [
+      'Product ID',
+      'Product Name',
+      'Price',
+      'Category',
+      'Brand',
+      'SKU',
+      'Current Stock',
+      'Total Units Sold',
+      'Total Revenue'
+    ];
+
+    const values = [
+      headers,
+      ...products.map((prod: any) => {
+        const stats = statsMap.get(prod.id) || { sales: 0, revenue: 0 };
+        return [
+          prod.id,
+          prod.name,
+          prod.price,
+          prod.category,
+          prod.brand,
+          prod.sku,
+          prod.stock,
+          stats.sales,
+          parseFloat(stats.revenue.toFixed(2))
+        ];
+      })
+    ];
+
+    // 5. Overwrite/Put values into the Products sheet
+    const updateUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Products!A1:I${values.length}?valueInputOption=USER_ENTERED`;
+    const updateRes = await fetch(updateUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        values
+      })
+    });
+
+    if (!updateRes.ok) {
+      const errText = await updateRes.text();
+      throw new Error(`Failed to write product data to sheet: ${errText}`);
+    }
+
+    console.log('Successfully synchronized all products, stock counts, and sales metrics to Google Sheets!');
+    return true;
+  } catch (err) {
+    console.error('Error in syncProductsToSheet:', err);
     return false;
   }
 };

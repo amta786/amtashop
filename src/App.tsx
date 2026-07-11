@@ -17,6 +17,7 @@ import { CheckoutModal } from './components/CheckoutModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SellerDashboard } from './components/SellerDashboard';
 import { OrderHistory } from './components/OrderHistory';
+import { InnovationHub } from './components/InnovationHub';
 import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldCheck, CreditCard, Lock } from 'lucide-react';
 
 export default function App() {
@@ -216,6 +217,8 @@ export default function App() {
           <SellerDashboard />
         ) : currentView === 'orders' ? (
           <OrderHistory />
+        ) : currentView === 'copilot' ? (
+          <InnovationHub />
         ) : null}
       </main>
 

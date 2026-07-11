@@ -6,13 +6,15 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign } from 'lucide-react';
+import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package } from 'lucide-react';
 import { SellerLocationMarketing } from './SellerLocationMarketing';
+import { SellerLiveStudio } from './SellerLiveStudio';
 
 export const SellerDashboard: React.FC = () => {
   const { formatPrice } = useApp();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<'inventory' | 'live'>('inventory');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
@@ -194,75 +196,109 @@ export const SellerDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Proximity Location Marketing Radar Agent */}
-      {!loading && products.length > 0 && (
-        <SellerLocationMarketing products={products} />
-      )}
-
-      {/* Catalog listing */}
-      <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md">
-        <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono mb-4">
-          Merchant Product Inventory Catalog
-        </h3>
-
-        {loading ? (
-          <div className="py-8 text-center text-xs text-neutral-400">Loading catalog assets...</div>
-        ) : products.length === 0 ? (
-          <div className="py-12 text-center text-xs text-neutral-400 italic">No products currently active in your storefront.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-neutral-100 dark:border-neutral-800 text-neutral-400">
-                  <th className="py-3 px-4 font-bold">Image</th>
-                  <th className="py-3 px-4 font-bold">Product Title</th>
-                  <th className="py-3 px-4 font-bold">Category</th>
-                  <th className="py-3 px-4 font-bold">Price</th>
-                  <th className="py-3 px-4 font-bold">Discount</th>
-                  <th className="py-3 px-4 font-bold">Stock</th>
-                  <th className="py-3 px-4 font-bold">SKU</th>
-                  <th className="py-3 px-4 font-bold text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {products.map((prod) => (
-                  <tr key={prod.id} className="border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50/50">
-                    <td className="py-3 px-4">
-                      <img src={prod.images[0]} alt={prod.name} className="h-10 w-10 rounded object-cover" />
-                    </td>
-                    <td className="py-3 px-4 font-bold text-neutral-800 dark:text-neutral-200">{prod.name}</td>
-                    <td className="py-3 px-4 capitalize text-neutral-500">{prod.category}</td>
-                    <td className="py-3 px-4 font-mono font-bold">{formatPrice(prod.price)}</td>
-                    <td className="py-3 px-4 font-mono">{prod.discount}%</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${prod.stock <= 15 ? 'bg-red-50 text-red-500' : 'bg-green-50 text-green-600 dark:bg-green-950/20'}`}>
-                        {prod.stock} left
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-mono uppercase text-neutral-500">{prod.sku}</td>
-                    <td className="py-3 px-4 text-right space-x-2">
-                      <button
-                        onClick={() => handleOpenEditModal(prod)}
-                        className="p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 rounded transition cursor-pointer"
-                        title="Edit product sheet"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteProduct(prod.id)}
-                        className="p-1.5 hover:bg-red-50 text-red-400 hover:text-red-600 rounded transition cursor-pointer"
-                        title="Delete product"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+      {/* Tab Switcher */}
+      <div className="flex border-b border-neutral-200 dark:border-neutral-800">
+        <button
+          onClick={() => setActiveTab('inventory')}
+          className={`px-6 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition flex items-center gap-2 cursor-pointer ${
+            activeTab === 'inventory'
+              ? 'border-neutral-900 text-neutral-900 dark:border-white dark:text-white'
+              : 'border-transparent text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300'
+          }`}
+          id="btn-tab-inventory"
+        >
+          <Package className="h-4 w-4" />
+          Inventory Catalog
+        </button>
+        <button
+          onClick={() => setActiveTab('live')}
+          className={`px-6 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition flex items-center gap-2 cursor-pointer ${
+            activeTab === 'live'
+              ? 'border-red-500 text-red-500 dark:border-red-500'
+              : 'border-transparent text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300'
+          }`}
+          id="btn-tab-livestream"
+        >
+          <Radio className="h-4 w-4 text-red-500 animate-pulse" />
+          Live Broadcaster Studio
+        </button>
       </div>
+
+      {activeTab === 'inventory' ? (
+        <>
+          {/* Proximity Location Marketing Radar Agent */}
+          {!loading && products.length > 0 && (
+            <SellerLocationMarketing products={products} />
+          )}
+
+          {/* Catalog listing */}
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md">
+            <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono mb-4">
+              Merchant Product Inventory Catalog
+            </h3>
+
+            {loading ? (
+              <div className="py-8 text-center text-xs text-neutral-400">Loading catalog assets...</div>
+            ) : products.length === 0 ? (
+              <div className="py-12 text-center text-xs text-neutral-400 italic">No products currently active in your storefront.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-neutral-100 dark:border-neutral-800 text-neutral-400">
+                      <th className="py-3 px-4 font-bold">Image</th>
+                      <th className="py-3 px-4 font-bold">Product Title</th>
+                      <th className="py-3 px-4 font-bold">Category</th>
+                      <th className="py-3 px-4 font-bold">Price</th>
+                      <th className="py-3 px-4 font-bold">Discount</th>
+                      <th className="py-3 px-4 font-bold">Stock</th>
+                      <th className="py-3 px-4 font-bold">SKU</th>
+                      <th className="py-3 px-4 font-bold text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {products.map((prod) => (
+                      <tr key={prod.id} className="border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50/50">
+                        <td className="py-3 px-4">
+                          <img src={prod.images[0]} alt={prod.name} className="h-10 w-10 rounded object-cover" />
+                        </td>
+                        <td className="py-3 px-4 font-bold text-neutral-800 dark:text-neutral-200">{prod.name}</td>
+                        <td className="py-3 px-4 capitalize text-neutral-500">{prod.category}</td>
+                        <td className="py-3 px-4 font-mono font-bold">{formatPrice(prod.price)}</td>
+                        <td className="py-3 px-4 font-mono">{prod.discount}%</td>
+                        <td className="py-3 px-4">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${prod.stock <= 15 ? 'bg-red-50 text-red-500' : 'bg-green-50 text-green-600 dark:bg-green-950/20'}`}>
+                            {prod.stock} left
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono uppercase text-neutral-500">{prod.sku}</td>
+                        <td className="py-3 px-4 text-right space-x-2">
+                          <button
+                            onClick={() => handleOpenEditModal(prod)}
+                            className="p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 rounded transition cursor-pointer"
+                            title="Edit product sheet"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteProduct(prod.id)}
+                            className="p-1.5 hover:bg-red-50 text-red-400 hover:text-red-600 rounded transition cursor-pointer"
+                            title="Delete product"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <SellerLiveStudio products={products} />
+      )}
 
       {/* CREATE & EDIT PRODUCT SLIDEOVER MODAL */}
       {isModalOpen && (

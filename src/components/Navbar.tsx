@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { useApp, Currency, Language } from '../context/AppContext';
-import { Search, ShoppingCart, Heart, LogIn, LogOut, Sun, Moon, Globe, Grid, Award, User, ShoppingBag, Package } from 'lucide-react';
+import { Search, ShoppingCart, Heart, LogIn, LogOut, Sun, Moon, Globe, Grid, Award, User, ShoppingBag, Package, Sparkles } from 'lucide-react';
 
 interface NavbarProps {
   onOpenAuth: () => void;
@@ -152,6 +152,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
               id="btn-theme-toggle"
             >
               {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </button>
+
+            {/* AI Copilot & Innovation Hub */}
+            <button
+              onClick={() => setView('copilot')}
+              className={`p-2 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-full transition-colors relative flex items-center justify-center cursor-pointer ${
+                currentView === 'copilot' ? 'text-amber-500 bg-amber-500/10' : 'text-neutral-600 dark:text-neutral-300'
+              }`}
+              title="AI Copilot & Innovation Hub"
+              id="btn-copilot-toggle"
+            >
+              <Sparkles className="h-4 w-4 animate-pulse" />
             </button>
 
             {/* Wishlist Button */}
