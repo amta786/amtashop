@@ -225,7 +225,7 @@ export default function App() {
           <div className="space-y-2 text-center md:text-left">
             <div className="flex items-center justify-center md:justify-start gap-1">
               <span className="bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950 px-2 py-0.5 rounded font-mono font-black tracking-widest text-xs">
-                APEX CRAFT
+                AWF STORE
               </span>
               <span className="font-sans font-medium tracking-wider text-[10px] uppercase text-neutral-400">
                 Studio
@@ -254,7 +254,7 @@ export default function App() {
             </div>
             
             <p className="text-[10px] font-mono text-neutral-400">
-              © {new Date().getFullYear()} Apex Craft Inc. All rights reserved.
+              © {new Date().getFullYear()} AWF Store Inc. All rights reserved.
             </p>
           </div>
         </div>

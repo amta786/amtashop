@@ -82,7 +82,7 @@ const initialProducts: Product[] = [
   },
   {
     id: 'prod_mech_keyboard',
-    name: 'ApexType Pro Mechanical Keyboard',
+    name: 'AWFType Pro Mechanical Keyboard',
     description: 'Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.',
     images: [
       'https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80',
@@ -91,7 +91,7 @@ const initialProducts: Product[] = [
     price: 129.99,
     discount: 10,
     category: 'Electronics',
-    brand: 'ApexType',
+    brand: 'AWFType',
     sku: 'AT-MECH-TKL',
     stock: 12,
     rating: 4.6,
@@ -247,7 +247,7 @@ const initialUsers: User[] = [
   },
   {
     id: 'user_seller',
-    name: 'Apex Merchant Co.',
+    name: 'AWF Merchant Co.',
     email: 'seller@ecommerce.com',
     password: 'seller123',
     role: 'seller',

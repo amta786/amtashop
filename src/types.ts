@@ -167,3 +167,20 @@ export interface AnalyticsSummary {
     revenue: number;
   }[];
 }
+
+export interface PriceSource {
+  sourceName: string;
+  url: string;
+  price: number;
+  matchRating: string;
+}
+
+export interface PriceComparisonResult {
+  avgWebPrice: number;
+  currency: string;
+  priceRating: string;
+  sources: PriceSource[];
+  aiAdvice: string;
+  isFallback?: boolean;
+}
+

@@ -225,7 +225,7 @@ export const OrderHistory: React.FC = () => {
             <div className="grid grid-cols-2 gap-4 text-xs">
               <div>
                 <span className="font-semibold text-neutral-400 block mb-1">Billing Supplier</span>
-                <p className="font-bold">Apex Operations Center</p>
+                <p className="font-bold">AWF Operations Center</p>
                 <p className="text-neutral-500">100 Innovation Way, Suite 400</p>
                 <p className="text-neutral-500">San Francisco, CA 94107</p>
               </div>

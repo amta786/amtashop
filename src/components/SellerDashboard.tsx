@@ -7,6 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign } from 'lucide-react';
+import { SellerLocationMarketing } from './SellerLocationMarketing';
 
 export const SellerDashboard: React.FC = () => {
   const { formatPrice } = useApp();
@@ -82,7 +83,7 @@ export const SellerDashboard: React.FC = () => {
       price: parseFloat(price),
       discount: parseFloat(discount),
       category,
-      brand: brand || 'Apex Brand',
+      brand: brand || 'AWF Brand',
       sku,
       stock: parseInt(stock),
       rating: editingProduct ? editingProduct.rating : 4.5,
@@ -91,7 +92,7 @@ export const SellerDashboard: React.FC = () => {
       specifications: {
         'Origin': 'Imported',
         'Model SKU': sku,
-        'Brand Manufacturer': brand || 'Apex Brand'
+        'Brand Manufacturer': brand || 'AWF Brand'
       },
       variants: [
         { name: 'Model Options', options: ['Standard Edition'] }
@@ -164,7 +165,7 @@ export const SellerDashboard: React.FC = () => {
             Seller Studio
           </div>
           <h2 className="text-2xl font-black font-sans tracking-tight text-neutral-900 dark:text-white">
-            Apex Merchant Workspace
+            AWF Merchant Workspace
           </h2>
         </div>
 
@@ -192,6 +193,11 @@ export const SellerDashboard: React.FC = () => {
           <p className="text-2xl font-black font-mono text-neutral-900 dark:text-white mt-1">{formatPrice(potentialRevenue)}</p>
         </div>
       </div>
+
+      {/* Proximity Location Marketing Radar Agent */}
+      {!loading && products.length > 0 && (
+        <SellerLocationMarketing products={products} />
+      )}
 
       {/* Catalog listing */}
       <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md">

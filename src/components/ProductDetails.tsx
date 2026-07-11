@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Review } from '../types';
 import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft } from 'lucide-react';
+import { PriceComparisonAgent } from './PriceComparisonAgent';
 
 export const ProductDetails: React.FC = () => {
   const {
@@ -368,6 +369,11 @@ export const ProductDetails: React.FC = () => {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Price Comparison AI Agent */}
+      <div className="mt-12">
+        <PriceComparisonAgent product={product} />
       </div>
 
       {/* Section: Specifications Tab */}

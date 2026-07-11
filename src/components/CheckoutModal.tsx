@@ -322,7 +322,7 @@ export const CheckoutModal: React.FC = () => {
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-xs text-neutral-900 dark:text-white font-bold underline hover:opacity-80"
                 >
-                  Open "Apex Craft Orders" Spreadsheet
+                  Open "AWF Store Orders" Spreadsheet
                   <ArrowRight className="h-3 w-3" />
                 </a>
               </div>

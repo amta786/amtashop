@@ -54,13 +54,21 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
         <div className="flex h-16 items-center justify-between gap-4">
           
           {/* Logo Brand */}
-          <div className="flex items-center gap-1 cursor-pointer" onClick={handleLogoClick} id="brand-logo">
-            <div className="bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950 px-2 py-1 rounded font-mono font-black tracking-widest text-lg">
-              APEX
+          <div className="flex items-center gap-2 cursor-pointer" onClick={handleLogoClick} id="brand-logo">
+            <div className="relative flex items-center justify-center h-9 w-9 rounded-xl bg-gradient-to-tr from-neutral-900 via-neutral-800 to-neutral-700 dark:from-white dark:via-neutral-100 dark:to-neutral-200 text-white dark:text-neutral-950 font-sans font-black text-base shadow-sm hover:scale-105 transition-transform duration-300">
+              <span className="relative z-10 font-mono tracking-wider">A</span>
+              <div className="absolute -bottom-1 -right-1 h-4 w-4 bg-gradient-to-tr from-rose-500 via-amber-500 to-indigo-600 rounded-full flex items-center justify-center border border-white dark:border-neutral-900">
+                <ShoppingBag className="h-2.5 w-2.5 text-white" />
+              </div>
             </div>
-            <span className="hidden sm:inline-block font-sans font-medium tracking-wider text-xs uppercase text-neutral-600 dark:text-neutral-300 pl-1">
-              Craft
-            </span>
+            <div className="flex flex-col items-start leading-none pl-1">
+              <span className="font-sans font-black tracking-wider text-sm uppercase text-neutral-900 dark:text-white">
+                AWF
+              </span>
+              <span className="font-mono font-bold tracking-widest text-[9px] uppercase text-neutral-400 dark:text-neutral-500">
+                Store
+              </span>
+            </div>
           </div>
 
           {/* Search Box */}

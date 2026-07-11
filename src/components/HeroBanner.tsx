@@ -21,7 +21,7 @@ export const HeroBanner: React.FC = () => {
     },
     {
       badge: 'Exclusive Launch',
-      title: 'ApexType Pro Tenkeyless Keyboard',
+      title: 'AWFType Pro Tenkeyless Keyboard',
       subtitle: 'Engineered with double-shot PBT keycaps and hot-swappable linear switches for standard coding performance.',
       image: 'https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=1600&auto=format&fit=crop&q=80',
       tag: 'prod_mech_keyboard'

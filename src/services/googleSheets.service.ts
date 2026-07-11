@@ -65,7 +65,7 @@ export const logoutGoogle = async () => {
   await auth.signOut();
   cachedAccessToken = null;
   localStorage.removeItem('google_sheets_token');
-  localStorage.removeItem('apex_craft_sheet_id');
+  localStorage.removeItem('awf_store_sheet_id');
 };
 
 /**
@@ -80,11 +80,11 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
 
   try {
     // 1. Find or Create Spreadsheet
-    let spreadsheetId = localStorage.getItem('apex_craft_sheet_id');
+    let spreadsheetId = localStorage.getItem('awf_store_sheet_id');
     
     if (!spreadsheetId) {
-      // Search Drive for an existing "Apex Craft Orders" spreadsheet
-      const searchUrl = `https://www.googleapis.com/drive/v3/files?q=name='Apex Craft Orders' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`;
+      // Search Drive for an existing "AWF Store Orders" spreadsheet
+      const searchUrl = `https://www.googleapis.com/drive/v3/files?q=name='AWF Store Orders' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`;
       const searchRes = await fetch(searchUrl, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -93,14 +93,14 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
         const searchData = await searchRes.json();
         if (searchData.files && searchData.files.length > 0) {
           spreadsheetId = searchData.files[0].id;
-          localStorage.setItem('apex_craft_sheet_id', spreadsheetId!);
+          localStorage.setItem('awf_store_sheet_id', spreadsheetId!);
         }
       }
     }
 
     // 2. If it still doesn't exist, create a new spreadsheet
     if (!spreadsheetId) {
-      console.log('Creating new Google Spreadsheet: Apex Craft Orders');
+      console.log('Creating new Google Spreadsheet: AWF Store Orders');
       const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
         method: 'POST',
         headers: {
@@ -109,7 +109,7 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
         },
         body: JSON.stringify({
           properties: {
-            title: 'Apex Craft Orders'
+            title: 'AWF Store Orders'
           },
           sheets: [
             {
@@ -127,7 +127,7 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
 
       const createData = await createRes.json();
       spreadsheetId = createData.spreadsheetId;
-      localStorage.setItem('apex_craft_sheet_id', spreadsheetId!);
+      localStorage.setItem('awf_store_sheet_id', spreadsheetId!);
 
       // Initialize headers
       const headers = [
@@ -214,7 +214,7 @@ export const updateOrderInSheet = async (order: any): Promise<boolean> => {
   }
 
   try {
-    const spreadsheetId = localStorage.getItem('apex_craft_sheet_id');
+    const spreadsheetId = localStorage.getItem('awf_store_sheet_id');
     if (!spreadsheetId) {
       console.warn('No spreadsheet ID found in localStorage.');
       return false;

@@ -1,0 +1,494 @@
+{
+  "products": [
+    {
+      "id": "prod_anc_headphones",
+      "name": "SonicWave Elite ANC Headphones",
+      "description": "Experience professional-grade hybrid active noise cancelling with 40-hour battery life, high-res audio certification, and plush memory foam earcups for ultimate long-session comfort.",
+      "images": [
+        "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1484704849700-f032a568e944?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 199.99,
+      "discount": 15,
+      "category": "Electronics",
+      "brand": "SonicWave",
+      "sku": "SW-ANC-09X",
+      "stock": 45,
+      "rating": 4.8,
+      "reviewsCount": 3,
+      "tags": [
+        "headphones",
+        "noise cancelling",
+        "anc",
+        "wireless",
+        "audio"
+      ],
+      "specifications": {
+        "Driver Unit": "40mm Dynamic Drivers",
+        "Frequency Response": "20Hz - 40kHz",
+        "Connectivity": "Bluetooth 5.2 / 3.5mm Jack",
+        "Battery Life": "Up to 40 Hours (ANC On)",
+        "Water Resistance": "IPX4 Splash Resistant"
+      },
+      "variants": [
+        {
+          "name": "Color",
+          "options": [
+            "Matte Black",
+            "Carbon Gray",
+            "Nordic Silver"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.35,
+        "dimensions": "20 x 18 x 8 cm",
+        "estimatedDays": "2-4 Business Days",
+        "returnPolicy": "30-day hassle-free return policy.",
+        "cost": 0
+      },
+      "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_mech_keyboard",
+      "name": "AWFType Pro Mechanical Keyboard",
+      "description": "Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.",
+      "images": [
+        "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 129.99,
+      "discount": 10,
+      "category": "Electronics",
+      "brand": "AWFType",
+      "sku": "AT-MECH-TKL",
+      "stock": 12,
+      "rating": 4.6,
+      "reviewsCount": 2,
+      "tags": [
+        "keyboard",
+        "mechanical",
+        "rgb",
+        "gaming",
+        "office"
+      ],
+      "specifications": {
+        "Layout": "Tenkeyless (80%)",
+        "Switch Type": "Linear Red (Pre-lubed)",
+        "Keycaps": "Double-shot PBT OEM Profile",
+        "Connection": "Detachable USB-C",
+        "Compatibility": "Windows, macOS, Linux"
+      },
+      "variants": [
+        {
+          "name": "Switch",
+          "options": [
+            "Linear Red",
+            "Tactile Brown",
+            "Clicky Blue"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.95,
+        "dimensions": "36 x 14 x 4 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day returns accepted in original packaging.",
+        "cost": 5.99
+      },
+      "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_leather_wallet",
+      "name": "Heritage Full-Grain Leather Wallet",
+      "description": "Handcrafted from ethically sourced, vegetable-tanned full-grain leather. Designed to hold up to 10 cards and flat cash, complete with integrated RFID-blocking technology for digital security.",
+      "images": [
+        "https://images.unsplash.com/photo-1627123424574-724758594e93?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1588444839799-aea08566ad26?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 49.99,
+      "discount": 0,
+      "category": "Fashion & Apparel",
+      "brand": "Heritage Craft",
+      "sku": "HC-WAL-BRN",
+      "stock": 150,
+      "rating": 4.9,
+      "reviewsCount": 1,
+      "tags": [
+        "wallet",
+        "leather",
+        "accessories",
+        "handmade",
+        "rfid"
+      ],
+      "specifications": {
+        "Material": "Vegetable-Tanned Full-Grain Cowhide Leather",
+        "Dimensions": "11 x 8.5 x 1.5 cm",
+        "Card Slots": "6 Dedicated, 2 Hidden Pockets",
+        "RFID Protection": "Yes, 13.56 MHz shielding"
+      },
+      "variants": [
+        {
+          "name": "Color",
+          "options": [
+            "Tan Brown",
+            "Classic Black",
+            "Forest Green"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.12,
+        "dimensions": "13 x 10 x 3 cm",
+        "estimatedDays": "2-5 Business Days",
+        "returnPolicy": "Lifetime warranty against stitching failure.",
+        "cost": 3.5
+      },
+      "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_face_serum",
+      "name": "GlowRadiance Hydrating Vitamin C Serum",
+      "description": "Revitalize dull skin with our award-winning, organic 15% Vitamin C serum. Enhanced with botanical Hyaluronic Acid and Vitamin E to brighten skin tone, reduce fine lines, and hydrate deeply.",
+      "images": [
+        "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1608248597481-496100c8c836?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 34.99,
+      "discount": 20,
+      "category": "Beauty & Wellness",
+      "brand": "GlowRadiance",
+      "sku": "GR-VITC-30",
+      "stock": 85,
+      "rating": 4.7,
+      "reviewsCount": 2,
+      "tags": [
+        "serum",
+        "skincare",
+        "vitamin c",
+        "organic",
+        "vegan"
+      ],
+      "specifications": {
+        "Volume": "30ml / 1 fl. oz",
+        "Skin Type": "All Skin Types (Dermatologist Tested)",
+        "Key Active": "15% L-Ascorbic Acid (Vitamin C)",
+        "Free From": "Parabens, Sulfates, Artificial Fragrance"
+      },
+      "variants": [],
+      "shippingInfo": {
+        "weight": 0.15,
+        "dimensions": "10 x 4 x 4 cm",
+        "estimatedDays": "3-6 Business Days",
+        "returnPolicy": "30-day money-back guarantee, even if opened.",
+        "cost": 0
+      },
+      "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_ceramic_mug",
+      "name": "Artisanal Speckled Ceramic Mug",
+      "description": "Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.",
+      "images": [
+        "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 24.99,
+      "discount": 5,
+      "category": "Home & Living",
+      "brand": "Clay & Co",
+      "sku": "CC-MUG-SPEC",
+      "stock": 32,
+      "rating": 4.5,
+      "reviewsCount": 1,
+      "tags": [
+        "mug",
+        "ceramic",
+        "handmade",
+        "coffee",
+        "kitchenware"
+      ],
+      "specifications": {
+        "Material": "High-fire Durable Stoneware Clay",
+        "Capacity": "380ml / 13 oz",
+        "Care": "Dishwasher and Microwave Safe",
+        "Finish": "Matte Speckled Exterior, Gloss White Interior"
+      },
+      "variants": [
+        {
+          "name": "Glaze Pattern",
+          "options": [
+            "Speckled Sand",
+            "Ocean Mist",
+            "Slate Gray"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.48,
+        "dimensions": "12 x 12 x 10 cm",
+        "estimatedDays": "2-4 Business Days",
+        "returnPolicy": "Damaged on arrival items replaced immediately.",
+        "cost": 4.99
+      },
+      "sellerId": "user_seller"
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat_electronics",
+      "name": "Electronics",
+      "slug": "electronics",
+      "image": "https://images.unsplash.com/photo-1498049794561-7780e7231661?w=500&auto=format&fit=crop&q=60",
+      "description": "Smartphones, mechanical keyboards, headphones, smartwatches, and other premium gear."
+    },
+    {
+      "id": "cat_fashion",
+      "name": "Fashion & Apparel",
+      "slug": "fashion",
+      "image": "https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=500&auto=format&fit=crop&q=60",
+      "description": "High-quality cotton tees, elegant leather wallets, and contemporary styling."
+    },
+    {
+      "id": "cat_home",
+      "name": "Home & Living",
+      "slug": "home-living",
+      "image": "https://images.unsplash.com/photo-1513694203232-719a280e022f?w=500&auto=format&fit=crop&q=60",
+      "description": "Ceramic mugs, minimalist desk organizers, and essential modern furniture additions."
+    },
+    {
+      "id": "cat_beauty",
+      "name": "Beauty & Wellness",
+      "slug": "beauty",
+      "image": "https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=500&auto=format&fit=crop&q=60",
+      "description": "Organic face serums, skincare essentials, and wellness products for daily routines."
+    }
+  ],
+  "users": [
+    {
+      "id": "user_admin",
+      "name": "Admin User",
+      "email": "admin@ecommerce.com",
+      "password": "admin123",
+      "role": "admin",
+      "avatar": "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60",
+      "phone": "+1 (555) 019-2831",
+      "addresses": [
+        {
+          "id": "addr_admin_hq",
+          "name": "HQ Operations Office",
+          "street": "100 Innovation Way, Suite 400",
+          "city": "San Francisco",
+          "state": "CA",
+          "postalCode": "94107",
+          "country": "United States",
+          "phone": "+1 (555) 019-2831",
+          "type": "shipping"
+        }
+      ],
+      "createdAt": "2026-07-11T05:43:15.721Z"
+    },
+    {
+      "id": "user_seller",
+      "name": "AWF Merchant Co.",
+      "email": "seller@ecommerce.com",
+      "password": "seller123",
+      "role": "seller",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
+      "phone": "+1 (555) 041-9988",
+      "addresses": [
+        {
+          "id": "addr_seller_wh",
+          "name": "East Coast Distribution Center",
+          "street": "450 Logistics Blvd",
+          "city": "Newark",
+          "state": "NJ",
+          "postalCode": "07101",
+          "country": "United States",
+          "phone": "+1 (555) 041-9988",
+          "type": "shipping"
+        }
+      ],
+      "createdAt": "2026-07-11T05:43:15.721Z"
+    },
+    {
+      "id": "user_customer",
+      "name": "Jane Doe",
+      "email": "customer@ecommerce.com",
+      "password": "customer123",
+      "role": "customer",
+      "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60",
+      "phone": "+1 (555) 123-4567",
+      "addresses": [
+        {
+          "id": "addr_customer_home",
+          "name": "Jane Doe (Home)",
+          "street": "742 Evergreen Terrace",
+          "city": "Springfield",
+          "state": "IL",
+          "postalCode": "62704",
+          "country": "United States",
+          "phone": "+1 (555) 123-4567",
+          "type": "shipping"
+        }
+      ],
+      "createdAt": "2026-07-11T05:43:15.721Z"
+    }
+  ],
+  "orders": [
+    {
+      "id": "ord_1001",
+      "userId": "user_customer",
+      "items": [
+        {
+          "productId": "prod_anc_headphones",
+          "name": "SonicWave Elite ANC Headphones",
+          "price": 199.99,
+          "quantity": 1,
+          "variant": {
+            "Color": "Matte Black"
+          },
+          "image": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "addr_customer_home",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "addr_customer_home",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "billing"
+      },
+      "paymentMethod": "Stripe Credit Card",
+      "paymentStatus": "paid",
+      "orderStatus": "delivered",
+      "couponApplied": "WELCOME10",
+      "discountAmount": 10,
+      "taxAmount": 14.25,
+      "shippingCost": 0,
+      "totalAmount": 189.99,
+      "trackingNumber": "TRK-US-99812A",
+      "trackingCarrier": "UPS",
+      "trackingHistory": [
+        {
+          "status": "Delivered",
+          "date": "2026-07-01T15:30:00Z",
+          "description": "Package handed directly to resident."
+        },
+        {
+          "status": "Out for Delivery",
+          "date": "2026-07-01T08:15:00Z",
+          "description": "Package out for local delivery."
+        },
+        {
+          "status": "In Transit",
+          "date": "2026-06-29T22:40:00Z",
+          "description": "Arrived at local hub facility."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-06-28T10:00:00Z",
+          "description": "Order paid and preparing for shipment."
+        }
+      ],
+      "createdAt": "2026-06-28T10:00:00Z"
+    }
+  ],
+  "coupons": [
+    {
+      "id": "coup_save15",
+      "code": "SAVE15",
+      "type": "percentage",
+      "value": 15,
+      "minPurchase": 50,
+      "expiryDate": "2026-12-31T23:59:59Z",
+      "active": true,
+      "usageLimit": 1000,
+      "usageCount": 24
+    },
+    {
+      "id": "coup_flat10",
+      "code": "WELCOME10",
+      "type": "flat",
+      "value": 10,
+      "minPurchase": 30,
+      "expiryDate": "2026-12-31T23:59:59Z",
+      "active": true,
+      "usageLimit": 5000,
+      "usageCount": 142
+    },
+    {
+      "id": "coup_freeship",
+      "code": "FREESHIP",
+      "type": "free_shipping",
+      "value": 0,
+      "minPurchase": 20,
+      "expiryDate": "2026-08-30T23:59:59Z",
+      "active": true,
+      "usageLimit": 500,
+      "usageCount": 88
+    }
+  ],
+  "reviews": [
+    {
+      "id": "rev_1",
+      "productId": "prod_anc_headphones",
+      "userId": "user_customer",
+      "userName": "Jane Doe",
+      "rating": 5,
+      "title": "Mind-blowing sound quality!",
+      "comment": "The hybrid ANC on these headphones blocks out almost all the office noise and the train hum. Super comfortable even when wearing for 6+ hours. The battery life holds up exactly as advertised!",
+      "date": "2026-06-20T10:14:22Z",
+      "verifiedPurchase": true,
+      "likes": 8,
+      "replies": [
+        {
+          "userName": "SonicWave Support",
+          "comment": "Thank you for your fantastic feedback, Jane! We are thrilled to hear that the ANC is helping you stay focused and comfortable.",
+          "date": "2026-06-21T09:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "rev_2",
+      "productId": "prod_anc_headphones",
+      "userId": "user_admin",
+      "userName": "Alex Carter",
+      "rating": 4,
+      "title": "Solid build, great audio",
+      "comment": "Soundstage is expansive, deep bass but not overwhelming. Highs are crisp. Docked one star because the carrying case is a bit bulky, but the headphones themselves are gorgeous.",
+      "date": "2026-06-24T14:32:00Z",
+      "verifiedPurchase": true,
+      "likes": 3,
+      "replies": []
+    },
+    {
+      "id": "rev_3",
+      "productId": "prod_face_serum",
+      "userId": "user_customer",
+      "userName": "Jane Doe",
+      "rating": 5,
+      "title": "My skin is literally glowing!",
+      "comment": "Been using this daily in my morning routine for two weeks. Dark spots have visibly faded, skin feels intensely hydrated, and it has absolutely zero sticky residue. Highly recommend!",
+      "date": "2026-07-02T18:11:05Z",
+      "verifiedPurchase": true,
+      "likes": 12,
+      "replies": []
+    }
+  ]
+}

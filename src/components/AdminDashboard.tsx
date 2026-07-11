@@ -48,7 +48,7 @@ export const AdminDashboard: React.FC = () => {
         // For simplicity, we fetch from our local users list
         setUsers([
           { id: 'user_admin', name: 'Admin User', email: 'admin@ecommerce.com', role: 'admin', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] },
-          { id: 'user_seller', name: 'Apex Merchant Co.', email: 'seller@ecommerce.com', role: 'seller', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] },
+          { id: 'user_seller', name: 'AWF Merchant Co.', email: 'seller@ecommerce.com', role: 'seller', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] },
           { id: 'user_customer', name: 'Jane Doe', email: 'customer@ecommerce.com', role: 'customer', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] }
         ]);
         setLoading(false);
