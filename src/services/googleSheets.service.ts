@@ -69,6 +69,18 @@ export const logoutGoogle = async () => {
 };
 
 /**
+ * Helper to handle unauthorized/expired tokens gracefully by clearing them.
+ */
+const handleApiStatus = (res: Response) => {
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    localStorage.removeItem('google_sheets_token');
+    localStorage.removeItem('awf_store_sheet_id');
+    throw new Error('Google connection expired or unauthorized. Please disconnect and reconnect to Google Sheets.');
+  }
+};
+
+/**
  * Create or append order details to Google Spreadsheet
  */
 export const saveOrderToSheet = async (order: any): Promise<string | null> => {
@@ -89,12 +101,17 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
         headers: { Authorization: `Bearer ${token}` }
       });
       
+      handleApiStatus(searchRes);
+      
       if (searchRes.ok) {
         const searchData = await searchRes.json();
         if (searchData.files && searchData.files.length > 0) {
           spreadsheetId = searchData.files[0].id;
           localStorage.setItem('awf_store_sheet_id', spreadsheetId!);
         }
+      } else {
+        const errText = await searchRes.text();
+        console.warn(`Drive search failed: ${searchRes.status} ${errText}`);
       }
     }
 
@@ -121,8 +138,11 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
         })
       });
 
+      handleApiStatus(createRes);
+
       if (!createRes.ok) {
-        throw new Error('Failed to create new spreadsheet');
+        const errText = await createRes.text();
+        throw new Error(`Failed to create new spreadsheet: ${createRes.status} ${errText}`);
       }
 
       const createData = await createRes.json();
@@ -144,7 +164,7 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
         'Items (Name x Qty)'
       ];
 
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Orders!A1:K1?valueInputOption=USER_ENTERED`, {
+      const headerRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Orders!A1:K1?valueInputOption=USER_ENTERED`, {
         method: 'PUT',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -154,6 +174,8 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
           values: [headers]
         })
       });
+
+      handleApiStatus(headerRes);
     }
 
     // 3. Format order row
@@ -190,6 +212,8 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
       })
     });
 
+    handleApiStatus(appendRes);
+
     if (!appendRes.ok) {
       const errText = await appendRes.text();
       throw new Error(`Failed to append row to Google Sheet: ${errText}`);
@@ -201,7 +225,7 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
     return spreadsheetId;
   } catch (err) {
     console.error('Error saving order to Google Sheets:', err);
-    return null;
+    throw err;
   }
 };
 
@@ -227,6 +251,8 @@ export const updateOrderInSheet = async (order: any): Promise<boolean> => {
     const getRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
+
+    handleApiStatus(getRes);
 
     if (!getRes.ok) {
       throw new Error('Failed to fetch spreadsheet rows');
@@ -290,6 +316,8 @@ export const updateOrderInSheet = async (order: any): Promise<boolean> => {
       })
     });
 
+    handleApiStatus(updateRes);
+
     if (!updateRes.ok) {
       const errText = await updateRes.text();
       throw new Error(`Failed to update row in Google Sheet: ${errText}`);
@@ -341,6 +369,9 @@ export const syncProductsToSheet = async (token: string, spreadsheetId: string):
     const metaRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
+    
+    handleApiStatus(metaRes);
+    
     if (!metaRes.ok) {
       throw new Error('Failed to fetch spreadsheet metadata');
     }
@@ -367,6 +398,9 @@ export const syncProductsToSheet = async (token: string, spreadsheetId: string):
           ]
         })
       });
+      
+      handleApiStatus(addSheetRes);
+      
       if (!addSheetRes.ok) {
         throw new Error('Failed to create Products sheet tab inside spreadsheet');
       }
@@ -415,6 +449,8 @@ export const syncProductsToSheet = async (token: string, spreadsheetId: string):
         values
       })
     });
+
+    handleApiStatus(updateRes);
 
     if (!updateRes.ok) {
       const errText = await updateRes.text();

@@ -28,7 +28,12 @@ export const InnovationHub: React.FC = () => {
     isSellerLive,
     liveStreamProduct,
     liveStreamComments,
-    addLiveComment
+    addLiveComment,
+    bargainOffers,
+    setBargainOffers,
+    addBargainOffer,
+    addBargainComment,
+    updateBargainStatus
   } = useApp();
 
   // Catalog products
@@ -348,6 +353,123 @@ export const InnovationHub: React.FC = () => {
     setTimeout(() => {
       setLiveHearts(prev => prev.slice(1));
     }, 1500);
+  };
+
+  // Bargain Channel Live States
+  const [bargainTab, setBargainTab] = useState<'chat' | 'bargain'>('chat');
+  const [bargainPriceInput, setBargainPriceInput] = useState('');
+  const [bargainChatInput, setBargainChatInput] = useState('');
+
+  const submitBargain = () => {
+    const activeProduct = activeLiveShowcaseProduct;
+    if (!activeProduct) return;
+    const bid = Number(bargainPriceInput);
+    if (isNaN(bid) || bid <= 0) {
+      alert("Please enter a valid bargaining price.");
+      return;
+    }
+    addBargainOffer(activeProduct.id, activeProduct.name, activeProduct.price, bid);
+    setBargainPriceInput('');
+
+    // If the seller is NOT live, simulate automated merchant response
+    if (!isSellerLive) {
+      setTimeout(() => {
+        // Find newly added offer
+        setBargainOffers(currentOffers => {
+          const userOffer = currentOffers.find(o => o.productId === activeProduct.id && (o.userId === user?.id || o.userId === 'guest'));
+          if (userOffer) {
+            // Send analyzing message
+            const updated = currentOffers.map(o => {
+              if (o.id === userOffer.id) {
+                return {
+                  ...o,
+                  comments: [
+                    ...o.comments,
+                    {
+                      id: `bc-sys-${Date.now()}`,
+                      sender: 'system' as const,
+                      senderName: 'System Bot',
+                      text: 'Seller Host is analyzing your live stream bid...',
+                      timestamp: new Date().toISOString()
+                    }
+                  ]
+                };
+              }
+              return o;
+            });
+
+            // Trigger decision comments 2 seconds later
+            setTimeout(() => {
+              setBargainOffers(finalOffers => {
+                const updatedOffer = finalOffers.find(o => o.productId === activeProduct.id && (o.userId === user?.id || o.userId === 'guest'));
+                if (updatedOffer) {
+                  const isReasonable = bid >= activeProduct.price * 0.75;
+                  const decisionStatus = isReasonable ? 'accepted' as const : 'countered' as const;
+                  const counterVal = Math.round(activeProduct.price * 0.82);
+
+                  let decisionText = '';
+                  if (isReasonable) {
+                    decisionText = `Wow, that's a fair offer for an active listener! Accepted. Go ahead and add to cart!`;
+                  } else {
+                    decisionText = `We can't go quite that low for hand-crafted materials, but I can meet you at ${formatPrice(counterVal)}! Deal?`;
+                  }
+
+                  return finalOffers.map(o => {
+                    if (o.id === updatedOffer.id) {
+                      return {
+                        ...o,
+                        status: decisionStatus,
+                        counterPrice: isReasonable ? undefined : counterVal,
+                        comments: [
+                          ...o.comments,
+                          {
+                            id: `bc-seller-decision-${Date.now()}`,
+                            sender: 'seller' as const,
+                            senderName: 'Store Manager',
+                            text: decisionText,
+                            timestamp: new Date().toISOString()
+                          }
+                        ]
+                      };
+                    }
+                    return o;
+                  });
+                }
+                return finalOffers;
+              });
+            }, 2000);
+
+            return updated;
+          }
+          return currentOffers;
+        });
+      }, 1500);
+    }
+  };
+
+  const sendBargainChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const activeProduct = activeLiveShowcaseProduct;
+    if (!activeProduct) return;
+    const userOffer = bargainOffers.find(o => o.productId === activeProduct.id && (o.userId === user?.id || o.userId === 'guest'));
+    if (!userOffer || !bargainChatInput.trim()) return;
+
+    addBargainComment(userOffer.id, 'customer', user?.name || 'Guest Explorer', bargainChatInput);
+    setBargainChatInput('');
+
+    // If seller is NOT live, simulate an automated seller reply
+    if (!isSellerLive) {
+      const replies = [
+        "That's a solid point, but we maintain top-notch quality. Any lower is tough!",
+        "Thanks for joining! I'd love to make this deal happen for you.",
+        "Let me check with the warehouse manager. Give me a second!",
+        "Alright, if you accept our counter-price, I can ship it out by tonight."
+      ];
+      setTimeout(() => {
+        const randomReply = replies[Math.floor(Math.random() * replies.length)];
+        addBargainComment(userOffer.id, 'seller', 'Store Manager', randomReply);
+      }, 2000);
+    }
   };
 
   // 6. AR Product Preview
@@ -1285,39 +1407,297 @@ export const InnovationHub: React.FC = () => {
                   )}
                 </div>
 
-                {/* Chat and reactions side */}
-                <div className="md:col-span-5 flex flex-col h-[220px] md:h-auto md:min-h-[220px] border border-neutral-100 dark:border-neutral-800 rounded-2xl overflow-hidden bg-neutral-50 dark:bg-neutral-950/20">
-                  <div className="p-2 border-b border-neutral-100 dark:border-neutral-800 bg-neutral-100 dark:bg-neutral-900 flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase font-mono tracking-wider text-neutral-400">Live Reaction Chat</span>
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                {/* Chat and reactions side with Bargain Channel */}
+                <div className="md:col-span-5 flex flex-col h-[340px] md:h-auto md:min-h-[340px] border border-neutral-100 dark:border-neutral-800 rounded-2xl overflow-hidden bg-neutral-50 dark:bg-neutral-950/20 shadow-lg">
+                  {/* Tab bar header */}
+                  <div className="flex border-b border-neutral-100 dark:border-neutral-800 bg-neutral-100 dark:bg-neutral-900 shrink-0">
+                    <button
+                      onClick={() => setBargainTab('chat')}
+                      className={`flex-1 py-2.5 text-[10px] font-black uppercase font-mono tracking-wider transition ${
+                        bargainTab === 'chat'
+                          ? 'bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white border-b-2 border-neutral-900 dark:border-white'
+                          : 'text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'
+                      }`}
+                    >
+                      💬 Live Chat
+                    </button>
+                    <button
+                      onClick={() => setBargainTab('bargain')}
+                      className={`flex-1 py-2.5 text-[10px] font-black uppercase font-mono tracking-wider transition flex items-center justify-center gap-1.5 ${
+                        bargainTab === 'bargain'
+                          ? 'bg-white dark:bg-neutral-950 text-emerald-600 dark:text-emerald-400 border-b-2 border-emerald-500'
+                          : 'text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'
+                      }`}
+                    >
+                      🤝 Bargain Room
+                      {(() => {
+                        const activeProductForBargain = activeLiveShowcaseProduct;
+                        const userOffer = bargainOffers.find(o => 
+                          o.productId === activeProductForBargain?.id && 
+                          (o.userId === user?.id || o.userId === 'guest')
+                        );
+                        if (!userOffer) return null;
+                        return (
+                          <span className={`h-1.5 w-1.5 rounded-full ${
+                            userOffer.status === 'pending' ? 'bg-amber-500 animate-pulse' :
+                            userOffer.status === 'accepted' ? 'bg-emerald-500 animate-pulse' :
+                            userOffer.status === 'countered' ? 'bg-blue-500 animate-pulse' :
+                            'bg-red-500'
+                          }`} />
+                        );
+                      })()}
+                    </button>
                   </div>
                   
-                  {/* Feed */}
-                  <div className="flex-1 overflow-y-auto p-3 space-y-2 max-h-[140px] md:max-h-[170px] text-[11px]">
-                    {activeLiveComments.map(c => (
-                      <div key={c.id} className="flex gap-2 items-start animate-fade-in">
-                        <img src={c.avatar} alt={c.name} className="h-5 w-5 rounded-full object-cover shrink-0" />
-                        <div className="bg-white dark:bg-neutral-900 p-1.5 rounded-lg border border-neutral-100 dark:border-neutral-800 shadow-xs flex-1">
-                          <p className="font-bold text-neutral-900 dark:text-neutral-200 text-[10px]">{c.name}</p>
-                          <p className="text-neutral-600 dark:text-neutral-400 mt-0.5">{c.text}</p>
-                        </div>
+                  {bargainTab === 'chat' ? (
+                    <div className="flex flex-col flex-1 overflow-hidden h-full">
+                      {/* Feed */}
+                      <div className="flex-1 overflow-y-auto p-3 space-y-2 max-h-[220px] md:max-h-[260px] text-[11px] bg-white dark:bg-neutral-900">
+                        {activeLiveComments.map(c => (
+                          <div key={c.id} className="flex gap-2 items-start animate-fade-in">
+                            <img src={c.avatar} alt={c.name} className="h-5 w-5 rounded-full object-cover shrink-0" />
+                            <div className="bg-neutral-50 dark:bg-neutral-950 p-1.5 rounded-lg border border-neutral-100 dark:border-neutral-800 shadow-xs flex-1">
+                              <p className="font-bold text-neutral-900 dark:text-neutral-200 text-[10px]">{c.name}</p>
+                              <p className="text-neutral-600 dark:text-neutral-400 mt-0.5">{c.text}</p>
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
 
-                  {/* Input form */}
-                  <form onSubmit={sendComment} className="p-2 border-t border-neutral-100 dark:border-neutral-800 flex gap-1.5 bg-white dark:bg-neutral-900">
-                    <input 
-                      type="text" 
-                      value={commentInput}
-                      onChange={(e) => setCommentInput(e.target.value)}
-                      placeholder="Comment live..."
-                      className="flex-1 px-3 py-1.5 text-[10px] rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 focus:outline-hidden"
-                    />
-                    <button type="submit" className="px-3 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 rounded-lg text-[10px] font-bold cursor-pointer">
-                      Send
-                    </button>
-                  </form>
+                      {/* Input form */}
+                      <form onSubmit={sendComment} className="p-2 border-t border-neutral-100 dark:border-neutral-800 flex gap-1.5 bg-neutral-100 dark:bg-neutral-900 shrink-0">
+                        <input 
+                          type="text" 
+                          value={commentInput}
+                          onChange={(e) => setCommentInput(e.target.value)}
+                          placeholder="Comment live..."
+                          className="flex-1 px-3 py-1.5 text-[10px] rounded-lg bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 focus:outline-hidden"
+                        />
+                        <button type="submit" className="px-3 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 rounded-lg text-[10px] font-bold cursor-pointer">
+                          Send
+                        </button>
+                      </form>
+                    </div>
+                  ) : (
+                    <div className="flex-1 flex flex-col justify-between overflow-hidden bg-white dark:bg-neutral-900">
+                      {(() => {
+                        const activeProductForBargain = activeLiveShowcaseProduct;
+                        const userOffer = bargainOffers.find(o => 
+                          o.productId === activeProductForBargain?.id && 
+                          (o.userId === user?.id || o.userId === 'guest')
+                        );
+
+                        if (!userOffer) {
+                          return (
+                            /* Propose Bargain Section */
+                            <div className="p-4 space-y-4 overflow-y-auto flex-1 flex flex-col justify-center">
+                              <div className="text-center space-y-1">
+                                <h4 className="text-xs font-black uppercase font-mono tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center justify-center gap-1">
+                                  🤝 Live Price Bargain
+                                </h4>
+                                <p className="text-[10px] text-neutral-400">Negotiate a special discount rate directly with the stream seller!</p>
+                              </div>
+
+                              <div className="bg-neutral-50 dark:bg-neutral-950 p-3 rounded-xl border border-neutral-100 dark:border-neutral-800/60 space-y-2">
+                                <div className="flex justify-between items-center text-[11px]">
+                                  <span className="text-neutral-400 font-mono">Retail Price:</span>
+                                  <span className="font-bold font-mono text-neutral-800 dark:text-neutral-200 line-through">
+                                    {formatPrice(activeProductForBargain?.price || 0)}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between items-center text-[11px]">
+                                  <span className="text-neutral-400 font-mono">Stream Promo Rate:</span>
+                                  <span className="font-bold font-mono text-emerald-500">
+                                    {formatPrice((activeProductForBargain?.price || 0) * (1 - (activeProductForBargain?.discount || 0) / 100))}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                <label className="block text-[10px] font-black uppercase font-mono tracking-wider text-neutral-400">Your Proposed Price</label>
+                                <div className="relative">
+                                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-neutral-400 font-mono">
+                                    {currency === 'INR' ? '₹' : currency === 'EUR' ? '€' : '$'}
+                                  </span>
+                                  <input 
+                                    type="number"
+                                    value={bargainPriceInput}
+                                    onChange={(e) => setBargainPriceInput(e.target.value)}
+                                    placeholder={`Enter custom rate (e.g. ${Math.round((activeProductForBargain?.price || 0) * 0.8)})`}
+                                    className="w-full pl-8 pr-3 py-2 text-xs bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-lg focus:outline-hidden font-mono font-bold text-neutral-900 dark:text-white"
+                                  />
+                                </div>
+                                
+                                {/* Preset Buttons */}
+                                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                                  {[-10, -15, -20].map((percent) => {
+                                    const currentDiscounted = (activeProductForBargain?.price || 0) * (1 - (activeProductForBargain?.discount || 0) / 100);
+                                    const presetVal = Math.round(currentDiscounted * (1 + percent / 100));
+                                    return (
+                                      <button
+                                        key={percent}
+                                        type="button"
+                                        onClick={() => setBargainPriceInput(String(presetVal))}
+                                        className="py-1 px-1.5 bg-neutral-100 dark:bg-neutral-800 hover:bg-emerald-500/10 text-neutral-600 dark:text-neutral-300 hover:text-emerald-500 text-[9px] font-mono font-bold rounded-md transition cursor-pointer"
+                                      >
+                                        {percent}% ({formatPrice(presetVal)})
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={submitBargain}
+                                className="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-[10px] font-mono uppercase tracking-wider rounded-lg transition cursor-pointer shadow-sm"
+                              >
+                                🚀 Pitch Live Bargain
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          /* Active Bargain Room & Chat Section */
+                          <div className="flex flex-col flex-1 overflow-hidden h-full">
+                            {/* Offer Status Bar */}
+                            <div className="p-2.5 bg-neutral-50 dark:bg-neutral-950 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between shrink-0">
+                              <div>
+                                <p className="text-[8px] font-black uppercase font-mono tracking-wider text-neutral-400">Price Negotiation</p>
+                                <div className="flex items-center gap-1 mt-0.5">
+                                  <span className="text-[10px] font-mono font-bold text-neutral-800 dark:text-neutral-200">
+                                    Your Bid: {formatPrice(userOffer.offeredPrice)}
+                                  </span>
+                                </div>
+                              </div>
+                              
+                              <span className={`px-2 py-0.5 text-[8px] font-mono font-bold rounded-sm uppercase ${
+                                userOffer.status === 'pending' ? 'bg-amber-500/10 text-amber-500' :
+                                userOffer.status === 'accepted' ? 'bg-emerald-500/10 text-emerald-500' :
+                                userOffer.status === 'countered' ? 'bg-blue-500/10 text-blue-500 font-black animate-pulse' :
+                                'bg-red-500/10 text-red-500'
+                              }`}>
+                                {userOffer.status}
+                              </span>
+                            </div>
+
+                            {/* Quick Decision Boxes if status is Countered or Accepted */}
+                            {userOffer.status === 'countered' && userOffer.counterPrice && (
+                              <div className="p-2 bg-blue-500/10 border-b border-blue-500/20 text-center space-y-1.5 shrink-0">
+                                <p className="text-[9px] text-neutral-900 dark:text-neutral-100 leading-normal">
+                                  📢 Seller offered counter price of <span className="font-bold font-mono text-blue-600 dark:text-blue-400">{formatPrice(userOffer.counterPrice)}</span>
+                                </p>
+                                <div className="flex gap-2 justify-center pb-1">
+                                  <button
+                                    onClick={() => {
+                                      updateBargainStatus(userOffer.id, 'accepted');
+                                      addBargainComment(userOffer.id, 'customer', user?.name || 'Customer', `I accept your counter offer of ${formatPrice(userOffer.counterPrice || 0)}!`);
+                                      setBargainOffers(prev => prev.map(o => o.id === userOffer.id ? { ...o, offeredPrice: userOffer.counterPrice || o.offeredPrice } : o));
+                                    }}
+                                    className="px-2 py-0.5 bg-emerald-500 hover:bg-emerald-600 text-neutral-950 text-[9px] font-bold font-mono uppercase rounded transition cursor-pointer"
+                                  >
+                                    Accept
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setBargainOffers(prev => prev.filter(o => o.id !== userOffer.id));
+                                    }}
+                                    className="px-2 py-0.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[9px] font-bold font-mono uppercase rounded transition cursor-pointer"
+                                  >
+                                    Decline & Bid again
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {userOffer.status === 'accepted' && (
+                              <div className="p-2.5 bg-emerald-500/10 border-b border-emerald-500/20 text-center space-y-1.5 shrink-0">
+                                <p className="text-[10px] text-emerald-500 font-bold">
+                                  🎉 Offer Accepted! Grab it before the stream ends.
+                                </p>
+                                <button
+                                  onClick={() => {
+                                    addToCart(activeProductForBargain!.id, { 'Color': activeProductForBargain!.variants[0]?.options[0] || 'Default' }, 1, userOffer.offeredPrice);
+                                    alert(`Bargained item added! Enjoy "${activeProductForBargain!.name}" for only ${formatPrice(userOffer.offeredPrice)}.`);
+                                  }}
+                                  className="w-full py-1 bg-emerald-500 hover:bg-emerald-600 text-neutral-950 text-[10px] font-bold font-mono uppercase rounded-lg shadow cursor-pointer transition"
+                                >
+                                  🛒 Buy Now at {formatPrice(userOffer.offeredPrice)}
+                                </button>
+                              </div>
+                            )}
+
+                            {userOffer.status === 'rejected' && (
+                              <div className="p-2 bg-red-500/10 border-b border-red-500/20 text-center space-y-1 shrink-0">
+                                <p className="text-[9px] text-red-500 font-semibold">
+                                  ❌ Offer was declined by the live stream host.
+                                </p>
+                                <button
+                                  onClick={() => {
+                                    setBargainOffers(prev => prev.filter(o => o.id !== userOffer.id));
+                                  }}
+                                  className="px-2 py-0.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[9px] font-bold font-mono uppercase rounded cursor-pointer transition"
+                                >
+                                  Start New Bid
+                                </button>
+                              </div>
+                            )}
+
+                            {/* Chat Stream Area inside Room */}
+                            <div className="flex-1 overflow-y-auto p-3 space-y-2 text-[10px] bg-neutral-50/30 dark:bg-neutral-950/10 max-h-[140px] md:max-h-[170px]">
+                              {userOffer.comments.map((comment) => (
+                                <div key={comment.id} className="space-y-0.5 animate-fade-in">
+                                  <div className={`flex items-baseline gap-1.5 ${
+                                    comment.sender === 'customer' ? 'justify-end' : 
+                                    comment.sender === 'system' ? 'justify-center' : ''
+                                  }`}>
+                                    <span className={`font-black text-[8px] font-mono uppercase ${
+                                      comment.sender === 'customer' ? 'text-emerald-500' :
+                                      comment.sender === 'seller' ? 'text-blue-500' : 'text-neutral-400'
+                                    }`}>
+                                      {comment.senderName}
+                                    </span>
+                                    <span className="text-[7px] text-neutral-400 font-mono">
+                                      {new Date(comment.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    </span>
+                                  </div>
+                                  <div className={`flex ${
+                                    comment.sender === 'customer' ? 'justify-end' : 
+                                    comment.sender === 'system' ? 'justify-center' : ''
+                                  }`}>
+                                    <p className={`p-1.5 rounded-lg border max-w-[85%] leading-normal ${
+                                      comment.sender === 'customer' 
+                                        ? 'bg-emerald-500/5 border-emerald-500/10 text-neutral-800 dark:text-neutral-200 text-right' 
+                                        : comment.sender === 'seller'
+                                        ? 'bg-blue-500/5 border-blue-500/10 text-neutral-800 dark:text-neutral-200'
+                                        : 'bg-neutral-100 dark:bg-neutral-850 border-transparent text-neutral-500 text-center text-[8px] italic font-mono'
+                                    }`}>
+                                      {comment.text}
+                                    </p>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* Private Chat Input inside Bargain Offer Room */}
+                            <form onSubmit={sendBargainChat} className="p-2 border-t border-neutral-100 dark:border-neutral-800 flex gap-1.5 bg-neutral-100 dark:bg-neutral-900 shrink-0">
+                              <input 
+                                type="text" 
+                                value={bargainChatInput}
+                                onChange={(e) => setBargainChatInput(e.target.value)}
+                                placeholder="Chat directly with host about price..."
+                                className="flex-1 px-3 py-1.5 text-[10px] rounded-lg bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 focus:outline-hidden"
+                              />
+                              <button type="submit" className="px-3 bg-emerald-500 hover:bg-emerald-600 text-neutral-950 rounded-lg text-[10px] font-bold cursor-pointer">
+                                Send
+                              </button>
+                            </form>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
                 </div>
 
               </div>

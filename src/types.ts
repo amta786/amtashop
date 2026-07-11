@@ -72,6 +72,7 @@ export interface CartItem {
   productId: string;
   variant: Record<string, string>;
   quantity: number;
+  customPrice?: number;
 }
 
 export interface Cart {
@@ -183,4 +184,27 @@ export interface PriceComparisonResult {
   aiAdvice: string;
   isFallback?: boolean;
 }
+
+export interface BargainComment {
+  id: string;
+  sender: 'customer' | 'seller' | 'system';
+  senderName: string;
+  text: string;
+  timestamp: string;
+}
+
+export interface BargainOffer {
+  id: string;
+  userId: string | null;
+  userName: string;
+  productId: string;
+  productName: string;
+  originalPrice: number;
+  offeredPrice: number;
+  counterPrice?: number;
+  status: 'pending' | 'accepted' | 'countered' | 'rejected';
+  createdAt: string;
+  comments: BargainComment[];
+}
+
 

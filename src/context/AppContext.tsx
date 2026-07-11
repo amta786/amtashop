@@ -4,7 +4,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { User, CartItem, Product, Coupon, Order } from '../types';
+import { User, CartItem, Product, Coupon, Order, BargainOffer, BargainComment } from '../types';
 
 export type Currency = 'USD' | 'EUR' | 'INR';
 export type Language = 'en' | 'hi' | 'ar';
@@ -31,6 +31,13 @@ interface AppContextType {
   liveStreamComments: any[];
   setLiveStreamComments: React.Dispatch<React.SetStateAction<any[]>>;
   addLiveComment: (comment: any) => void;
+
+  // Bargain Channel Live State
+  bargainOffers: BargainOffer[];
+  setBargainOffers: React.Dispatch<React.SetStateAction<BargainOffer[]>>;
+  addBargainOffer: (productId: string, productName: string, originalPrice: number, offeredPrice: number) => void;
+  addBargainComment: (offerId: string, sender: 'customer' | 'seller' | 'system', senderName: string, text: string) => void;
+  updateBargainStatus: (offerId: string, status: 'accepted' | 'rejected' | 'countered', counterPrice?: number) => void;
   
   // Translation
   t: (key: string) => string;
@@ -39,7 +46,7 @@ interface AppContextType {
   login: (user: User) => void;
   logout: () => void;
   updateUserAddress: (address: any) => void;
-  addToCart: (productId: string, variant: Record<string, string>, quantity?: number) => void;
+  addToCart: (productId: string, variant: Record<string, string>, quantity?: number, customPrice?: number) => void;
   removeFromCart: (productId: string, variant: Record<string, string>) => void;
   updateCartQuantity: (productId: string, variant: Record<string, string>, quantity: number) => void;
   saveForLaterItem: (productId: string, variant: Record<string, string>) => void;
@@ -235,6 +242,135 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLiveStreamComments(prev => [...prev, comment]);
   };
 
+  // Bargain Channel Live States
+  const [bargainOffers, setBargainOffers] = useState<BargainOffer[]>([
+    {
+      id: 'offer-1',
+      userId: 'user-kunal',
+      userName: 'Kunal G.',
+      productId: 'prod-headphones',
+      productName: 'SonicWave Headphones',
+      originalPrice: 149,
+      offeredPrice: 120,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      comments: [
+        {
+          id: 'bc-1',
+          sender: 'customer',
+          senderName: 'Kunal G.',
+          text: 'Really love the live stream demo! Can you lower the price to ₹120?',
+          timestamp: new Date(Date.now() - 300000).toISOString()
+        }
+      ]
+    },
+    {
+      id: 'offer-2',
+      userId: 'user-anya',
+      userName: 'Anya V.',
+      productId: 'prod-mug',
+      productName: 'Nordic Ceramic Mug',
+      originalPrice: 49,
+      offeredPrice: 38,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      comments: [
+        {
+          id: 'bc-2',
+          sender: 'customer',
+          senderName: 'Anya V.',
+          text: 'If I order three mugs right now on live, can I get them for ₹38 each?',
+          timestamp: new Date(Date.now() - 150000).toISOString()
+        }
+      ]
+    }
+  ]);
+
+  const addBargainOffer = (productId: string, productName: string, originalPrice: number, offeredPrice: number) => {
+    const newOffer: BargainOffer = {
+      id: `offer-${Date.now()}`,
+      userId: user?.id || 'guest',
+      userName: user?.name || 'Guest Explorer',
+      productId,
+      productName,
+      originalPrice,
+      offeredPrice,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      comments: [
+        {
+          id: `bc-${Date.now()}`,
+          sender: 'customer',
+          senderName: user?.name || 'Guest Explorer',
+          text: `Proposed a bargain price of ${formatPrice(offeredPrice)} (Original: ${formatPrice(originalPrice)})`,
+          timestamp: new Date().toISOString()
+        }
+      ]
+    };
+    setBargainOffers(prev => [newOffer, ...prev]);
+
+    // Also broadcast a system comment in the general live stream comments so other viewers see it!
+    addLiveComment({
+      id: Date.now() + Math.random(),
+      name: 'AWF Notification',
+      text: `🤝 ${user?.name || 'Guest Explorer'} opened a Bargain Room for "${productName}" at ${formatPrice(offeredPrice)}!`,
+      avatar: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=100&fit=crop',
+      isNotification: true
+    });
+  };
+
+  const addBargainComment = (offerId: string, sender: 'customer' | 'seller' | 'system', senderName: string, text: string) => {
+    setBargainOffers(prev => prev.map(offer => {
+      if (offer.id === offerId) {
+        return {
+          ...offer,
+          comments: [
+            ...offer.comments,
+            {
+              id: `bc-${Date.now()}`,
+              sender,
+              senderName,
+              text,
+              timestamp: new Date().toISOString()
+            }
+          ]
+        };
+      }
+      return offer;
+    }));
+  };
+
+  const updateBargainStatus = (offerId: string, status: 'accepted' | 'rejected' | 'countered', counterPrice?: number) => {
+    setBargainOffers(prev => prev.map(offer => {
+      if (offer.id === offerId) {
+        let systemMessage = '';
+        if (status === 'accepted') {
+          systemMessage = `Offer ACCEPTED by Seller! The promotional price of ${formatPrice(offer.offeredPrice)} is approved.`;
+        } else if (status === 'rejected') {
+          systemMessage = `Offer REJECTED by Seller. Keep bargaining!`;
+        } else if (status === 'countered' && counterPrice) {
+          systemMessage = `Seller COUNTERED with a new price of ${formatPrice(counterPrice)}.`;
+        }
+
+        const newComment = {
+          id: `bc-${Date.now()}`,
+          sender: 'system' as const,
+          senderName: 'System Bot',
+          text: systemMessage,
+          timestamp: new Date().toISOString()
+        };
+
+        return {
+          ...offer,
+          status,
+          counterPrice: counterPrice || offer.counterPrice,
+          comments: [...offer.comments, newComment]
+        };
+      }
+      return offer;
+    }));
+  };
+
   // Initialize state from localstorage
   useEffect(() => {
     const savedUser = localStorage.getItem('eco_user');
@@ -319,7 +455,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Cart operations
-  const addToCart = (productId: string, variant: Record<string, string>, quantity: number = 1) => {
+  const addToCart = (productId: string, variant: Record<string, string>, quantity: number = 1, customPrice?: number) => {
     const nextCart = [...cart];
     const existingIndex = nextCart.findIndex(
       (item) =>
@@ -329,8 +465,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (existingIndex > -1) {
       nextCart[existingIndex].quantity += quantity;
+      if (customPrice) {
+        nextCart[existingIndex].customPrice = customPrice;
+      }
     } else {
-      nextCart.push({ productId, variant, quantity });
+      nextCart.push({ productId, variant, quantity, customPrice });
     }
 
     setCart(nextCart);
@@ -472,7 +611,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLiveStreamProduct,
         liveStreamComments,
         setLiveStreamComments,
-        addLiveComment
+        addLiveComment,
+        bargainOffers,
+        setBargainOffers,
+        addBargainOffer,
+        addBargainComment,
+        updateBargainStatus
       }}
     >
       {children}

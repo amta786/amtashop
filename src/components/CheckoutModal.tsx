@@ -116,7 +116,7 @@ export const CheckoutModal: React.FC = () => {
   const subtotal = cart.reduce((sum, item) => {
     const prod = products[item.productId];
     if (!prod) return sum;
-    const finalPrice = prod.price * (1 - prod.discount / 100);
+    const finalPrice = item.customPrice !== undefined ? item.customPrice : (prod.price * (1 - prod.discount / 100));
     return sum + (finalPrice * item.quantity);
   }, 0);
 
@@ -156,10 +156,11 @@ export const CheckoutModal: React.FC = () => {
     // Convert items structure for backend
     const itemsData = cart.map(item => {
       const prod = products[item.productId];
+      const finalPrice = item.customPrice !== undefined ? item.customPrice : (prod ? (prod.price * (1 - prod.discount / 100)) : 0);
       return {
         productId: item.productId,
         name: prod?.name || 'Curated Product',
-        price: prod ? (prod.price * (1 - prod.discount / 100)) : 0,
+        price: finalPrice,
         quantity: item.quantity,
         variant: item.variant,
         image: prod?.images[0] || ''
@@ -228,13 +229,21 @@ export const CheckoutModal: React.FC = () => {
 
       // Attempt to save to Google Sheet automatically if connected
       setIsSavingToSheet(true);
+      setSaveSheetError(null);
       try {
         const sheetId = await saveOrderToSheet(finalOrder);
         if (sheetId) {
           setSavedSheetId(sheetId);
+        } else {
+          setSaveSheetError("Could not automatically save to Google Sheets.");
         }
-      } catch (sheetsErr) {
+      } catch (sheetsErr: any) {
         console.error('Auto-saving to Google Sheets failed:', sheetsErr);
+        const errMsg = sheetsErr.message || "Failed to save to Google Sheets.";
+        setSaveSheetError(errMsg);
+        if (errMsg.includes("expired or unauthorized") || errMsg.includes("401") || errMsg.includes("UNAUTHENTICATED")) {
+          setIsGoogleConnected(false);
+        }
       } finally {
         setIsSavingToSheet(false);
       }
@@ -347,8 +356,8 @@ export const CheckoutModal: React.FC = () => {
                       if (res) {
                         setIsGoogleConnected(true);
                         setIsSavingToSheet(true);
+                        setSaveSheetError(null);
                         const sheetId = await saveOrderToSheet(completedOrder);
-                        setIsSavingToSheet(false);
                         if (sheetId) {
                           setSavedSheetId(sheetId);
                         } else {
@@ -358,6 +367,11 @@ export const CheckoutModal: React.FC = () => {
                     } catch (err: any) {
                       console.error(err);
                       setSaveSheetError(err.message || "Failed to sign in with Google.");
+                      if (err.message && (err.message.includes("expired or unauthorized") || err.message.includes("401") || err.message.includes("UNAUTHENTICATED"))) {
+                        setIsGoogleConnected(false);
+                      }
+                    } finally {
+                      setIsSavingToSheet(false);
                     }
                   }}
                   className="py-2 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-lg flex items-center gap-1.5 cursor-pointer shadow-md"
@@ -752,13 +766,16 @@ export const CheckoutModal: React.FC = () => {
               {cart.map((item, idx) => {
                 const prod = products[item.productId];
                 if (!prod) return null;
-                const finalPrice = prod.price * (1 - prod.discount / 100);
+                const finalPrice = item.customPrice !== undefined ? item.customPrice : (prod.price * (1 - prod.discount / 100));
                 return (
                   <div key={idx} className="flex gap-3 text-xs">
                     <img src={prod.images[0]} alt={prod.name} className="h-10 w-10 rounded object-cover" />
                     <div className="flex-1">
                       <h4 className="font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{prod.name}</h4>
                       <p className="text-[10px] text-neutral-400">Qty: {item.quantity}</p>
+                      {item.customPrice !== undefined && (
+                        <span className="inline-block bg-emerald-500/10 text-emerald-500 text-[8px] font-mono font-bold px-1.5 py-0.5 rounded mt-0.5">🤝 Live Bargain</span>
+                      )}
                     </div>
                     <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{formatPrice(finalPrice * item.quantity)}</span>
                   </div>

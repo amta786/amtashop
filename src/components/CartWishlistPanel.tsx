@@ -63,7 +63,7 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
   const subtotal = cart.reduce((sum, item) => {
     const prod = products[item.productId];
     if (!prod) return sum;
-    const finalPrice = prod.price * (1 - prod.discount / 100);
+    const finalPrice = item.customPrice !== undefined ? item.customPrice : (prod.price * (1 - prod.discount / 100));
     return sum + (finalPrice * item.quantity);
   }, 0);
 
@@ -158,7 +158,7 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
                     <div key={idx} className="h-16 rounded-xl bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
                   );
                 }
-                const discountedPrice = prod.price * (1 - prod.discount / 100);
+                const discountedPrice = item.customPrice !== undefined ? item.customPrice : (prod.price * (1 - prod.discount / 100));
                 return (
                   <div
                     key={`${item.productId}-${JSON.stringify(item.variant)}`}
@@ -173,7 +173,14 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
                     <div className="flex-1 flex flex-col justify-between">
                       <div>
                         <div className="flex justify-between items-start gap-1">
-                          <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{prod.name}</h4>
+                          <div>
+                            <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{prod.name}</h4>
+                            {item.customPrice !== undefined && (
+                              <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 text-[8px] font-mono font-bold uppercase tracking-wider">
+                                🤝 Live Bargain Price
+                              </div>
+                            )}
+                          </div>
                           <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-100 shrink-0">
                             {formatPrice(discountedPrice * item.quantity)}
                           </span>
