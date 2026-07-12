@@ -7,7 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Address, Coupon, Order } from '../types';
 import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft } from 'lucide-react';
-import { getAccessToken, googleSignIn, saveOrderToSheet } from '../services/googleSheets.service';
+import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '../services/googleSheets.service';
 
 export const CheckoutModal: React.FC = () => {
   const {
@@ -340,9 +340,50 @@ export const CheckoutModal: React.FC = () => {
                 Saving transaction data to Google Sheets...
               </p>
             ) : isGoogleConnected ? (
-              <p className="text-xs text-red-500 font-semibold">
-                {saveSheetError || "Could not synchronize. Please verify Google Drive file authorization permissions."}
-              </p>
+              <div className="space-y-3">
+                <p className="text-xs text-red-500 font-semibold">
+                  {saveSheetError || "Connected to Google Sheets, but order was not fully exported."}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setIsSavingToSheet(true);
+                      setSaveSheetError(null);
+                      try {
+                        const sheetId = await saveOrderToSheet(completedOrder);
+                        if (sheetId) {
+                          setSavedSheetId(sheetId);
+                        } else {
+                          setSaveSheetError("Could not save to Google Sheet. Check API scopes.");
+                        }
+                      } catch (err: any) {
+                        console.error(err);
+                        setSaveSheetError(err.message || "Failed to save to Google Sheets.");
+                        if (err.message && (err.message.includes("expired or unauthorized") || err.message.includes("401") || err.message.includes("UNAUTHENTICATED"))) {
+                          setIsGoogleConnected(false);
+                        }
+                      } finally {
+                        setIsSavingToSheet(false);
+                      }
+                    }}
+                    className="py-1.5 px-3 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-lg cursor-pointer"
+                  >
+                    Retry Sync
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await logoutGoogle();
+                      setIsGoogleConnected(false);
+                      setSaveSheetError(null);
+                    }}
+                    className="py-1.5 px-3 border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 font-bold text-xs rounded-lg cursor-pointer hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="space-y-3">
                 <p className="text-xs text-neutral-500">
