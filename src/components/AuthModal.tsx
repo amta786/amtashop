@@ -393,6 +393,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
             <div className="space-y-4">
               {!otpSent ? (
                 <form onSubmit={handleRequestOtp} className="space-y-4">
+                  <div className="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/50 rounded-xl text-xs text-amber-800 dark:text-amber-200 space-y-1">
+                    <p className="font-bold">💡 Sandbox Environment Notice</p>
+                    <p>Real physical SMS delivery is simulated. Any mobile phone number will work instantly. In the next step, please enter the test OTP code: <span className="font-mono font-bold bg-amber-200 dark:bg-amber-900 px-1 py-0.5 rounded text-amber-950 dark:text-amber-100">123456</span>.</p>
+                  </div>
                   <div>
                     <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Mobile Phone Number</label>
                     <div className="relative">
@@ -415,9 +419,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                     {loading ? 'Requesting...' : 'Request Verification OTP'}
                     <Shield className="h-4 w-4" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('login')}
+                    className="w-full text-center text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 mt-2 cursor-pointer"
+                  >
+                    Back to Login
+                  </button>
                 </form>
               ) : (
                 <form onSubmit={handleVerifyOtp} className="space-y-4">
+                  <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-xs text-emerald-800 dark:text-emerald-200 space-y-1 text-center">
+                    <p className="font-bold">🔑 Simulated SMS Sent</p>
+                    <p>Enter the verification code below to login:</p>
+                    <p className="font-mono text-lg font-black tracking-widest text-emerald-600 dark:text-emerald-400 mt-1">123456</p>
+                  </div>
                   <div>
                     <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">6-Digit Verification Code</label>
                     <div className="relative">
@@ -432,9 +448,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                         className="w-full pl-10 pr-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-center tracking-widest font-mono focus:outline-hidden focus:ring-1 focus:ring-neutral-400"
                       />
                     </div>
-                    <p className="text-[11px] text-neutral-400 mt-1 text-center">
-                      For evaluation, use code <span className="font-mono font-semibold">123456</span>
-                    </p>
                   </div>
                   <button
                     type="submit"
@@ -444,13 +457,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                     {loading ? 'Verifying...' : 'Verify Code & Access'}
                     <ArrowRight className="h-4 w-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => { setOtpSent(false); setOtpCode(''); }}
-                    className="w-full text-center text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 mt-2"
-                  >
-                    Change Phone Number
-                  </button>
+                  <div className="flex flex-col gap-2 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => { setOtpSent(false); setOtpCode(''); }}
+                      className="w-full text-center text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer"
+                    >
+                      Change Phone Number
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setTab('login'); setOtpSent(false); setOtpCode(''); }}
+                      className="w-full text-center text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer"
+                    >
+                      Back to Login
+                    </button>
+                  </div>
                 </form>
               )}
             </div>

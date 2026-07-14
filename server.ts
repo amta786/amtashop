@@ -26,6 +26,13 @@ async function startServer() {
   // Middleware
   app.use(express.json());
 
+  // Synchronize with PostgreSQL database on startup
+  try {
+    await DatasheetService.syncFromPostgreSQL();
+  } catch (err) {
+    console.error('Failed to sync PostgreSQL during server startup:', err);
+  }
+
   // --- API ROUTES ---
 
   // Auth Endpoints
@@ -94,27 +101,41 @@ async function startServer() {
 
   app.post('/api/auth/otp-request', (req, res) => {
     const { phone } = req.body;
+    if (!phone || typeof phone !== 'string' || !phone.trim()) {
+      return res.status(400).json({ message: 'A valid phone number is required' });
+    }
+    console.log(`[OTP] Request received for phone: ${phone}. Code: 123456`);
     res.json({ message: 'OTP sent successfully (Simulated OTP: 123456)', success: true });
   });
 
   app.post('/api/auth/otp-verify', (req, res) => {
     const { phone, otp } = req.body;
-    if (otp !== '123456') {
-      return res.status(400).json({ message: 'Invalid OTP code' });
+    if (!phone || typeof phone !== 'string') {
+      return res.status(400).json({ message: 'Phone number is required' });
+    }
+    if (!otp || typeof otp !== 'string' || otp.trim() !== '123456') {
+      return res.status(400).json({ message: 'Invalid OTP code. For testing, please use 123456.' });
     }
 
     // Log in or register automatically
-    const email = `user_${phone.replace(/\D/g, '')}@otp-login.com`;
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (!cleanPhone) {
+      return res.status(400).json({ message: 'Invalid phone number format' });
+    }
+    const email = `user_${cleanPhone}@otp-login.com`;
     const { items: existing } = DatasheetService.listRecords('users', (u) => u.email === email);
     
     if (existing.length > 0) {
       const { password: _, ...safeUser } = existing[0];
+      console.log(`[OTP] Verification successful for existing user: ${safeUser.email}`);
       return res.json(safeUser);
     }
 
+    console.log(`[OTP] Creating new user for phone: ${phone}, email: ${email}`);
     const newUser = DatasheetService.createRecord('users', {
       name: `User ${phone}`,
       email,
+      phone,
       password: 'otp_password_123',
       role: 'customer',
       avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=60',
@@ -145,6 +166,17 @@ async function startServer() {
     DatasheetService.updateRecord('users', userId, { addresses: updatedAddresses });
 
     res.status(201).json(newAddress);
+  });
+
+  // Get User Profile details (with loyalty/earnings stats)
+  app.get('/api/users/:userId', (req, res) => {
+    const { userId } = req.params;
+    const user = DatasheetService.getRecord('users', userId);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    const { password: _, ...safeUser } = user;
+    res.json(safeUser);
   });
 
   // Product Endpoints
@@ -238,6 +270,104 @@ async function startServer() {
     const productData = req.body;
     const newProduct = DatasheetService.createRecord('products', productData);
     res.status(201).json(newProduct);
+  });
+
+  app.post('/api/products/extract', async (req, res) => {
+    const { platform, content } = req.body;
+    if (!content || !content.trim()) {
+      return res.status(400).json({ message: 'Content is required' });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        }
+      }
+    });
+
+    try {
+      const prompt = `You are an expert product detail extractor. Extract structural product information from the following pasted content from ${platform || 'a social/marketplace platform'}.
+
+Content to analyze:
+"""
+${content}
+"""
+
+Please identify:
+1. Product Name (be clear, concise and professional)
+2. Price (as a decimal number. If not found or if negotiable, suggest a realistic market price in USD based on product type, or default to 99.99)
+3. Brand (e.g. Sony, Nike, Apple, or "Generic")
+4. Short detailed description (highly professional, engaging, and persuasive)
+5. Category. You must map it strictly to one of: "Electronics", "Fashion & Apparel", "Home & Living", or "Beauty & Wellness".
+6. Stock (estimate/default to 10)
+7. 3 to 5 bullet point features/tags (for specifications/features)
+8. Suggested variations (e.g. Color, Size, etc. - if none are obvious, suggest default ones like Color with options like Black, White)
+
+Respond strictly in JSON format matching the schema.`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.5-flash",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              price: { type: Type.NUMBER },
+              brand: { type: Type.STRING },
+              description: { type: Type.STRING },
+              category: { type: Type.STRING, description: 'Must be one of: "Electronics", "Fashion & Apparel", "Home & Living", "Beauty & Wellness"' },
+              stock: { type: Type.INTEGER },
+              features: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING }
+              },
+              variants: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING, description: 'e.g. Color or Size' },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING }
+                    }
+                  },
+                  required: ["name", "options"]
+                }
+              }
+            },
+            required: ["name", "price", "brand", "description", "category", "stock"]
+          }
+        }
+      });
+
+      const text = response.text;
+      if (!text) {
+        throw new Error("No response from Gemini");
+      }
+      const parsedData = JSON.parse(text.trim());
+      res.json({ success: true, product: parsedData });
+    } catch (err: any) {
+      console.warn('Failed to extract product:', err);
+      res.status(500).json({
+        message: 'Could not extract product from content. Using fallback parsing.',
+        error: err.message,
+        product: {
+          name: "Extracted " + (platform || "Social") + " Product",
+          price: 49.99,
+          brand: "Generic",
+          description: content.substring(0, 300),
+          category: "Electronics",
+          stock: 10,
+          features: ["Imported from " + (platform || "Social media")],
+          variants: [{ name: "Color", options: ["Default"] }]
+        }
+      });
+    }
   });
 
   app.put('/api/products/:id', (req, res) => {

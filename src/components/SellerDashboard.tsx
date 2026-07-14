@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package } from 'lucide-react';
+import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package, Sparkles, Facebook, Linkedin, Loader2, ChevronDown, ChevronUp, Download } from 'lucide-react';
 import { SellerLocationMarketing } from './SellerLocationMarketing';
 import { SellerLiveStudio } from './SellerLiveStudio';
 
@@ -28,6 +28,69 @@ export const SellerDashboard: React.FC = () => {
   const [stock, setStock] = useState('');
   const [description, setDescription] = useState('');
   const [imageLink, setImageLink] = useState('');
+  const [videoUrl, setVideoUrl] = useState('');
+
+  // AI Product Extractor States
+  const [showExtractor, setShowExtractor] = useState(false);
+  const [extractionPlatform, setExtractionPlatform] = useState('Facebook Marketplace');
+  const [extractionContent, setExtractionContent] = useState('');
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [extractionError, setExtractionError] = useState<string | null>(null);
+  const [extractionSuccess, setExtractionSuccess] = useState(false);
+
+  const handleExtractProduct = async () => {
+    if (!extractionContent.trim()) {
+      setExtractionError('Please paste product text or link to extract information.');
+      return;
+    }
+
+    setIsExtracting(true);
+    setExtractionError(null);
+    setExtractionSuccess(false);
+
+    try {
+      const response = await fetch('/api/products/extract', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          platform: extractionPlatform,
+          content: extractionContent
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to parse content');
+      }
+
+      const data = await response.json();
+      if (data.success && data.product) {
+        const prod = data.product;
+        setName(prod.name || '');
+        setPrice(prod.price ? String(prod.price) : '');
+        setBrand(prod.brand || '');
+        setDescription(prod.description || '');
+        setCategory(prod.category || 'Electronics');
+        setStock(prod.stock ? String(prod.stock) : '10');
+        
+        // Auto-generate SKU
+        const brandPrefix = (prod.brand || 'GEN').substring(0, 3).replace(/[^a-zA-Z]/g, '').toUpperCase();
+        const randomNum = Math.floor(100 + Math.random() * 900);
+        setSku(`${brandPrefix || 'GEN'}-${randomNum}`);
+        
+        setExtractionSuccess(true);
+        setShowExtractor(false);
+      } else {
+        throw new Error(data.message || 'Unknown extraction error');
+      }
+    } catch (err: any) {
+      console.error(err);
+      setExtractionError(err.message || 'Failed to extract product details. Please try again.');
+    } finally {
+      setIsExtracting(false);
+    }
+  };
 
   const loadSellerProducts = () => {
     setLoading(true);
@@ -44,8 +107,18 @@ export const SellerDashboard: React.FC = () => {
       });
   };
 
+  const [sellerProfile, setSellerProfile] = useState<any>(null);
+
+  const loadSellerProfile = () => {
+    fetch('/api/users/user_seller')
+      .then(res => res.json())
+      .then(data => setSellerProfile(data))
+      .catch(err => console.error('Failed to load seller profile:', err));
+  };
+
   useEffect(() => {
     loadSellerProducts();
+    loadSellerProfile();
   }, []);
 
   const handleOpenCreateModal = () => {
@@ -59,6 +132,14 @@ export const SellerDashboard: React.FC = () => {
     setStock('10');
     setDescription('');
     setImageLink('https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80');
+    setVideoUrl('');
+    
+    // Reset AI Extractor
+    setShowExtractor(false);
+    setExtractionContent('');
+    setExtractionError(null);
+    setExtractionSuccess(false);
+    
     setIsModalOpen(true);
   };
 
@@ -73,6 +154,14 @@ export const SellerDashboard: React.FC = () => {
     setStock(prod.stock.toString());
     setDescription(prod.description);
     setImageLink(prod.images[0]);
+    setVideoUrl(prod.videoUrl || '');
+    
+    // Reset AI Extractor
+    setShowExtractor(false);
+    setExtractionContent('');
+    setExtractionError(null);
+    setExtractionSuccess(false);
+    
     setIsModalOpen(true);
   };
 
@@ -106,7 +195,8 @@ export const SellerDashboard: React.FC = () => {
         returnPolicy: '30-day default seller warranty.',
         cost: 0
       },
-      sellerId: 'user_seller'
+      sellerId: 'user_seller',
+      videoUrl: videoUrl || undefined
     };
 
     try {
@@ -181,7 +271,7 @@ export const SellerDashboard: React.FC = () => {
       </div>
 
       {/* Seller Stats highlights */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 shadow-xs">
           <span className="text-[10px] font-black tracking-widest text-neutral-400 uppercase font-mono">Products listed</span>
           <p className="text-2xl font-black text-neutral-900 dark:text-white mt-1">{products.length} Items</p>
@@ -193,6 +283,27 @@ export const SellerDashboard: React.FC = () => {
         <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 shadow-xs">
           <span className="text-[10px] font-black tracking-widest text-neutral-400 uppercase font-mono">Inventory Potential Valuation</span>
           <p className="text-2xl font-black font-mono text-neutral-900 dark:text-white mt-1">{formatPrice(potentialRevenue)}</p>
+        </div>
+        <div className="p-5 rounded-2xl bg-gradient-to-br from-neutral-900 to-neutral-950 border border-neutral-800 shadow-xs text-white relative overflow-hidden">
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent pointer-events-none" />
+          <div className="relative z-10">
+            <div className="flex justify-between items-start">
+              <span className="text-[10px] font-black tracking-widest text-neutral-400 uppercase font-mono">Platform Commission</span>
+              <span className="text-[9px] font-black tracking-wider uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500 text-black">
+                {sellerProfile && sellerProfile.totalEarned >= 2000 ? 'Elite' :
+                 sellerProfile && sellerProfile.totalEarned >= 500 ? 'Active' :
+                 'Standard'}
+              </span>
+            </div>
+            <p className="text-2xl font-black font-mono text-white mt-1">
+              {sellerProfile && sellerProfile.totalEarned >= 2000 ? '4.0%' :
+               sellerProfile && sellerProfile.totalEarned >= 500 ? '7.0%' :
+               '10.0%'}
+            </p>
+            <p className="text-[9px] text-neutral-400 mt-1 font-sans">
+              Postgres Net Earnings: <span className="font-mono text-amber-400 font-bold">{formatPrice(sellerProfile?.totalEarned || 0)}</span>
+            </p>
+          </div>
         </div>
       </div>
 
@@ -308,6 +419,135 @@ export const SellerDashboard: React.FC = () => {
               {editingProduct ? `Edit Product Catalog: ${sku}` : 'Add Product Catalog record'}
             </h3>
 
+            {/* AI SOCIAL MEDIA PRODUCT EXTRACTOR (FOR CREATION ONLY) */}
+            {!editingProduct && (
+              <div className="border border-neutral-200 dark:border-neutral-800 rounded-xl overflow-hidden bg-neutral-50/50 dark:bg-neutral-950/20">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExtractor(!showExtractor);
+                    setExtractionError(null);
+                    setExtractionSuccess(false);
+                  }}
+                  className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-neutral-100/50 dark:hover:bg-neutral-950/40 transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="p-1 rounded-md bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 animate-pulse">
+                      <Sparkles className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <span className="text-xs font-black uppercase tracking-wider font-mono text-neutral-700 dark:text-neutral-300">
+                        Extract Product from Social Media
+                      </span>
+                      <p className="text-[10px] text-neutral-400">
+                        Paste Facebook, LinkedIn posts or other text to auto-populate fields
+                      </p>
+                    </div>
+                  </div>
+                  {showExtractor ? (
+                    <ChevronUp className="h-4 w-4 text-neutral-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-neutral-400" />
+                  )}
+                </button>
+
+                {showExtractor && (
+                  <div className="p-4 border-t border-neutral-200 dark:border-neutral-800 space-y-3 bg-white dark:bg-neutral-900/50">
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExtractionPlatform('Facebook Marketplace')}
+                        className={`flex-1 py-1.5 px-2 rounded-lg border text-[10px] font-black tracking-wide uppercase font-mono flex items-center justify-center gap-1 transition cursor-pointer ${
+                          extractionPlatform === 'Facebook Marketplace'
+                            ? 'bg-blue-50 border-blue-200 dark:bg-blue-950/20 dark:border-blue-900 text-blue-600 dark:text-blue-400'
+                            : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+                        }`}
+                      >
+                        <Facebook className="h-3 w-3" />
+                        Facebook
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExtractionPlatform('LinkedIn')}
+                        className={`flex-1 py-1.5 px-2 rounded-lg border text-[10px] font-black tracking-wide uppercase font-mono flex items-center justify-center gap-1 transition cursor-pointer ${
+                          extractionPlatform === 'LinkedIn'
+                            ? 'bg-blue-50 border-blue-200 dark:bg-blue-950/20 dark:border-blue-900 text-blue-600 dark:text-blue-400'
+                            : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+                        }`}
+                      >
+                        <Linkedin className="h-3 w-3" />
+                        LinkedIn
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExtractionPlatform('Other Platform')}
+                        className={`flex-1 py-1.5 px-2 rounded-lg border text-[10px] font-black tracking-wide uppercase font-mono flex items-center justify-center gap-1 transition cursor-pointer ${
+                          extractionPlatform === 'Other Platform'
+                            ? 'bg-amber-50 border-amber-200 dark:bg-amber-950/20 dark:border-amber-900 text-amber-600 dark:text-amber-400'
+                            : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+                        }`}
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        Other Text
+                      </button>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-semibold text-neutral-500 uppercase tracking-wider font-mono">
+                        Paste Post Content or Product details
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={extractionContent}
+                        onChange={(e) => setExtractionContent(e.target.value)}
+                        placeholder={
+                          extractionPlatform === 'Facebook Marketplace'
+                            ? "Paste Facebook Marketplace description (e.g. 'Selling beautiful leather jacket, worn once. size M, brand Levi, price $80...')"
+                            : extractionPlatform === 'LinkedIn'
+                            ? "Paste LinkedIn product announcement or post text..."
+                            : "Paste any raw product description or text content..."
+                        }
+                        className="w-full p-2.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                      />
+                    </div>
+
+                    {extractionError && (
+                      <div className="text-[11px] text-red-500 bg-red-50 dark:bg-red-950/20 px-3 py-1.5 rounded-lg border border-red-100 dark:border-red-900/50 flex items-center gap-1.5">
+                        <ShieldAlert className="h-3 w-3 shrink-0" />
+                        {extractionError}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={isExtracting}
+                      onClick={handleExtractProduct}
+                      className="w-full py-2 bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-xs font-black tracking-wide uppercase font-mono rounded-lg hover:opacity-90 disabled:opacity-50 transition cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      {isExtracting ? (
+                        <>
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          Extracting with Gemini AI...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="h-3 w-3 text-amber-400 fill-amber-400" />
+                          Extract Details
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {extractionSuccess && (
+              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/20 px-3 py-2 rounded-lg border border-emerald-100 dark:border-emerald-900/50 flex items-center gap-1.5 animate-pulse">
+                <Sparkles className="h-3.5 w-3.5 text-emerald-500 fill-emerald-500" />
+                Gemini AI successfully extracted and pre-filled the form!
+              </div>
+            )}
+
             <form onSubmit={handleFormSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -408,6 +648,17 @@ export const SellerDashboard: React.FC = () => {
                   value={imageLink}
                   onChange={(e) => setImageLink(e.target.value)}
                   placeholder="https://images.unsplash.com/photo-..."
+                  className="w-full px-3 py-1.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 dark:text-neutral-400 mb-1">Product Demo Video Link (YouTube Embed or direct link - optional)</label>
+                <input
+                  type="text"
+                  value={videoUrl}
+                  onChange={(e) => setVideoUrl(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=... or direct MP4 link"
                   className="w-full px-3 py-1.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
                 />
               </div>

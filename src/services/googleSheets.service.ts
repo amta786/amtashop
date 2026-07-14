@@ -51,6 +51,16 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
     console.error('Sign in error:', error);
+    if (
+      error.code === 'auth/popup-blocked' ||
+      error.message?.toLowerCase().includes('popup-blocked') ||
+      error.message?.toLowerCase().includes('popup blocker') ||
+      error.message?.toLowerCase().includes('popup has been closed')
+    ) {
+      throw new Error(
+        "Google Sign-In popup was blocked by your browser because the application is running inside a preview frame (iframe). To complete Google Sign-In, please click the 'Open in New Tab' icon at the top right of this preview panel to open the app in a full window, or allow popups for this site in your browser settings."
+      );
+    }
     throw error;
   } finally {
     isSigningIn = false;
@@ -221,10 +231,10 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
 
     console.log('Successfully saved order to Google Sheets!', spreadsheetId);
     // Sync product sales & inventory in background
-    syncProductsToSheet(token, spreadsheetId).catch(err => console.error('Product sheet sync failed:', err));
+    syncProductsToSheet(token, spreadsheetId).catch(err => console.warn('Product sheet sync failed:', err));
     return spreadsheetId;
   } catch (err) {
-    console.error('Error saving order to Google Sheets:', err);
+    console.warn('Error saving order to Google Sheets:', err);
     throw err;
   }
 };

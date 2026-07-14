@@ -58,6 +58,7 @@ export interface Product {
   variants: ProductVariant[];
   shippingInfo: ShippingInfo;
   sellerId?: string;
+  videoUrl?: string;
 }
 
 export interface Category {

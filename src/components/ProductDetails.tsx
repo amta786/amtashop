@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Review } from '../types';
-import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft } from 'lucide-react';
+import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video } from 'lucide-react';
 import { PriceComparisonAgent } from './PriceComparisonAgent';
 
 export const ProductDetails: React.FC = () => {
@@ -27,6 +27,36 @@ export const ProductDetails: React.FC = () => {
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
   const [quantity, setQuantity] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [viewingVideo, setViewingVideo] = useState(false);
+
+  const getEmbedUrl = (url: string) => {
+    if (!url) return null;
+    if (url.includes('youtube.com/watch')) {
+      try {
+        const urlObj = new URL(url);
+        const v = urlObj.searchParams.get('v');
+        if (v) return `https://www.youtube.com/embed/${v}`;
+      } catch (e) {}
+    }
+    if (url.includes('youtu.be/')) {
+      const parts = url.split('youtu.be/');
+      if (parts[1]) {
+        const id = parts[1].split('?')[0];
+        return `https://www.youtube.com/embed/${id}`;
+      }
+    }
+    if (url.includes('youtube.com/embed/')) {
+      return url;
+    }
+    if (url.includes('vimeo.com/')) {
+      const parts = url.split('vimeo.com/');
+      if (parts[1]) {
+        const id = parts[1].split('?')[0];
+        return `https://player.vimeo.com/video/${id}`;
+      }
+    }
+    return null;
+  };
 
   // Review Form States
   const [reviewRating, setReviewRating] = useState(5);
@@ -48,6 +78,7 @@ export const ProductDetails: React.FC = () => {
       .then((data: Product) => {
         setProduct(data);
         setActiveImage(data.images[0]);
+        setViewingVideo(false);
         
         // Setup initial default variants
         const initialVars: Record<string, string> = {};
@@ -178,25 +209,68 @@ export const ProductDetails: React.FC = () => {
         {/* Left: Gallery Panel */}
         <div className="space-y-4">
           <div className="relative aspect-square overflow-hidden rounded-3xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-800">
-            <img
-              src={activeImage}
-              alt={product.name}
-              className="h-full w-full object-cover object-center transition-all duration-300"
-            />
+            {viewingVideo && product.videoUrl ? (
+              <div className="w-full h-full relative">
+                {getEmbedUrl(product.videoUrl) ? (
+                  <iframe
+                    src={getEmbedUrl(product.videoUrl)}
+                    title="Product video player"
+                    className="w-full h-full border-0 rounded-3xl"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                ) : (
+                  <video
+                    src={product.videoUrl}
+                    controls
+                    autoPlay
+                    className="w-full h-full object-cover rounded-3xl"
+                  />
+                )}
+              </div>
+            ) : (
+              <img
+                src={activeImage}
+                alt={product.name}
+                className="h-full w-full object-cover object-center transition-all duration-300"
+              />
+            )}
           </div>
           
           <div className="flex gap-3 overflow-x-auto pb-2">
             {product.images.map((img, idx) => (
               <button
                 key={idx}
-                onClick={() => setActiveImage(img)}
+                onClick={() => {
+                  setViewingVideo(false);
+                  setActiveImage(img);
+                }}
                 className={`relative h-20 w-20 overflow-hidden rounded-xl bg-neutral-100 border transition-all cursor-pointer shrink-0 ${
-                  activeImage === img ? 'border-neutral-900 dark:border-white ring-1 ring-neutral-950' : 'border-neutral-200 hover:border-neutral-400 dark:border-neutral-700'
+                  !viewingVideo && activeImage === img ? 'border-neutral-900 dark:border-white ring-1 ring-neutral-950' : 'border-neutral-200 hover:border-neutral-400 dark:border-neutral-700'
                 }`}
               >
                 <img src={img} alt={`Thumbnail ${idx}`} className="h-full w-full object-cover" />
               </button>
             ))}
+
+            {/* Video Thumbnail Button */}
+            {product.videoUrl && (
+              <button
+                onClick={() => setViewingVideo(true)}
+                className={`relative h-20 w-20 overflow-hidden rounded-xl bg-neutral-950 dark:bg-neutral-900 border transition-all cursor-pointer shrink-0 flex flex-col items-center justify-center ${
+                  viewingVideo ? 'border-red-500 ring-1 ring-red-500 bg-red-500/10' : 'border-neutral-200 hover:border-neutral-400 dark:border-neutral-700'
+                }`}
+              >
+                <div className="absolute inset-0 bg-neutral-950/20 flex items-center justify-center">
+                  <div className="h-8 w-8 rounded-full bg-red-600 flex items-center justify-center text-white shadow-md">
+                    <Play className="h-4 w-4 fill-current ml-0.5" />
+                  </div>
+                </div>
+                <span className="absolute bottom-1 text-[9px] font-black uppercase font-mono text-neutral-900 dark:text-neutral-100 bg-white/80 dark:bg-neutral-950/80 px-1 py-0.2 rounded-xs">
+                  VIDEO
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -252,6 +326,18 @@ export const ProductDetails: React.FC = () => {
             <p className="text-neutral-600 dark:text-neutral-400 text-sm leading-relaxed">
               {product.description}
             </p>
+
+            {product.videoUrl && (
+              <div className="pt-1">
+                <button
+                  onClick={() => setViewingVideo(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-950/30 text-red-600 dark:text-red-400 text-xs font-black transition cursor-pointer"
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  Watch Video Demonstration
+                </button>
+              </div>
+            )}
 
             {/* Variants Selector */}
             {product.variants && product.variants.map((v) => (

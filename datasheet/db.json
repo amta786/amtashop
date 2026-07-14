@@ -48,7 +48,8 @@
         "returnPolicy": "30-day hassle-free return policy.",
         "cost": 0
       },
-      "sellerId": "user_seller"
+      "sellerId": "user_seller",
+      "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
     },
     {
       "id": "prod_mech_keyboard",

@@ -6,6 +6,9 @@
 import fs from 'fs';
 import path from 'path';
 import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary } from '../types';
+import { db } from '../db/index.ts';
+import { users, products, orders, payments } from '../db/schema.ts';
+import { eq, sql } from 'drizzle-orm';
 
 const DB_DIR = path.join(process.cwd(), 'datasheet');
 const DB_FILE = path.join(DB_DIR, 'db.json');
@@ -484,6 +487,492 @@ export class DatasheetService {
     }
   }
 
+  // Load database from PostgreSQL if available
+  public static async syncFromPostgreSQL() {
+    this.init();
+    try {
+      console.log('[PostgreSQL] Connecting and loading records...');
+      
+      // Load users
+      const pgUsers = await db.select().from(users);
+      if (pgUsers.length > 0) {
+        this.db!.users = pgUsers.map(u => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          password: `pg_pass_${u.id}`, // Placeholder
+          role: u.role as any,
+          avatar: u.avatar || '',
+          phone: u.phone || undefined,
+          addresses: u.addresses ? JSON.parse(u.addresses) : [],
+          createdAt: u.createdAt.toISOString(),
+          totalSpent: u.totalSpent,
+          totalEarned: u.totalEarned,
+          loyaltyTier: u.loyaltyTier,
+        })) as any[];
+      }
+
+      // Load products
+      const pgProducts = await db.select().from(products);
+      if (pgProducts.length > 0) {
+        this.db!.products = pgProducts.map(p => ({
+          id: p.id,
+          name: p.name,
+          description: p.description,
+          images: JSON.parse(p.images),
+          price: p.price,
+          discount: p.discount,
+          category: p.category,
+          brand: p.brand,
+          sku: p.sku,
+          stock: p.stock,
+          rating: p.rating,
+          reviewsCount: p.reviewsCount,
+          tags: p.tags ? JSON.parse(p.tags) : [],
+          specifications: p.specifications ? JSON.parse(p.specifications) : {},
+          variants: p.variants ? JSON.parse(p.variants) : [],
+          shippingInfo: p.shippingInfo ? JSON.parse(p.shippingInfo) : {},
+          sellerId: p.sellerId || undefined,
+          videoUrl: p.videoUrl || undefined,
+        })) as any[];
+      }
+
+      // Load orders
+      const pgOrders = await db.select().from(orders);
+      if (pgOrders.length > 0) {
+        this.db!.orders = pgOrders.map(o => ({
+          id: o.id,
+          userId: o.userId,
+          guestEmail: o.guestEmail || undefined,
+          items: JSON.parse(o.items),
+          shippingAddress: JSON.parse(o.shippingAddress),
+          billingAddress: JSON.parse(o.billingAddress),
+          paymentMethod: o.paymentMethod,
+          paymentStatus: o.paymentStatus as any,
+          orderStatus: o.orderStatus as any,
+          couponApplied: o.couponApplied,
+          discountAmount: o.discountAmount,
+          taxAmount: o.taxAmount,
+          shippingCost: o.shippingCost,
+          totalAmount: o.totalAmount,
+          trackingNumber: o.trackingNumber,
+          trackingCarrier: o.trackingCarrier,
+          trackingHistory: o.trackingHistory ? JSON.parse(o.trackingHistory) : [],
+          createdAt: o.createdAt.toISOString(),
+        })) as any[];
+      }
+
+      // If PostgreSQL has no products, seed PostgreSQL with the local files
+      if (pgProducts.length === 0 && this.db!.products.length > 0) {
+        console.log('[PostgreSQL] Database tables are empty. Seeding with default data...');
+        await this.seedPostgreSQL();
+      }
+
+      this.save();
+      console.log('[PostgreSQL] Load and sync completed successfully!');
+    } catch (err) {
+      console.error('[PostgreSQL] Sync failed. Operating in cache-only mode:', err);
+    }
+  }
+
+  private static async seedPostgreSQL() {
+    try {
+      // Seed users
+      for (const u of this.db!.users) {
+        await db.insert(users)
+          .values({
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            role: u.role || 'customer',
+            avatar: u.avatar,
+            phone: u.phone || null,
+            addresses: JSON.stringify(u.addresses || []),
+            totalSpent: (u as any).totalSpent || 0,
+            totalEarned: (u as any).totalEarned || 0,
+            loyaltyTier: (u as any).loyaltyTier || 'Bronze',
+            createdAt: u.createdAt ? new Date(u.createdAt) : new Date()
+          })
+          .onConflictDoNothing();
+      }
+
+      // Seed products
+      for (const p of this.db!.products) {
+        await db.insert(products)
+          .values({
+            id: p.id,
+            name: p.name,
+            description: p.description,
+            images: JSON.stringify(p.images || []),
+            price: p.price,
+            discount: p.discount || 0,
+            category: p.category,
+            brand: p.brand,
+            sku: p.sku,
+            stock: p.stock,
+            rating: p.rating || 0,
+            reviewsCount: p.reviewsCount || 0,
+            tags: JSON.stringify(p.tags || []),
+            specifications: JSON.stringify(p.specifications || {}),
+            variants: JSON.stringify(p.variants || []),
+            shippingInfo: JSON.stringify(p.shippingInfo || {}),
+            sellerId: p.sellerId || 'user_seller',
+            videoUrl: p.videoUrl || null,
+            createdAt: new Date()
+          })
+          .onConflictDoNothing();
+      }
+
+      // Seed orders
+      for (const o of this.db!.orders) {
+        await db.insert(orders)
+          .values({
+            id: o.id,
+            userId: o.userId,
+            guestEmail: o.guestEmail || null,
+            items: JSON.stringify(o.items || []),
+            shippingAddress: JSON.stringify(o.shippingAddress || {}),
+            billingAddress: JSON.stringify(o.billingAddress || {}),
+            paymentMethod: o.paymentMethod,
+            paymentStatus: o.paymentStatus,
+            orderStatus: o.orderStatus,
+            couponApplied: o.couponApplied,
+            discountAmount: o.discountAmount || 0,
+            taxAmount: o.taxAmount || 0,
+            shippingCost: o.shippingCost || 0,
+            totalAmount: o.totalAmount,
+            trackingNumber: o.trackingNumber,
+            trackingCarrier: o.trackingCarrier,
+            trackingHistory: JSON.stringify(o.trackingHistory || []),
+            createdAt: o.createdAt ? new Date(o.createdAt) : new Date()
+          })
+          .onConflictDoNothing();
+      }
+      console.log('[PostgreSQL] Seed successful!');
+    } catch (e) {
+      console.error('[PostgreSQL] Seeding failed:', e);
+    }
+  }
+
+  private static async syncRecordToPostgreSQL(collection: string, action: 'insert' | 'update' | 'delete', record: any) {
+    try {
+      if (action === 'delete') {
+        if (collection === 'users') {
+          await db.delete(users).where(eq(users.id, record.id));
+        } else if (collection === 'products') {
+          await db.delete(products).where(eq(products.id, record.id));
+        } else if (collection === 'orders') {
+          await db.delete(orders).where(eq(orders.id, record.id));
+        }
+        return;
+      }
+
+      if (collection === 'users') {
+        const u = record;
+        if (action === 'insert') {
+          await db.insert(users)
+            .values({
+              id: u.id,
+              name: u.name,
+              email: u.email,
+              role: u.role || 'customer',
+              avatar: u.avatar,
+              phone: u.phone || null,
+              addresses: JSON.stringify(u.addresses || []),
+              totalSpent: u.totalSpent || 0,
+              totalEarned: u.totalEarned || 0,
+              loyaltyTier: u.loyaltyTier || 'Bronze',
+              createdAt: u.createdAt ? new Date(u.createdAt) : new Date()
+            })
+            .onConflictDoUpdate({
+              target: users.id,
+              set: {
+                name: u.name,
+                email: u.email,
+                role: u.role || 'customer',
+                avatar: u.avatar,
+                phone: u.phone || null,
+                addresses: JSON.stringify(u.addresses || []),
+                totalSpent: u.totalSpent || 0,
+                totalEarned: u.totalEarned || 0,
+                loyaltyTier: u.loyaltyTier || 'Bronze'
+              }
+            });
+        } else {
+          await db.update(users)
+            .set({
+              name: u.name,
+              email: u.email,
+              role: u.role,
+              avatar: u.avatar,
+              phone: u.phone || null,
+              addresses: JSON.stringify(u.addresses || []),
+              totalSpent: u.totalSpent || 0,
+              totalEarned: u.totalEarned || 0,
+              loyaltyTier: u.loyaltyTier || 'Bronze'
+            })
+            .where(eq(users.id, u.id));
+        }
+      } else if (collection === 'products') {
+        const p = record;
+        if (action === 'insert') {
+          await db.insert(products)
+            .values({
+              id: p.id,
+              name: p.name,
+              description: p.description,
+              images: JSON.stringify(p.images || []),
+              price: p.price,
+              discount: p.discount || 0,
+              category: p.category,
+              brand: p.brand,
+              sku: p.sku,
+              stock: p.stock,
+              rating: p.rating || 0,
+              reviewsCount: p.reviewsCount || 0,
+              tags: JSON.stringify(p.tags || []),
+              specifications: JSON.stringify(p.specifications || {}),
+              variants: JSON.stringify(p.variants || []),
+              shippingInfo: JSON.stringify(p.shippingInfo || {}),
+              sellerId: p.sellerId || 'user_seller',
+              videoUrl: p.videoUrl || null,
+              createdAt: p.createdAt ? new Date(p.createdAt) : new Date()
+            })
+            .onConflictDoUpdate({
+              target: products.id,
+              set: {
+                name: p.name,
+                description: p.description,
+                images: JSON.stringify(p.images || []),
+                price: p.price,
+                discount: p.discount || 0,
+                category: p.category,
+                brand: p.brand,
+                sku: p.sku,
+                stock: p.stock,
+                rating: p.rating || 0,
+                reviewsCount: p.reviewsCount || 0,
+                tags: JSON.stringify(p.tags || []),
+                specifications: JSON.stringify(p.specifications || {}),
+                variants: JSON.stringify(p.variants || []),
+                shippingInfo: JSON.stringify(p.shippingInfo || {}),
+                sellerId: p.sellerId || 'user_seller',
+                videoUrl: p.videoUrl || null
+              }
+            });
+        } else {
+          await db.update(products)
+            .set({
+              name: p.name,
+              description: p.description,
+              images: JSON.stringify(p.images || []),
+              price: p.price,
+              discount: p.discount || 0,
+              category: p.category,
+              brand: p.brand,
+              sku: p.sku,
+              stock: p.stock,
+              rating: p.rating || 0,
+              reviewsCount: p.reviewsCount || 0,
+              tags: JSON.stringify(p.tags || []),
+              specifications: JSON.stringify(p.specifications || {}),
+              variants: JSON.stringify(p.variants || []),
+              shippingInfo: JSON.stringify(p.shippingInfo || {}),
+              sellerId: p.sellerId || 'user_seller',
+              videoUrl: p.videoUrl || null
+            })
+            .where(eq(products.id, p.id));
+        }
+      } else if (collection === 'orders') {
+        const o = record;
+        if (action === 'insert') {
+          await db.insert(orders)
+            .values({
+              id: o.id,
+              userId: o.userId,
+              guestEmail: o.guestEmail || null,
+              items: JSON.stringify(o.items || []),
+              shippingAddress: JSON.stringify(o.shippingAddress || {}),
+              billingAddress: JSON.stringify(o.billingAddress || {}),
+              paymentMethod: o.paymentMethod,
+              paymentStatus: o.paymentStatus,
+              orderStatus: o.orderStatus,
+              couponApplied: o.couponApplied,
+              discountAmount: o.discountAmount || 0,
+              taxAmount: o.taxAmount || 0,
+              shippingCost: o.shippingCost || 0,
+              totalAmount: o.totalAmount,
+              trackingNumber: o.trackingNumber,
+              trackingCarrier: o.trackingCarrier,
+              trackingHistory: JSON.stringify(o.trackingHistory || []),
+              createdAt: o.createdAt ? new Date(o.createdAt) : new Date()
+            })
+            .onConflictDoUpdate({
+              target: orders.id,
+              set: {
+                paymentStatus: o.paymentStatus,
+                orderStatus: o.orderStatus,
+                trackingNumber: o.trackingNumber,
+                trackingCarrier: o.trackingCarrier,
+                trackingHistory: JSON.stringify(o.trackingHistory || [])
+              }
+            });
+
+          if (o.paymentStatus === 'paid') {
+            await this.processOrderPaymentBenefits(o);
+          }
+        } else {
+          await db.update(orders)
+            .set({
+              paymentStatus: o.paymentStatus,
+              orderStatus: o.orderStatus,
+              trackingNumber: o.trackingNumber,
+              trackingCarrier: o.trackingCarrier,
+              trackingHistory: JSON.stringify(o.trackingHistory || [])
+            })
+            .where(eq(orders.id, o.id));
+
+          if (o.paymentStatus === 'paid') {
+            await this.processOrderPaymentBenefits(o);
+          }
+        }
+      }
+    } catch (e) {
+      console.error(`[PostgreSQL] Background sync error for ${collection} (${action}):`, e);
+    }
+  }
+
+  private static async processOrderPaymentBenefits(order: any) {
+    try {
+      console.log(`[Benefits] Processing loyalty and payout benefits for paid Order: ${order.id}`);
+      
+      const buyerId = order.userId;
+      const orderItems = order.items || [];
+      
+      for (const item of orderItems) {
+        // Get product details
+        const prod = this.getRecord('products', item.productId);
+        const sellerId = prod?.sellerId || 'user_seller';
+        const itemAmount = item.price * item.quantity;
+        
+        // 1. Calculate Buyer Loyalty Benefits
+        let loyaltyTier = 'Bronze';
+        let cashbackRate = 0.02; // Bronze: 2%
+        
+        if (buyerId) {
+          const buyerRecord = await db.select().from(users).where(eq(users.id, buyerId)).limit(1);
+          if (buyerRecord.length > 0) {
+            const currentSpent = buyerRecord[0].totalSpent;
+            if (currentSpent >= 1500) {
+              loyaltyTier = 'Platinum';
+              cashbackRate = 0.15; // 15%
+            } else if (currentSpent >= 500) {
+              loyaltyTier = 'Gold';
+              cashbackRate = 0.10; // 10%
+            } else if (currentSpent >= 100) {
+              loyaltyTier = 'Silver';
+              cashbackRate = 0.05; // 5%
+            }
+          }
+        }
+        
+        const buyerCashback = parseFloat((itemAmount * cashbackRate).toFixed(2));
+        
+        // 2. Calculate Seller Commission Discount Benefits
+        let commissionRate = 10.0; // Default: 10% commission
+        const sellerRecord = await db.select().from(users).where(eq(users.id, sellerId)).limit(1);
+        if (sellerRecord.length > 0) {
+          const currentEarned = sellerRecord[0].totalEarned;
+          if (currentEarned >= 2000) {
+            commissionRate = 4.0; // Elite Seller: 4% commission
+          } else if (currentEarned >= 500) {
+            commissionRate = 7.0; // Active Seller: 7% commission
+          }
+        }
+        
+        const commissionAmount = parseFloat((itemAmount * (commissionRate / 100)).toFixed(2));
+        const sellerEarnings = parseFloat((itemAmount - commissionAmount).toFixed(2));
+        
+        // 3. Generate a UNIQUE payment identifier
+        const uniquePaymentId = `pay_${order.id}_${item.productId.replace('prod_', '') || 'item'}`;
+        
+        // 4. Save Payment record in PostgreSQL
+        await db.insert(payments)
+          .values({
+            id: uniquePaymentId,
+            orderId: order.id,
+            buyerId: buyerId || null,
+            sellerId: sellerId,
+            amount: itemAmount,
+            commissionRate: commissionRate,
+            buyerCashback: buyerCashback,
+            status: 'completed',
+            createdAt: new Date()
+          })
+          .onConflictDoUpdate({
+            target: payments.id,
+            set: {
+              status: 'completed',
+              amount: itemAmount,
+              commissionRate: commissionRate,
+              buyerCashback: buyerCashback
+            }
+          });
+          
+        console.log(`[Benefits] Unique Payment ID: ${uniquePaymentId}`);
+        console.log(`[Benefits] Buyer cashback: $${buyerCashback} (Tier: ${loyaltyTier}, Rate: ${cashbackRate * 100}%)`);
+        console.log(`[Benefits] Seller earnings: $${sellerEarnings} (Commission Rate: ${commissionRate}%)`);
+        
+        // 5. Update Buyer Total Spent and Loyalty Tier
+        if (buyerId) {
+          const buyerRecord = await db.select().from(users).where(eq(users.id, buyerId)).limit(1);
+          if (buyerRecord.length > 0) {
+            const newTotalSpent = parseFloat((buyerRecord[0].totalSpent + itemAmount).toFixed(2));
+            
+            // Recalculate tier based on new total spent
+            let newTier = 'Bronze';
+            if (newTotalSpent >= 1500) newTier = 'Platinum';
+            else if (newTotalSpent >= 500) newTier = 'Gold';
+            else if (newTotalSpent >= 100) newTier = 'Silver';
+            
+            await db.update(users)
+              .set({
+                totalSpent: newTotalSpent,
+                loyaltyTier: newTier
+              })
+              .where(eq(users.id, buyerId));
+              
+            // Sync user memory cache
+            const cacheIdx = this.db!.users.findIndex(u => u.id === buyerId);
+            if (cacheIdx !== -1) {
+              const cached = this.db!.users[cacheIdx] as any;
+              cached.totalSpent = newTotalSpent;
+              cached.loyaltyTier = newTier;
+            }
+          }
+        }
+        
+        // 6. Update Seller Total Earned
+        await db.update(users)
+          .set({
+            totalEarned: sql`total_earned + ${sellerEarnings}`
+          })
+          .where(eq(users.id, sellerId));
+          
+        // Sync seller memory cache
+        const cacheSellerIdx = this.db!.users.findIndex(u => u.id === sellerId);
+        if (cacheSellerIdx !== -1) {
+          const cachedSeller = this.db!.users[cacheSellerIdx] as any;
+          cachedSeller.totalEarned = parseFloat(((cachedSeller.totalEarned || 0) + sellerEarnings).toFixed(2));
+        }
+      }
+      
+      this.save();
+    } catch (err) {
+      console.error('[Benefits] Error processing benefits:', err);
+    }
+  }
+
   private static save() {
     if (!this.db) return;
     fs.writeFileSync(DB_FILE, JSON.stringify(this.db, null, 2), 'utf-8');
@@ -552,6 +1041,12 @@ export class DatasheetService {
 
     (this.db[collection] as any[]).push(record);
     this.save();
+
+    // Asynchronously synchronize to PostgreSQL
+    this.syncRecordToPostgreSQL(collection, 'insert', record).catch(err => {
+      console.error('Failed to sync insert to PostgreSQL:', err);
+    });
+
     return record;
   }
 
@@ -575,6 +1070,12 @@ export class DatasheetService {
 
     (this.db[collection] as any[])[index] = updated;
     this.save();
+
+    // Asynchronously synchronize to PostgreSQL
+    this.syncRecordToPostgreSQL(collection, 'update', updated).catch(err => {
+      console.error('Failed to sync update to PostgreSQL:', err);
+    });
+
     return updated;
   }
 
@@ -588,8 +1089,15 @@ export class DatasheetService {
     const index = (this.db[collection] as any[]).findIndex((r) => r.id === id);
     if (index === -1) return false;
 
+    const deletedRecord = (this.db[collection] as any[])[index];
     (this.db[collection] as any[]).splice(index, 1);
     this.save();
+
+    // Asynchronously synchronize to PostgreSQL
+    this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord).catch(err => {
+      console.error('Failed to sync delete to PostgreSQL:', err);
+    });
+
     return true;
   }
 

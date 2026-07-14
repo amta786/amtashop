@@ -13,6 +13,7 @@ export const OrderHistory: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
+  const [updatedUser, setUpdatedUser] = useState<any>(null);
 
   const loadCustomerOrders = () => {
     setLoading(true);
@@ -32,6 +33,12 @@ export const OrderHistory: React.FC = () => {
 
   useEffect(() => {
     loadCustomerOrders();
+    if (user) {
+      fetch(`/api/users/${user.id}`)
+        .then(res => res.json())
+        .then(data => setUpdatedUser(data))
+        .catch(err => console.error('Failed to load updated user profile details:', err));
+    }
   }, [user]);
 
   const handleCancelOrderClick = async (orderId: string) => {
@@ -69,6 +76,81 @@ export const OrderHistory: React.FC = () => {
           Track active deliveries, print invoices, or manage order cancellations.
         </p>
       </div>
+
+      {/* PostgreSQL Loyalty card */}
+      {user && updatedUser && (
+        <div className="mb-8 p-6 bg-gradient-to-r from-neutral-900 via-neutral-800 to-neutral-950 text-white rounded-3xl shadow-xl border border-neutral-800 relative overflow-hidden" id="loyalty-card">
+          {/* Decorative background grid */}
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent pointer-events-none" />
+          
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-[10px] uppercase font-black font-mono px-2.5 py-1 rounded-full ${
+                  updatedUser.loyaltyTier === 'Platinum' ? 'bg-indigo-600 text-white animate-pulse' :
+                  updatedUser.loyaltyTier === 'Gold' ? 'bg-amber-500 text-black' :
+                  updatedUser.loyaltyTier === 'Silver' ? 'bg-zinc-300 text-black' :
+                  'bg-orange-700 text-white'
+                }`}>
+                  {updatedUser.loyaltyTier || 'Bronze'} Tier Account
+                </span>
+                <span className="text-[10px] bg-neutral-800 text-neutral-400 font-mono px-2.5 py-1 rounded-full border border-neutral-700">
+                  PostgreSQL Verified Ledger
+                </span>
+              </div>
+              <h3 className="text-xl font-bold tracking-tight">
+                Welcome back, {updatedUser.name}
+              </h3>
+              <p className="text-xs text-neutral-400 max-w-md">
+                Your purchases are recorded in our secure transaction ledger. Higher loyalty tiers unlock increased cashback rewards on future orders.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 md:gap-8">
+              <div className="p-3 bg-neutral-900/50 rounded-2xl border border-neutral-800 text-center sm:text-left">
+                <span className="text-[10px] text-neutral-500 uppercase font-black font-mono block">Total Spent</span>
+                <span className="text-lg font-mono font-bold text-white">
+                  {formatPrice(updatedUser.totalSpent || 0)}
+                </span>
+              </div>
+              <div className="p-3 bg-neutral-900/50 rounded-2xl border border-neutral-800 text-center sm:text-left">
+                <span className="text-[10px] text-neutral-500 uppercase font-black font-mono block">Cashback Rate</span>
+                <span className="text-lg font-mono font-bold text-amber-400">
+                  {updatedUser.loyaltyTier === 'Platinum' ? '15%' :
+                   updatedUser.loyaltyTier === 'Gold' ? '10%' :
+                   updatedUser.loyaltyTier === 'Silver' ? '5%' : '2%'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Progress bar to next tier */}
+          <div className="mt-6 pt-4 border-t border-neutral-800">
+            <div className="flex justify-between items-center text-[10px] font-mono text-neutral-400 mb-2">
+              <span>Tier Progression</span>
+              <span>
+                {updatedUser.totalSpent >= 1500 ? 'Platinum Tier Maxed!' :
+                 updatedUser.totalSpent >= 500 ? `Next Tier: Platinum (Spend ${formatPrice(1500 - updatedUser.totalSpent)} more)` :
+                 updatedUser.totalSpent >= 100 ? `Next Tier: Gold (Spend ${formatPrice(500 - updatedUser.totalSpent)} more)` :
+                 `Next Tier: Silver (Spend ${formatPrice(100 - updatedUser.totalSpent)} more)`}
+              </span>
+            </div>
+            <div className="w-full bg-neutral-900 rounded-full h-2 overflow-hidden border border-neutral-800">
+              <div 
+                className="bg-gradient-to-r from-amber-500 to-indigo-600 h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${
+                    updatedUser.totalSpent >= 1500 ? 100 :
+                    updatedUser.totalSpent >= 500 ? ((updatedUser.totalSpent - 500) / 1000) * 100 :
+                    updatedUser.totalSpent >= 100 ? ((updatedUser.totalSpent - 100) / 400) * 100 :
+                    Math.min(100, ((updatedUser.totalSpent || 0) / 100) * 100)
+                  }%`
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {orders.length === 0 ? (
         <div className="text-center py-16 bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl">

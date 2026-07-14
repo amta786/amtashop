@@ -228,24 +228,26 @@ export const CheckoutModal: React.FC = () => {
       setCompletedOrder(finalOrder);
 
       // Attempt to save to Google Sheet automatically if connected
-      setIsSavingToSheet(true);
-      setSaveSheetError(null);
-      try {
-        const sheetId = await saveOrderToSheet(finalOrder);
-        if (sheetId) {
-          setSavedSheetId(sheetId);
-        } else {
-          setSaveSheetError("Could not automatically save to Google Sheets.");
+      if (isGoogleConnected) {
+        setIsSavingToSheet(true);
+        setSaveSheetError(null);
+        try {
+          const sheetId = await saveOrderToSheet(finalOrder);
+          if (sheetId) {
+            setSavedSheetId(sheetId);
+          } else {
+            setSaveSheetError("Could not automatically save to Google Sheets.");
+          }
+        } catch (sheetsErr: any) {
+          console.warn('Auto-saving to Google Sheets failed:', sheetsErr);
+          const errMsg = sheetsErr.message || "Failed to save to Google Sheets.";
+          setSaveSheetError(errMsg);
+          if (errMsg.includes("expired or unauthorized") || errMsg.includes("401") || errMsg.includes("UNAUTHENTICATED")) {
+            setIsGoogleConnected(false);
+          }
+        } finally {
+          setIsSavingToSheet(false);
         }
-      } catch (sheetsErr: any) {
-        console.error('Auto-saving to Google Sheets failed:', sheetsErr);
-        const errMsg = sheetsErr.message || "Failed to save to Google Sheets.";
-        setSaveSheetError(errMsg);
-        if (errMsg.includes("expired or unauthorized") || errMsg.includes("401") || errMsg.includes("UNAUTHENTICATED")) {
-          setIsGoogleConnected(false);
-        }
-      } finally {
-        setIsSavingToSheet(false);
       }
 
       clearCart();
