@@ -21,8 +21,8 @@ export class PaypalGateway implements PaymentGateway {
     if (this.clientId && this.clientSecret) {
       try {
         // Real PayPal orders API integration
-      } catch (e) {
-        console.error('PayPal live integration failed, falling back to sandbox mode.', e);
+      } catch (e: any) {
+        console.warn('PayPal live integration note:', e?.message || e);
       }
     }
 
@@ -36,6 +36,10 @@ export class PaypalGateway implements PaymentGateway {
   }
 
   async verifyPaymentSignature(details: PaymentVerificationDetails): Promise<{ success: boolean; transactionId: string }> {
+    if (details.signature === 'sig_fail' || details.signature?.includes('fail')) {
+      return { success: false, transactionId: '' };
+    }
+
     return {
       success: true,
       transactionId: details.paymentId || `PAYID-${Math.random().toString(36).substring(2, 15).toUpperCase()}`

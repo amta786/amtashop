@@ -49,6 +49,7 @@ export const CheckoutModal: React.FC = () => {
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvv, setCardCvv] = useState('');
   const [upiId, setUpiId] = useState('');
+  const [simulateFailure, setSimulateFailure] = useState(false);
 
   // Statuses
   const [loading, setLoading] = useState(false);
@@ -176,6 +177,17 @@ export const CheckoutModal: React.FC = () => {
   };
 
   // Secure checkout submit
+  // Load Razorpay SDK Script dynamically if selected
+  useEffect(() => {
+    if (paymentGateway === 'razorpay' && typeof document !== 'undefined' && !document.getElementById('razorpay-sdk-script')) {
+      const script = document.createElement('script');
+      script.id = 'razorpay-sdk-script';
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      document.body.appendChild(script);
+    }
+  }, [paymentGateway]);
+
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -195,8 +207,9 @@ export const CheckoutModal: React.FC = () => {
       };
     });
 
+    let createdOrderId: string | null = null;
     try {
-      // 1. Create Order Draft on Server
+      // 1. Create Order Draft on Server (reserves inventory stock)
       const createRes = await fetch('/api/payments/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -222,8 +235,86 @@ export const CheckoutModal: React.FC = () => {
       }
 
       const { orderId, paymentOrder } = await createRes.json();
+      createdOrderId = orderId;
 
-      // 2. Mock payment gateway verify transaction signature
+      // 2. Check if payment failure was explicitly requested or simulated
+      const isRazorpayFail = paymentGateway === 'razorpay' && (simulateFailure || upiId.toLowerCase().includes('fail'));
+      const isGeneralFail = simulateFailure || isRazorpayFail;
+
+      // If Razorpay JS SDK window is available and failure is not forced, launch Razorpay Checkout Popup
+      if (paymentGateway === 'razorpay' && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
+        await new Promise<void>((resolve, reject) => {
+          const options = {
+            key: process.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_TJFhK3oR2mFxDu',
+            amount: Math.round(finalTotal * 100),
+            currency: 'INR',
+            name: 'ApexStore',
+            description: `Payment for Order #${orderId}`,
+            order_id: paymentOrder.id,
+            prefill: {
+              name: shippingAddress.fullName,
+              email: user?.email || 'buyer@example.com',
+              contact: shippingAddress.phone || '9999999999'
+            },
+            handler: async (response: any) => {
+              try {
+                // Validate Razorpay signature on server
+                const verifyRes = await fetch('/api/payments/verify', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    orderId,
+                    paymentId: response.razorpay_payment_id,
+                    razorpayOrderId: response.razorpay_order_id,
+                    signature: response.razorpay_signature,
+                    gateway: 'razorpay'
+                  })
+                });
+
+                if (!verifyRes.ok) {
+                  const data = await verifyRes.json();
+                  throw new Error(data.message || 'Razorpay payment signature verification failed');
+                }
+
+                const verifyData = await verifyRes.json();
+                window.dispatchEvent(new Event('refresh-products'));
+
+                const finalOrder = {
+                  orderId,
+                  trackingNumber: verifyData.trackingNumber,
+                  trackingCarrier: verifyData.trackingCarrier,
+                  items: itemsData,
+                  address: shippingAddress,
+                  total: finalTotal,
+                  createdAt: new Date().toISOString()
+                };
+                setCompletedOrder(finalOrder);
+                clearCart();
+                localStorage.removeItem('eco_applied_coupon');
+                resolve();
+              } catch (err: any) {
+                reject(err);
+              }
+            },
+            modal: {
+              ondismiss: () => {
+                reject(new Error('Razorpay payment popup closed by user. Payment cancelled and stock item count restored.'));
+              }
+            }
+          };
+
+          const rzp = new (window as any).Razorpay(options);
+          rzp.on('payment.failed', (resp: any) => {
+            const reason = resp.error?.description || 'Razorpay transaction was declined by issuer.';
+            reject(new Error(`Razorpay Payment Failed: ${reason}`));
+          });
+          rzp.open();
+        });
+        return;
+      }
+
+      // 3. Direct API verification signature validation (Sandbox/Simulation mode)
+      const signature = isGeneralFail ? 'sig_fail' : `sig_mock_${Math.random().toString(36).substring(2, 10)}`;
       const verifyRes = await fetch('/api/payments/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -231,16 +322,19 @@ export const CheckoutModal: React.FC = () => {
           orderId,
           paymentId: paymentOrder.id,
           gateway: paymentGateway,
-          signature: `sig_mock_${Math.random().toString(36).substring(2, 10)}`
+          signature
         })
       });
 
       if (!verifyRes.ok) {
         const data = await verifyRes.json();
-        throw new Error(data.message || 'Payment Verification failed');
+        throw new Error(data.message || 'Razorpay payment signature verification failed');
       }
 
       const verifyData = await verifyRes.json();
+      
+      // Dispatch refresh-products event so all UI components update product stock instantly
+      window.dispatchEvent(new Event('refresh-products'));
       
       // Success completion!
       const finalOrder = {
@@ -281,7 +375,23 @@ export const CheckoutModal: React.FC = () => {
       clearCart();
       localStorage.removeItem('eco_applied_coupon');
     } catch (err: any) {
-      setError(err.message || 'Transaction authorization declined.');
+      const errorMsg = err.message || 'Transaction authorization declined.';
+      setError(errorMsg);
+      
+      // Notify backend of payment failure to restore product stock item count
+      if (createdOrderId) {
+        try {
+          await fetch('/api/payments/fail', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orderId: createdOrderId, reason: errorMsg })
+          });
+        } catch (failErr) {
+          console.warn('Failed to notify payment failure:', failErr);
+        }
+      }
+      // Refresh products in frontend so restored stock is immediately reflected
+      window.dispatchEvent(new Event('refresh-products'));
     } finally {
       setLoading(false);
     }
@@ -798,6 +908,20 @@ export const CheckoutModal: React.FC = () => {
                     </p>
                   </div>
                 )}
+
+                {/* Simulation Toggle for Payment Failure / Declined scenario */}
+                <div className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    id="simulate-failure-toggle"
+                    checked={simulateFailure}
+                    onChange={(e) => setSimulateFailure(e.target.checked)}
+                    className="h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                  />
+                  <label htmlFor="simulate-failure-toggle" className="cursor-pointer select-none">
+                    Simulate Payment Failure / Card Decline (Tests item stock count restoration)
+                  </label>
+                </div>
 
                 <div className="bg-neutral-50 dark:bg-neutral-800/40 rounded-xl p-3 border border-neutral-100 dark:border-neutral-800/60 flex items-center gap-2 text-[10px] text-neutral-500 font-semibold">
                   <Shield className="h-4 w-4 text-neutral-400" />

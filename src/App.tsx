@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from './context/AppContext';
 import { Product } from './types';
 import { Navbar } from './components/Navbar';
@@ -43,11 +43,7 @@ export default function App() {
   const [sortOption, setSortOption] = useState('featured'); // 'featured' | 'price-low-high' | 'price-high-low' | 'rating'
 
   // Load products based on query, department category, and sort parameters
-  useEffect(() => {
-    // Only query on active catalogs view stages
-    if (currentView !== 'home' && currentView !== 'products') return;
-
-    setLoading(true);
+  const loadProducts = useCallback(() => {
     let url = `/api/products?limit=24&sortBy=${sortOption}`;
     if (selectedCategory) {
       url += `&category=${encodeURIComponent(selectedCategory)}`;
@@ -66,7 +62,21 @@ export default function App() {
         console.error('Error fetching catalog products:', err);
         setLoading(false);
       });
-  }, [currentView, selectedCategory, searchQuery, sortOption]);
+  }, [sortOption, selectedCategory, searchQuery]);
+
+  useEffect(() => {
+    // Only query on active catalogs view stages
+    if (currentView !== 'home' && currentView !== 'products') return;
+
+    setLoading(true);
+    loadProducts();
+  }, [currentView, loadProducts]);
+
+  useEffect(() => {
+    const handleRefresh = () => loadProducts();
+    window.addEventListener('refresh-products', handleRefresh);
+    return () => window.removeEventListener('refresh-products', handleRefresh);
+  }, [loadProducts]);
 
   // Set correct dark mode root class
   useEffect(() => {

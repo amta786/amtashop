@@ -143,6 +143,7 @@ export interface Order {
   taxAmount: number;
   shippingCost: number;
   totalAmount: number;
+  stockDeducted?: boolean;
   trackingNumber: string | null;
   trackingCarrier: string | null;
   trackingHistory: OrderTrackingStep[];

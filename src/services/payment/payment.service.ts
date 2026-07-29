@@ -17,6 +17,7 @@ export interface PaymentVerificationDetails {
   orderId: string;
   paymentId: string;
   signature?: string;
+  razorpayOrderId?: string;
 }
 
 export interface PaymentGateway {

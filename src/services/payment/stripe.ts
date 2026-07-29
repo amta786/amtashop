@@ -25,8 +25,8 @@ export class StripeGateway implements PaymentGateway {
         // const stripe = new Stripe(this.apiKey, { apiVersion: '2023-10-16' });
         // const paymentIntent = await stripe.paymentIntents.create({ amount: amountInCents, currency });
         // return { id: paymentIntent.id, amount: order.totalAmount, currency, gateway: 'stripe', clientSecret: paymentIntent.client_secret };
-      } catch (e) {
-        console.error('Stripe live payment creation failed, falling back to sandbox mode.', e);
+      } catch (e: any) {
+        console.warn('Stripe live payment creation note:', e?.message || e);
       }
     }
 
@@ -44,6 +44,10 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async verifyPaymentSignature(details: PaymentVerificationDetails): Promise<{ success: boolean; transactionId: string }> {
+    if (details.signature === 'sig_fail' || details.signature?.includes('fail')) {
+      return { success: false, transactionId: '' };
+    }
+
     if (this.apiKey) {
       try {
         // Real server-side Stripe verification

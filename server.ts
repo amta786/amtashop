@@ -470,6 +470,25 @@ Respond strictly in JSON format matching the schema.`;
       return res.status(400).json({ message: 'No items in checkout order' });
     }
 
+    // Check stock availability & deduct item count (inventory reservation)
+    for (const item of items) {
+      const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+      if (product && product.stock < item.quantity) {
+        return res.status(400).json({
+          message: `Insufficient stock for "${product.name}". Available stock: ${product.stock}, requested: ${item.quantity}.`
+        });
+      }
+    }
+
+    // Deduct stock for all items in order
+    items.forEach((item: any) => {
+      const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+      if (product) {
+        const newStock = Math.max(0, product.stock - item.quantity);
+        DatasheetService.updateRecord('products', product.id, { stock: newStock });
+      }
+    });
+
     // Generate draft Order in database
     const draftOrder = DatasheetService.createRecord('orders', {
       userId: userId || null,
@@ -485,10 +504,11 @@ Respond strictly in JSON format matching the schema.`;
       taxAmount: taxAmount || 0,
       shippingCost: shippingCost || 0,
       totalAmount: totalAmount || 0,
+      stockDeducted: true,
       trackingNumber: null,
       trackingCarrier: null,
       trackingHistory: [
-        { status: 'Processing', date: new Date().toISOString(), description: 'Order created, awaiting payment verification.' }
+        { status: 'Processing', date: new Date().toISOString(), description: 'Order created, item stock deducted and awaiting payment verification.' }
       ]
     }) as Order;
 
@@ -502,12 +522,19 @@ Respond strictly in JSON format matching the schema.`;
       });
     } catch (e: any) {
       console.error('Payment order creation failed:', e);
+      // Restore stock on order creation failure
+      items.forEach((item: any) => {
+        const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+        if (product) {
+          DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+        }
+      });
       res.status(500).json({ message: e.message || 'Payment Order initialization failed' });
     }
   });
 
   app.post('/api/payments/verify', async (req, res) => {
-    const { orderId, paymentId, signature, gateway } = req.body;
+    const { orderId, paymentId, signature, gateway, razorpayOrderId } = req.body;
 
     const order = DatasheetService.getRecord('orders', orderId) as Order | null;
     if (!order) {
@@ -518,18 +545,21 @@ Respond strictly in JSON format matching the schema.`;
       const verifyResult = await PaymentService.verifyPayment(gateway, {
         orderId,
         paymentId,
-        signature
+        signature,
+        razorpayOrderId
       });
 
       if (verifyResult.success) {
-        // Adjust product inventory stocks
-        order.items.forEach(item => {
-          const product = DatasheetService.getRecord('products', item.productId) as Product | null;
-          if (product) {
-            const newStock = Math.max(0, product.stock - item.quantity);
-            DatasheetService.updateRecord('products', product.id, { stock: newStock });
-          }
-        });
+        // If stock was not previously deducted for some reason, ensure it is deducted now
+        if (!order.stockDeducted) {
+          order.items.forEach(item => {
+            const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+            if (product) {
+              const newStock = Math.max(0, product.stock - item.quantity);
+              DatasheetService.updateRecord('products', product.id, { stock: newStock });
+            }
+          });
+        }
 
         // Generate tracking carrier & tracking number
         const carriers = ['FedEx', 'UPS', 'DHL'];
@@ -539,6 +569,7 @@ Respond strictly in JSON format matching the schema.`;
         // Update Order record
         DatasheetService.updateRecord('orders', orderId, {
           paymentStatus: 'paid',
+          stockDeducted: true,
           trackingCarrier: randomCarrier,
           trackingNumber: randomTracking,
           trackingHistory: [
@@ -555,19 +586,73 @@ Respond strictly in JSON format matching the schema.`;
           trackingCarrier: randomCarrier
         });
       } else {
+        // Restore inventory stock count on payment failure
+        if (order.stockDeducted) {
+          order.items.forEach(item => {
+            const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+            if (product) {
+              DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+            }
+          });
+        }
+
         DatasheetService.updateRecord('orders', orderId, {
           paymentStatus: 'failed',
+          stockDeducted: false,
           trackingHistory: [
-            { status: 'Payment Failed', date: new Date().toISOString(), description: 'Transaction declined by issuer.' },
+            { status: 'Payment Failed', date: new Date().toISOString(), description: 'Transaction declined by issuer. Item stock restored.' },
             ...order.trackingHistory
           ]
         });
-        res.status(400).json({ message: 'Payment signature verification failed.', success: false });
+        res.status(400).json({ message: 'Payment signature verification failed. Item stock restored.', success: false });
       }
     } catch (e: any) {
       console.error('Signature verification threw exception:', e);
-      res.status(500).json({ message: e.message || 'Signature validation crashed' });
+      // Restore inventory stock on error
+      if (order.stockDeducted) {
+        order.items.forEach(item => {
+          const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+          if (product) {
+            DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+          }
+        });
+        DatasheetService.updateRecord('orders', orderId, { stockDeducted: false, paymentStatus: 'failed' });
+      }
+      res.status(500).json({ message: e.message || 'Signature validation crashed. Item stock restored.' });
     }
+  });
+
+  // Explicit endpoint to report payment failure and restore stock item count
+  app.post('/api/payments/fail', async (req, res) => {
+    const { orderId, reason } = req.body;
+    if (!orderId) {
+      return res.status(400).json({ message: 'orderId is required' });
+    }
+
+    const order = DatasheetService.getRecord('orders', orderId) as Order | null;
+    if (!order) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (order.stockDeducted) {
+      order.items.forEach(item => {
+        const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+        if (product) {
+          DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+        }
+      });
+    }
+
+    DatasheetService.updateRecord('orders', orderId, {
+      paymentStatus: 'failed',
+      stockDeducted: false,
+      trackingHistory: [
+        { status: 'Payment Failed', date: new Date().toISOString(), description: reason || 'Payment attempt failed or cancelled. Item stock restored to original count.' },
+        ...order.trackingHistory
+      ]
+    });
+
+    res.json({ message: 'Payment failure registered. Inventory stock item count restored.', success: true });
   });
 
   // Order Endpoints
@@ -605,10 +690,20 @@ Respond strictly in JSON format matching the schema.`;
       return res.status(400).json({ message: 'Cannot cancel an order that has already shipped or delivered.' });
     }
 
+    if (order.stockDeducted) {
+      order.items.forEach(item => {
+        const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+        if (product) {
+          DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+        }
+      });
+    }
+
     DatasheetService.updateRecord('orders', req.params.id, {
       orderStatus: 'cancelled',
+      stockDeducted: false,
       trackingHistory: [
-        { status: 'Cancelled', date: new Date().toISOString(), description: 'Order cancelled by buyer request.' },
+        { status: 'Cancelled', date: new Date().toISOString(), description: 'Order cancelled by buyer request. Stock restored.' },
         ...order.trackingHistory
       ]
     });

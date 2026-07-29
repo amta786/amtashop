@@ -1,55 +1,52 @@
 {
   "products": [
     {
-      "id": "prod_anc_headphones",
-      "name": "SonicWave Elite ANC Headphones",
-      "description": "Experience professional-grade hybrid active noise cancelling with 40-hour battery life, high-res audio certification, and plush memory foam earcups for ultimate long-session comfort.",
+      "id": "prod_ceramic_mug",
+      "name": "Artisanal Speckled Ceramic Mug",
+      "description": "Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.",
       "images": [
-        "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80",
-        "https://images.unsplash.com/photo-1484704849700-f032a568e944?w=800&auto=format&fit=crop&q=80",
-        "https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=800&auto=format&fit=crop&q=80"
+        "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80"
       ],
-      "price": 199.99,
-      "discount": 15,
-      "category": "Electronics",
-      "brand": "SonicWave",
-      "sku": "SW-ANC-09X",
-      "stock": 45,
-      "rating": 4.8,
-      "reviewsCount": 3,
+      "price": 24.99,
+      "discount": 5,
+      "category": "Home & Living",
+      "brand": "Clay & Co",
+      "sku": "CC-MUG-SPEC",
+      "stock": 26,
+      "rating": 4.5,
+      "reviewsCount": 1,
       "tags": [
-        "headphones",
-        "noise cancelling",
-        "anc",
-        "wireless",
-        "audio"
+        "mug",
+        "ceramic",
+        "handmade",
+        "coffee",
+        "kitchenware"
       ],
       "specifications": {
-        "Driver Unit": "40mm Dynamic Drivers",
-        "Frequency Response": "20Hz - 40kHz",
-        "Connectivity": "Bluetooth 5.2 / 3.5mm Jack",
-        "Battery Life": "Up to 40 Hours (ANC On)",
-        "Water Resistance": "IPX4 Splash Resistant"
+        "Material": "High-fire Durable Stoneware Clay",
+        "Capacity": "380ml / 13 oz",
+        "Care": "Dishwasher and Microwave Safe",
+        "Finish": "Matte Speckled Exterior, Gloss White Interior"
       },
       "variants": [
         {
-          "name": "Color",
+          "name": "Glaze Pattern",
           "options": [
-            "Matte Black",
-            "Carbon Gray",
-            "Nordic Silver"
+            "Speckled Sand",
+            "Ocean Mist",
+            "Slate Gray"
           ]
         }
       ],
       "shippingInfo": {
-        "weight": 0.35,
-        "dimensions": "20 x 18 x 8 cm",
+        "weight": 0.48,
+        "dimensions": "12 x 12 x 10 cm",
         "estimatedDays": "2-4 Business Days",
-        "returnPolicy": "30-day hassle-free return policy.",
-        "cost": 0
+        "returnPolicy": "Damaged on arrival items replaced immediately.",
+        "cost": 4.99
       },
-      "sellerId": "user_seller",
-      "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+      "sellerId": "user_seller"
     },
     {
       "id": "prod_mech_keyboard",
@@ -97,54 +94,6 @@
         "estimatedDays": "3-5 Business Days",
         "returnPolicy": "30-day returns accepted in original packaging.",
         "cost": 5.99
-      },
-      "sellerId": "user_seller"
-    },
-    {
-      "id": "prod_ceramic_mug",
-      "name": "Artisanal Speckled Ceramic Mug",
-      "description": "Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.",
-      "images": [
-        "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
-        "https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 24.99,
-      "discount": 5,
-      "category": "Home & Living",
-      "brand": "Clay & Co",
-      "sku": "CC-MUG-SPEC",
-      "stock": 32,
-      "rating": 4.5,
-      "reviewsCount": 1,
-      "tags": [
-        "mug",
-        "ceramic",
-        "handmade",
-        "coffee",
-        "kitchenware"
-      ],
-      "specifications": {
-        "Material": "High-fire Durable Stoneware Clay",
-        "Capacity": "380ml / 13 oz",
-        "Care": "Dishwasher and Microwave Safe",
-        "Finish": "Matte Speckled Exterior, Gloss White Interior"
-      },
-      "variants": [
-        {
-          "name": "Glaze Pattern",
-          "options": [
-            "Speckled Sand",
-            "Ocean Mist",
-            "Slate Gray"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.48,
-        "dimensions": "12 x 12 x 10 cm",
-        "estimatedDays": "2-4 Business Days",
-        "returnPolicy": "Damaged on arrival items replaced immediately.",
-        "cost": 4.99
       },
       "sellerId": "user_seller"
     },
@@ -288,7 +237,7 @@
       "category": "Electronics",
       "brand": "hi",
       "sku": "APX-219",
-      "stock": 10,
+      "stock": 9,
       "rating": 4.5,
       "reviewsCount": 0,
       "tags": [
@@ -316,6 +265,57 @@
         "cost": 0
       },
       "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_anc_headphones",
+      "name": "SonicWave Elite ANC Headphones",
+      "description": "Experience professional-grade hybrid active noise cancelling with 40-hour battery life, high-res audio certification, and plush memory foam earcups for ultimate long-session comfort.",
+      "images": [
+        "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1484704849700-f032a568e944?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 199.99,
+      "discount": 15,
+      "category": "Electronics",
+      "brand": "SonicWave",
+      "sku": "SW-ANC-09X",
+      "stock": 43,
+      "rating": 4.8,
+      "reviewsCount": 3,
+      "tags": [
+        "headphones",
+        "noise cancelling",
+        "anc",
+        "wireless",
+        "audio"
+      ],
+      "specifications": {
+        "Driver Unit": "40mm Dynamic Drivers",
+        "Frequency Response": "20Hz - 40kHz",
+        "Connectivity": "Bluetooth 5.2 / 3.5mm Jack",
+        "Battery Life": "Up to 40 Hours (ANC On)",
+        "Water Resistance": "IPX4 Splash Resistant"
+      },
+      "variants": [
+        {
+          "name": "Color",
+          "options": [
+            "Matte Black",
+            "Carbon Gray",
+            "Nordic Silver"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.35,
+        "dimensions": "20 x 18 x 8 cm",
+        "estimatedDays": "2-4 Business Days",
+        "returnPolicy": "30-day hassle-free return policy.",
+        "cost": 0
+      },
+      "sellerId": "user_seller",
+      "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
     }
   ],
   "categories": [
@@ -452,7 +452,7 @@
       ],
       "createdAt": "2026-07-11T05:43:15.721Z",
       "totalSpent": 0,
-      "totalEarned": 314.98,
+      "totalEarned": 1007.75,
       "loyaltyTier": "Bronze"
     }
   ],
@@ -649,6 +649,633 @@
         }
       ],
       "createdAt": "2026-07-14T17:28:46.654Z"
+    },
+    {
+      "id": "orde_eggjwh9gd",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 3,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "fg",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "fg",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 6.0538275,
+      "shippingCost": 0,
+      "totalAmount": 77.27532749999999,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:07:58.673Z",
+          "description": "Order created, awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:07:58.673Z"
+    },
+    {
+      "id": "orde_hiezhj6hx",
+      "userId": null,
+      "items": [
+        {
+          "productId": "p1",
+          "quantity": 1,
+          "price": 100
+        }
+      ],
+      "shippingAddress": {},
+      "billingAddress": {},
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 0,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:20:28.212Z",
+          "description": "Order created, awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:20:28.212Z"
+    },
+    {
+      "id": "orde_cc9urlxil",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "df",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "df",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": "TRK-DH-214275Y",
+      "trackingCarrier": "DHL",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-29T15:26:21.003Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:26:20.601Z",
+          "description": "Order created, awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:26:20.601Z"
+    },
+    {
+      "id": "orde_t7x7w9qf1",
+      "userId": null,
+      "items": [
+        {
+          "productId": "p1",
+          "quantity": 1,
+          "price": 100
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Test User",
+        "street": "123 Main St",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "billingAddress": {},
+      "paymentMethod": "Stripe Credit Card",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 100,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:28:46.215Z",
+          "description": "Order created, awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:28:46.215Z"
+    },
+    {
+      "id": "orde_yib96ho4r",
+      "userId": null,
+      "items": [
+        {
+          "productId": "p1",
+          "quantity": 1,
+          "price": 100
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Test User",
+        "street": "123 Main St",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "billingAddress": {},
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 100,
+      "trackingNumber": "TRK-DH-425358Y",
+      "trackingCarrier": "DHL",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-29T15:28:51.520Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:28:48.684Z",
+          "description": "Order created, awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:28:48.685Z"
+    },
+    {
+      "id": "orde_u4e8cq0xu",
+      "userId": null,
+      "items": [
+        {
+          "productId": "p1",
+          "quantity": 1,
+          "price": 100
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Test User",
+        "street": "123 Main St",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "billingAddress": {},
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 100,
+      "trackingNumber": "TRK-UP-792913Y",
+      "trackingCarrier": "UPS",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-29T15:30:23.160Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:30:19.351Z",
+          "description": "Order created, awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:30:19.351Z"
+    },
+    {
+      "id": "orde_f9ysu6xpy",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "fb",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "fb",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": "TRK-UP-351120Y",
+      "trackingCarrier": "UPS",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-29T15:39:20.026Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:39:19.597Z",
+          "description": "Order created, awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:39:19.597Z"
+    },
+    {
+      "id": "orde_o3ophkv0t",
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_anc_headphones",
+          "quantity": 5,
+          "price": 199.99
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Test Buyer",
+        "street": "1 Main St",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "billingAddress": {},
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 999.95,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T15:45:00.444Z",
+          "description": "Card authorization declined"
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:44:53.576Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:44:53.576Z"
+    },
+    {
+      "id": "orde_89vutlkbp",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_v8ajmq1vm",
+          "name": "hi",
+          "price": 12,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 1.02,
+      "shippingCost": 4.59,
+      "totalAmount": 17.61,
+      "trackingNumber": "TRK-DH-486495Y",
+      "trackingCarrier": "DHL",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-29T15:46:39.719Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:46:39.351Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:46:39.351Z"
+    },
+    {
+      "id": "orde_oijxu3fan",
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_anc_headphones",
+          "quantity": 3,
+          "price": 199.99
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Test User",
+        "street": "123 Main St",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "billingAddress": {},
+      "paymentMethod": "Stripe Credit Card",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 599.97,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:57:09.720Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:57:09.720Z"
+    },
+    {
+      "id": "orde_ayc4a8zni",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "gjgj",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "gjgj",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": "TRK-UP-807479Y",
+      "trackingCarrier": "UPS",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-29T15:58:55.469Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T15:58:55.069Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T15:58:55.069Z"
+    },
+    {
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_anc_headphones",
+          "quantity": 2,
+          "price": 199.99
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Razorpay Buyer",
+        "street": "MG Road",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 399.98,
+      "stockDeducted": true,
+      "trackingNumber": "TRK-UP-121466Y",
+      "trackingCarrier": "UPS",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-29T16:27:52.499Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:27:52.165Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_d5lsc7der",
+      "createdAt": "2026-07-29T16:27:52.166Z"
+    },
+    {
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_anc_headphones",
+          "quantity": 5,
+          "price": 199.99
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Razorpay Buyer",
+        "street": "MG Road",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 999.95,
+      "stockDeducted": false,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:27:52.660Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:27:52.516Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_rxzk4skpt",
+      "createdAt": "2026-07-29T16:27:52.516Z"
     }
   ],
   "coupons": [
