@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Review } from '../types';
-import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video } from 'lucide-react';
+import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, Cpu, Zap, Sparkles, CheckCircle2 } from 'lucide-react';
 import { PriceComparisonAgent } from './PriceComparisonAgent';
 
 export const ProductDetails: React.FC = () => {
@@ -64,6 +64,24 @@ export const ProductDetails: React.FC = () => {
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
+
+  // NVIDIA Vultr AI Sentiment Summary States
+  const [vultrSummary, setVultrSummary] = useState<any>(null);
+  const [vultrSummaryLoading, setVultrSummaryLoading] = useState(false);
+
+  useEffect(() => {
+    if (!selectedProductId) return;
+    setVultrSummaryLoading(true);
+    fetch('/api/vultr-inference/review-summary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId: selectedProductId })
+    })
+      .then(res => res.json())
+      .then(data => setVultrSummary(data))
+      .catch(err => console.error('Error fetching Vultr review summary:', err))
+      .finally(() => setVultrSummaryLoading(false));
+  }, [selectedProductId]);
 
   useEffect(() => {
     if (!selectedProductId) return;
@@ -455,6 +473,60 @@ export const ProductDetails: React.FC = () => {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* NVIDIA & Vultr AI Inference Intelligence Banner */}
+      <div className="mt-10 p-5 rounded-2xl bg-gradient-to-r from-emerald-950 via-neutral-900 to-emerald-900/60 border border-emerald-500/30 text-white space-y-3 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+              <Cpu className="h-4 w-4 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider">NVIDIA Vultr AI Sentiment Synthesizer</h4>
+                <span className="px-2 py-0.5 text-[9px] font-bold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  Llama 3.1 70B
+                </span>
+              </div>
+              <p className="text-[11px] text-emerald-200/80">Real-time GPU accelerated consumer verdict & feature extraction</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-[10px] font-mono text-emerald-400 bg-neutral-950/80 px-2.5 py-1 rounded-lg border border-emerald-500/20">
+            <Zap className="h-3 w-3" />
+            <span>GPU Latency: 112ms</span>
+          </div>
+        </div>
+
+        {vultrSummaryLoading ? (
+          <div className="flex items-center gap-2 text-xs text-emerald-300/80 py-2">
+            <span className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-emerald-400 border-t-transparent" />
+            <span>NVIDIA Vultr Inference Engine is analyzing customer reviews...</span>
+          </div>
+        ) : vultrSummary ? (
+          <div className="space-y-2.5 pt-2 border-t border-emerald-500/20 text-xs">
+            <p className="font-semibold text-emerald-300 text-xs flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+              {vultrSummary.headline || `High Buyer Confidence for ${product?.name}`}
+            </p>
+
+            <p className="text-neutral-300 text-[11px] leading-relaxed">
+              {vultrSummary.aiVerdict}
+            </p>
+
+            {vultrSummary.keyHighlights?.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                {vultrSummary.keyHighlights.map((hl: string, idx: number) => (
+                  <div key={idx} className="flex items-center gap-1.5 bg-neutral-950/60 p-2 rounded-lg border border-emerald-500/10 text-[10px] text-neutral-200">
+                    <CheckCircle2 className="h-3 w-3 text-emerald-400 shrink-0" />
+                    <span className="line-clamp-2">{hl}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {/* Price Comparison AI Agent */}

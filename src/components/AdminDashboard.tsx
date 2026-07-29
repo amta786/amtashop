@@ -7,7 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Order, User, Product, AnalyticsSummary } from '../types';
 import { Shield, TrendingUp, ShoppingBag, Users, DollarSign, Package, BadgeCheck, FileSpreadsheet, Layers } from 'lucide-react';
-import { updateOrderInSheet } from '../services/googleSheets.service';
+import { updateOrderInSheet, syncProductsToSheet, syncUsersToSheet, getAccessToken } from '../services/googleSheets.service';
 
 export const AdminDashboard: React.FC = () => {
   const { formatPrice, user } = useApp();
@@ -22,6 +22,39 @@ export const AdminDashboard: React.FC = () => {
   const [trackingNumber, setTrackingNumber] = useState<string>('');
   const [statusDescription, setStatusDescription] = useState<string>('');
   const [isSyncingSheet, setIsSyncingSheet] = useState<boolean>(false);
+  const [syncMessage, setSyncMessage] = useState<string>('');
+
+  const handleManualSync = async () => {
+    try {
+      setSyncMessage('Fetching Google Sheets authorization token...');
+      const token = await getAccessToken();
+      if (!token) {
+        setSyncMessage('⚠️ No active Google access token. Please connect Google via the Express Checkout settings first.');
+        setTimeout(() => setSyncMessage(''), 8000);
+        return;
+      }
+
+      const spreadsheetId = localStorage.getItem('awf_store_sheet_id');
+      if (!spreadsheetId) {
+        setSyncMessage('⚠️ No spreadsheet active. Enter Express settings in checkout to create or connect your Google Sheet.');
+        setTimeout(() => setSyncMessage(''), 8000);
+        return;
+      }
+
+      setSyncMessage('🔄 Synchronizing Users database to Google Sheets Users tab...');
+      await syncUsersToSheet(token, spreadsheetId);
+
+      setSyncMessage('🔄 Synchronizing Products & Inventory database to Products tab...');
+      await syncProductsToSheet(token, spreadsheetId);
+
+      setSyncMessage('✨ Success! Both Users and Products tabs synced in your active spreadsheet.');
+      setTimeout(() => setSyncMessage(''), 5000);
+    } catch (err: any) {
+      console.error(err);
+      setSyncMessage(`❌ Error syncing: ${err.message || err}`);
+      setTimeout(() => setSyncMessage(''), 8000);
+    }
+  };
 
   // Reset/populate tracking details when order is selected
   useEffect(() => {
@@ -42,18 +75,16 @@ export const AdminDashboard: React.FC = () => {
       .catch(e => console.error(e));
 
     // Fetch all user accounts
-    fetch('/api/products') // Triggering DB load helper
-      .then(() => {
-        // Mock query on backend users collection or list records
-        // For simplicity, we fetch from our local users list
-        setUsers([
-          { id: 'user_admin', name: 'Admin User', email: 'admin@ecommerce.com', role: 'admin', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] },
-          { id: 'user_seller', name: 'AWF Merchant Co.', email: 'seller@ecommerce.com', role: 'seller', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] },
-          { id: 'user_customer', name: 'Jane Doe', email: 'customer@ecommerce.com', role: 'customer', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60', createdAt: '2026-06-01T10:00:00Z', addresses: [] }
-        ]);
+    fetch('/api/users')
+      .then(res => res.json())
+      .then(data => {
+        setUsers(data.items || []);
         setLoading(false);
       })
-      .catch(e => console.error(e));
+      .catch(e => {
+        console.error(e);
+        setLoading(false);
+      });
   }, []);
 
   if (loading || !analytics) {
@@ -139,17 +170,38 @@ export const AdminDashboard: React.FC = () => {
           </h2>
         </div>
         
-        {/* CSV Export Button */}
-        <button
-          onClick={() => {
-            alert('Exporting system transactional logs as a secure spreadsheet CSV...');
-          }}
-          className="px-4 py-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded-lg flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer"
-        >
-          <FileSpreadsheet className="h-4 w-4" />
-          Export CSV Logs
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Google Sheets Sync Button */}
+          <button
+            onClick={handleManualSync}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg flex items-center gap-2 text-xs transition-colors cursor-pointer"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Sync Google Sheet
+          </button>
+
+          {/* CSV Export Button */}
+          <button
+            onClick={() => {
+              alert('Exporting system transactional logs as a secure spreadsheet CSV...');
+            }}
+            className="px-4 py-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded-lg flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Export CSV Logs
+          </button>
+        </div>
       </div>
+
+      {syncMessage && (
+        <div className="p-4 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/50 rounded-xl flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-200 animate-fade-in">
+          <span className="relative flex h-2 w-2">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+          </span>
+          <span className="font-medium">{syncMessage}</span>
+        </div>
+      )}
 
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

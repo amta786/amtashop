@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { X, Mail, Lock, Phone, User as UserIcon, Shield, Chrome, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { X, Mail, Lock, Phone, User as UserIcon, Shield, Chrome, ArrowRight, CheckCircle2, Cpu, Zap, Sparkles } from 'lucide-react';
 import { googleSignIn } from '../services/googleSheets.service';
 
 interface AuthModalProps {
@@ -94,7 +94,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     try {
       const googleResult = await googleSignIn();
       if (!googleResult) {
-        throw new Error('Google Sign-In was cancelled or failed.');
+        // User closed or cancelled the popup gracefully
+        return;
       }
 
       const { user: googleUser } = googleResult;
@@ -206,6 +207,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
               {tab === 'register' && 'Join our marketplace ecosystem'}
               {tab === 'otp' && 'Fast sign-in using mobile SMS'}
               {tab === 'forgot' && 'Provide your registered email address'}
+            </p>
+          </div>
+
+          {/* NVIDIA Vultr AI Customer Welcome Concierge */}
+          <div className="mb-4 p-3 rounded-xl bg-gradient-to-r from-emerald-950/80 via-neutral-900 to-emerald-900/40 border border-emerald-500/30 text-white space-y-2">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="flex items-center gap-1.5 font-bold text-emerald-400 uppercase tracking-wider">
+                <Cpu className="h-3.5 w-3.5 text-emerald-400 animate-pulse" />
+                NVIDIA Vultr AI Customer Concierge
+              </span>
+              <span className="flex items-center gap-1 font-mono text-emerald-300 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                <Zap className="h-2.5 w-2.5" /> Llama 3.1 70B
+              </span>
+            </div>
+            <p className="text-[11px] text-emerald-100/90 leading-tight">
+              ⚡ Logging in grants personalized AI recommendations, real-time bargain rights, and order tracking synced with NVIDIA Vultr GPU Inference!
             </p>
           </div>
 

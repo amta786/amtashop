@@ -50,12 +50,22 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     localStorage.setItem('google_sheets_token', cachedAccessToken);
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
+    if (
+      error?.code === 'auth/popup-closed-by-user' ||
+      error?.code === 'auth/cancelled-popup-request' ||
+      error?.message?.includes('popup-closed-by-user') ||
+      error?.message?.includes('cancelled-popup-request')
+    ) {
+      console.warn('Google Sign-In popup was closed or cancelled by the user.');
+      return null;
+    }
+
     console.error('Sign in error:', error);
     if (
-      error.code === 'auth/popup-blocked' ||
-      error.message?.toLowerCase().includes('popup-blocked') ||
-      error.message?.toLowerCase().includes('popup blocker') ||
-      error.message?.toLowerCase().includes('popup has been closed')
+      error?.code === 'auth/popup-blocked' ||
+      error?.message?.toLowerCase().includes('popup-blocked') ||
+      error?.message?.toLowerCase().includes('popup blocker') ||
+      error?.message?.toLowerCase().includes('popup has been closed')
     ) {
       throw new Error(
         "Google Sign-In popup was blocked by your browser because the application is running inside a preview frame (iframe). To complete Google Sign-In, please click the 'Open in New Tab' icon at the top right of this preview panel to open the app in a full window, or allow popups for this site in your browser settings."
@@ -230,8 +240,9 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
     }
 
     console.log('Successfully saved order to Google Sheets!', spreadsheetId);
-    // Sync product sales & inventory in background
+    // Sync product sales & inventory, and users in background
     syncProductsToSheet(token, spreadsheetId).catch(err => console.warn('Product sheet sync failed:', err));
+    syncUsersToSheet(token, spreadsheetId).catch(err => console.warn('User sheet sync failed:', err));
     return spreadsheetId;
   } catch (err) {
     console.warn('Error saving order to Google Sheets:', err);
@@ -334,8 +345,9 @@ export const updateOrderInSheet = async (order: any): Promise<boolean> => {
     }
 
     console.log(`Successfully updated Order ${targetId} in Google Sheets row ${rowNumber}!`);
-    // Sync product sales & inventory in background
+    // Sync product sales & inventory, and users in background
     syncProductsToSheet(token, spreadsheetId).catch(err => console.error('Product sheet sync failed:', err));
+    syncUsersToSheet(token, spreadsheetId).catch(err => console.error('User sheet sync failed:', err));
     return true;
   } catch (err) {
     console.error('Error updating order in Google Sheets:', err);
@@ -471,6 +483,115 @@ export const syncProductsToSheet = async (token: string, spreadsheetId: string):
     return true;
   } catch (err) {
     console.error('Error in syncProductsToSheet:', err);
+    return false;
+  }
+};
+
+/**
+ * Synchronize all registered user profiles to a "Users" sheet tab
+ */
+export const syncUsersToSheet = async (token: string, spreadsheetId: string): Promise<boolean> => {
+  try {
+    // 1. Fetch users from local server database
+    const usersRes = await fetch('/api/users');
+    if (!usersRes.ok) {
+      throw new Error('Failed to fetch user data for sheet synchronization');
+    }
+
+    const usersData = await usersRes.json();
+    const users = usersData.items || [];
+
+    // 2. Query spreadsheet metadata to check if the "Users" sheet tab already exists
+    const metaRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    
+    handleApiStatus(metaRes);
+    
+    if (!metaRes.ok) {
+      throw new Error('Failed to fetch spreadsheet metadata');
+    }
+    const metaData = await metaRes.json();
+    const hasUsersSheet = metaData.sheets?.some((s: any) => s.properties?.title === 'Users');
+
+    // 3. If "Users" sheet tab does not exist, append/create it dynamically
+    if (!hasUsersSheet) {
+      const addSheetRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          requests: [
+            {
+              addSheet: {
+                properties: {
+                  title: 'Users'
+                }
+              }
+            }
+          ]
+        })
+      });
+      
+      handleApiStatus(addSheetRes);
+      
+      if (!addSheetRes.ok) {
+        throw new Error('Failed to create Users sheet tab inside spreadsheet');
+      }
+    }
+
+    // 4. Format header row and user detail rows
+    const headers = [
+      'User ID',
+      'Name',
+      'Email',
+      'Phone',
+      'Role',
+      'Created At',
+      'Addresses Count'
+    ];
+
+    const values = [
+      headers,
+      ...users.map((u: any) => {
+        return [
+          u.id,
+          u.name || 'Anonymous User',
+          u.email || '',
+          u.phone || 'N/A',
+          u.role || 'customer',
+          u.createdAt ? new Date(u.createdAt).toLocaleString() : 'N/A',
+          u.addresses ? u.addresses.length : 0
+        ];
+      })
+    ];
+
+    // 5. Overwrite/Put values into the Users sheet
+    const updateUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Users!A1:G${values.length}?valueInputOption=USER_ENTERED`;
+    const updateRes = await fetch(updateUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        values
+      })
+    });
+
+    handleApiStatus(updateRes);
+
+    if (!updateRes.ok) {
+      const errText = await updateRes.text();
+      throw new Error(`Failed to write user data to sheet: ${errText}`);
+    }
+
+    console.log('Successfully synchronized all users to Google Sheets!');
+    return true;
+  } catch (err) {
+    console.error('Error in syncUsersToSheet:', err);
     return false;
   }
 };

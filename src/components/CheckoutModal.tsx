@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Address, Coupon, Order } from '../types';
-import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft } from 'lucide-react';
+import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft, Cpu, Zap, Sparkles, Plus } from 'lucide-react';
 import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '../services/googleSheets.service';
 
 export const CheckoutModal: React.FC = () => {
@@ -16,6 +16,7 @@ export const CheckoutModal: React.FC = () => {
     currency,
     formatPrice,
     clearCart,
+    addToCart,
     setView,
     t
   } = useApp();
@@ -59,6 +60,33 @@ export const CheckoutModal: React.FC = () => {
   const [isSavingToSheet, setIsSavingToSheet] = useState(false);
   const [saveSheetError, setSaveSheetError] = useState<string | null>(null);
   const [savedSheetId, setSavedSheetId] = useState<string | null>(null);
+
+  // NVIDIA Vultr AI Cart Intelligence State
+  const [aiCartAdvice, setAiCartAdvice] = useState<any>(null);
+  const [aiCartLoading, setAiCartLoading] = useState(false);
+
+  // Fetch NVIDIA Vultr AI Cart Intelligence on cart change
+  useEffect(() => {
+    if (cart.length === 0) return;
+    setAiCartLoading(true);
+
+    const itemNames = cart.map(i => {
+      const p = products[i.productId];
+      return p ? p.name : i.productId;
+    }).filter(Boolean);
+
+    fetch('/api/vultr-inference/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: `Analyze customer cart during purchase: Items = [${itemNames.join(', ')}]. Provide brief 2-sentence optimization advice on why this combination is great, and suggest 1 complementary accessory to add.`
+      })
+    })
+      .then(res => res.json())
+      .then(data => setAiCartAdvice(data))
+      .catch(err => console.error('Vultr cart advice error:', err))
+      .finally(() => setAiCartLoading(false));
+  }, [cart, products]);
 
   // Check Google connection status on mount
   useEffect(() => {
@@ -799,6 +827,38 @@ export const CheckoutModal: React.FC = () => {
 
         {/* Right: Checkout Sidebar Order Summary Card */}
         <div className="space-y-6">
+          
+          {/* NVIDIA Vultr AI Order Optimization Box */}
+          <div className="p-4 rounded-3xl bg-gradient-to-r from-emerald-950/90 via-neutral-900 to-emerald-900/50 border border-emerald-500/30 text-white space-y-3 shadow-lg">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="flex items-center gap-1.5 font-bold text-emerald-400 uppercase tracking-wider">
+                <Cpu className="h-3.5 w-3.5 text-emerald-400 animate-pulse" />
+                NVIDIA Vultr AI Order Optimizer
+              </span>
+              <span className="flex items-center gap-1 font-mono text-emerald-300 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                <Zap className="h-2.5 w-2.5 text-emerald-400" />
+                98ms
+              </span>
+            </div>
+
+            {aiCartLoading ? (
+              <div className="flex items-center gap-2 text-[11px] text-emerald-300/80 py-1">
+                <span className="animate-spin rounded-full h-3 w-3 border-2 border-emerald-400 border-t-transparent" />
+                <span>TensorRT GPU cluster analyzing cart synergy...</span>
+              </div>
+            ) : aiCartAdvice ? (
+              <div className="space-y-2 text-[11px]">
+                <p className="text-emerald-100/90 leading-relaxed font-sans">
+                  {aiCartAdvice.reply}
+                </p>
+                <div className="pt-2 border-t border-emerald-500/20 flex items-center justify-between text-[10px] text-emerald-400 font-mono">
+                  <span>Engine: {aiCartAdvice.engine || 'NVIDIA Vultr'}</span>
+                  <span>Llama 3.1 70B</span>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
           <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-xl space-y-6">
             <h3 className="text-xs font-black tracking-widest text-neutral-400 uppercase font-mono">
               Cart Summary

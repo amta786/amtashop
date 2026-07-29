@@ -11,7 +11,8 @@ import {
   Percent, Trophy, Calendar, RotateCcw, MapPin, TrendingDown, Trash2, 
   Heart, Share2, CheckCircle2, Activity, Info, Coins, Award, ShoppingBag, 
   Shuffle, Search, Lock, Plus, Minus, Check, ExternalLink, ChevronRight, 
-  Clock, ShieldCheck, Eye, Gift, HeartHandshake, Box, Map, Copy
+  Clock, ShieldCheck, Eye, Gift, HeartHandshake, Box, Map, Copy,
+  Cpu, Zap, Server, Sliders
 } from 'lucide-react';
 
 export const InnovationHub: React.FC = () => {
@@ -69,6 +70,7 @@ export const InnovationHub: React.FC = () => {
   // Sub-tabs list corresponding to 20 features
   const subTabs: Record<string, { id: string; name: string; desc: string; icon: any }[]> = {
     ai: [
+      { id: 'nvidia-vultr', name: 'NVIDIA Vultr AI Engine', desc: 'Llama 3.1 70B & Nemotron GPU inference shopping & bundle curator', icon: Cpu },
       { id: 'assistant', name: 'AI Shopping Copilot', desc: 'Find gifts & items with smart conversational AI', icon: Sparkles },
       { id: 'voice', name: 'Voice-Activated Shopping', desc: 'Search and checkout hands-free', icon: Mic },
       { id: 'summary', name: 'AI Review Synthesizer', desc: 'Instantly view automated reviews pros & cons', icon: Bot },
@@ -105,6 +107,70 @@ export const InnovationHub: React.FC = () => {
   };
 
   // State utilities & state engines for the 20 features
+
+  // 0. NVIDIA Vultr AI Inference Engine States
+  const [vultrStatus, setVultrStatus] = useState<any>(null);
+  const [vultrModel, setVultrModel] = useState('meta/llama-3.1-70b-instruct');
+  const [vultrPrompt, setVultrPrompt] = useState('');
+  const [vultrOutput, setVultrOutput] = useState('');
+  const [vultrLoading, setVultrLoading] = useState(false);
+  
+  // Bundle Stylist States
+  const [vultrOccasion, setVultrOccasion] = useState('Minimalist Tech Workstation');
+  const [vultrBudget, setVultrBudget] = useState('300');
+  const [vultrBundle, setVultrBundle] = useState<any>(null);
+  const [vultrBundleLoading, setVultrBundleLoading] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/vultr-inference/status')
+      .then(res => res.json())
+      .then(data => setVultrStatus(data))
+      .catch(err => console.error('Error fetching Vultr status:', err));
+  }, []);
+
+  const handleRunVultrInference = async (promptText?: string) => {
+    const textToRun = promptText || vultrPrompt;
+    if (!textToRun.trim()) return;
+
+    setVultrLoading(true);
+    try {
+      const res = await fetch('/api/vultr-inference/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: textToRun,
+          model: vultrModel
+        })
+      });
+      const data = await res.json();
+      setVultrOutput(data.reply || 'No response returned.');
+    } catch (err) {
+      console.error('Vultr inference error:', err);
+      setVultrOutput('Error connecting to NVIDIA Vultr Inference serverless node.');
+    } finally {
+      setVultrLoading(false);
+    }
+  };
+
+  const handleGenerateVultrBundle = async () => {
+    setVultrBundleLoading(true);
+    try {
+      const res = await fetch('/api/vultr-inference/stylist-bundle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          occasion: vultrOccasion,
+          budget: Number(vultrBudget) || 250
+        })
+      });
+      const data = await res.json();
+      setVultrBundle(data);
+    } catch (err) {
+      console.error('Vultr bundle error:', err);
+    } finally {
+      setVultrBundleLoading(false);
+    }
+  };
   
   // 1. AI Shopping Assistant
   const [chatInput, setChatInput] = useState('');
@@ -926,6 +992,229 @@ export const InnovationHub: React.FC = () => {
         {/* Workspace Display Stage */}
         <div className="lg:col-span-8 p-6 bg-white dark:bg-neutral-900 min-h-[500px]">
           
+          {/* 0. NVIDIA & VULTR SERVERLESS GPU INFERENCE ENGINE */}
+          {activeSubTab === 'nvidia-vultr' && (
+            <div className="space-y-6">
+              {/* Hardware & Cluster Header */}
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-neutral-900 to-emerald-900/40 border border-emerald-500/20 text-white space-y-3 shadow-lg">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-9 w-9 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
+                      <Cpu className="h-5 w-5 animate-pulse" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-white tracking-wide">NVIDIA & Vultr GPU Inference Hub</h3>
+                        <span className="px-2 py-0.5 text-[9px] font-bold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 uppercase">
+                          {vultrStatus?.status === 'active' ? 'Live API Connected' : 'Serverless GPU Active'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-emerald-200/80 mt-0.5">
+                        High-throughput Llama 3.1 70B & Nemotron TensorRT-LLM cluster on Vultr Infrastructure
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-[10px] font-mono bg-neutral-950/60 px-3 py-1.5 rounded-xl border border-white/10">
+                    <span className="flex items-center gap-1 text-emerald-400">
+                      <Zap className="h-3 w-3" />
+                      {vultrStatus?.throughput || '94.2 tokens/s'}
+                    </span>
+                    <span className="text-neutral-500">•</span>
+                    <span className="text-emerald-300">{vultrStatus?.precision || 'FP8 TensorRT'}</span>
+                  </div>
+                </div>
+
+                {/* Model Selector Bar */}
+                <div className="pt-2 border-t border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <Sliders className="h-3.5 w-3.5 text-emerald-400" />
+                    <span className="text-emerald-200 text-[11px] font-semibold">Active LLM Model:</span>
+                  </div>
+                  <select
+                    value={vultrModel}
+                    onChange={(e) => setVultrModel(e.target.value)}
+                    className="bg-neutral-950 text-emerald-300 border border-emerald-500/30 rounded-lg px-3 py-1 text-xs font-mono focus:outline-hidden cursor-pointer"
+                  >
+                    <option value="meta/llama-3.1-70b-instruct">meta/llama-3.1-70b-instruct (70B Fast)</option>
+                    <option value="nvidia/llama-3.1-nemotron-70b-instruct">nvidia/llama-3.1-nemotron-70b-instruct (Nemotron 70B)</option>
+                    <option value="mistralai/mixtral-8x22b-instruct">mistralai/mixtral-8x22b-instruct (Mixtral 176B MoE)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* 2 Feature Cards: AI Bundle Stylist & GPU Direct Playground */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                
+                {/* Section A: NVIDIA AI Smart Stylist & Outfit/Tech Bundle Curator */}
+                <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200 dark:border-neutral-800 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+                      <Sparkles className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-neutral-900 dark:text-white">NVIDIA AI Smart Bundle Stylist</h4>
+                      <p className="text-[10px] text-neutral-400">Curates custom catalog sets with budget & vibe AI matching</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 text-xs">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-neutral-500 uppercase mb-1">Occasion / Vibe / Workstation</label>
+                      <input
+                        type="text"
+                        value={vultrOccasion}
+                        onChange={(e) => setVultrOccasion(e.target.value)}
+                        placeholder="e.g. Minimalist Tech Workstation, Travel Essentials..."
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-semibold text-neutral-500 uppercase mb-1">Target Budget ($)</label>
+                      <input
+                        type="number"
+                        value={vultrBudget}
+                        onChange={(e) => setVultrBudget(e.target.value)}
+                        placeholder="300"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100"
+                      />
+                    </div>
+
+                    <button
+                      onClick={handleGenerateVultrBundle}
+                      disabled={vultrBundleLoading}
+                      className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 disabled:opacity-50"
+                    >
+                      {vultrBundleLoading ? (
+                        <span className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white border-t-transparent" />
+                      ) : (
+                        <Zap className="h-3.5 w-3.5" />
+                      )}
+                      Generate Bundle with NVIDIA Vultr AI
+                    </button>
+                  </div>
+
+                  {/* Render Bundle Results */}
+                  {vultrBundle && (
+                    <div className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-emerald-500/30 space-y-3 animate-fadeIn">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">{vultrBundle.bundleTitle}</span>
+                        <span className="px-2 py-0.5 text-[9px] font-bold rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                          {vultrBundle.matchScore}% Match
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-neutral-600 dark:text-neutral-300 leading-relaxed">{vultrBundle.rationale}</p>
+                      
+                      {/* Products list in bundle */}
+                      <div className="space-y-1.5">
+                        {vultrBundle.recommendedProductIds?.map((pid: string) => {
+                          const matchingProd = products.find(p => p.id === pid) || products[0];
+                          if (!matchingProd) return null;
+                          return (
+                            <div key={pid} className="flex items-center justify-between p-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 text-xs">
+                              <div className="flex items-center gap-2">
+                                <img src={matchingProd.images?.[0] || matchingProd.image} alt={matchingProd.name} className="h-7 w-7 rounded-md object-cover" />
+                                <span className="font-semibold text-neutral-800 dark:text-neutral-200 text-[11px] truncate max-w-[140px]">{matchingProd.name}</span>
+                              </div>
+                              <span className="font-bold text-neutral-900 dark:text-white text-[11px]">{formatPrice(matchingProd.price)}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        onClick={() => {
+                          vultrBundle.recommendedProductIds?.forEach((pid: string) => {
+                            const p = products.find(prod => prod.id === pid);
+                            if (p) addToCart(p);
+                          });
+                        }}
+                        className="w-full py-2 bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-white text-white dark:text-neutral-900 font-bold rounded-lg text-xs cursor-pointer flex items-center justify-center gap-1.5 transition"
+                      >
+                        <ShoppingBag className="h-3.5 w-3.5" />
+                        Add Entire Bundle to Cart
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Section B: High-Speed LLM Inference Direct Playground */}
+                <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200 dark:border-neutral-800 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+                      <Cpu className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-neutral-900 dark:text-white">Direct GPU Inference Playground</h4>
+                      <p className="text-[10px] text-neutral-400">Query Llama 3.1 70B & Nemotron with zero latency bottleneck</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <textarea
+                      rows={3}
+                      value={vultrPrompt}
+                      onChange={(e) => setVultrPrompt(e.target.value)}
+                      placeholder="e.g. Recommend a high-value audio setup for podcasts under $200..."
+                      className="w-full p-2.5 text-xs rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100 focus:outline-hidden focus:border-emerald-500"
+                    />
+
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const p = "What are the best products in stock for sound quality?";
+                          setVultrPrompt(p);
+                          handleRunVultrInference(p);
+                        }}
+                        className="px-2 py-1 text-[9px] bg-neutral-200 dark:bg-neutral-800 hover:bg-neutral-300 text-neutral-700 dark:text-neutral-300 rounded-lg cursor-pointer"
+                      >
+                        🎧 Top Sound Products
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const p = "Suggest a minimalist desk gift under $50";
+                          setVultrPrompt(p);
+                          handleRunVultrInference(p);
+                        }}
+                        className="px-2 py-1 text-[9px] bg-neutral-200 dark:bg-neutral-800 hover:bg-neutral-300 text-neutral-700 dark:text-neutral-300 rounded-lg cursor-pointer"
+                      >
+                        🎁 Gift under $50
+                      </button>
+                    </div>
+
+                    <button
+                      onClick={() => handleRunVultrInference()}
+                      disabled={vultrLoading}
+                      className="w-full py-2 bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-white text-white dark:text-neutral-900 font-bold rounded-xl text-xs transition cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      {vultrLoading ? (
+                        <span className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-neutral-400 border-t-transparent" />
+                      ) : (
+                        <Send className="h-3.5 w-3.5" />
+                      )}
+                      Run Inference Query
+                    </button>
+                  </div>
+
+                  {/* Output display */}
+                  {vultrOutput && (
+                    <div className="p-3 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs text-neutral-800 dark:text-neutral-200 space-y-1.5 max-h-[160px] overflow-y-auto">
+                      <div className="flex items-center justify-between text-[9px] font-mono text-emerald-500 uppercase font-bold">
+                        <span>NVIDIA Vultr Output</span>
+                        <span>Model: {vultrModel.split('/')[1] || vultrModel}</span>
+                      </div>
+                      <p className="whitespace-pre-line leading-relaxed text-[11px]">{vultrOutput}</p>
+                    </div>
+                  )}
+                </div>
+
+              </div>
+            </div>
+          )}
+
           {/* 1. AI SHOPPING ASSISTANT */}
           {activeSubTab === 'assistant' && (
             <div className="space-y-4 flex flex-col h-full min-h-[480px]">

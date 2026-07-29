@@ -101,93 +101,6 @@
       "sellerId": "user_seller"
     },
     {
-      "id": "prod_leather_wallet",
-      "name": "Heritage Full-Grain Leather Wallet",
-      "description": "Handcrafted from ethically sourced, vegetable-tanned full-grain leather. Designed to hold up to 10 cards and flat cash, complete with integrated RFID-blocking technology for digital security.",
-      "images": [
-        "https://images.unsplash.com/photo-1627123424574-724758594e93?w=800&auto=format&fit=crop&q=80",
-        "https://images.unsplash.com/photo-1588444839799-aea08566ad26?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 49.99,
-      "discount": 0,
-      "category": "Fashion & Apparel",
-      "brand": "Heritage Craft",
-      "sku": "HC-WAL-BRN",
-      "stock": 150,
-      "rating": 4.9,
-      "reviewsCount": 1,
-      "tags": [
-        "wallet",
-        "leather",
-        "accessories",
-        "handmade",
-        "rfid"
-      ],
-      "specifications": {
-        "Material": "Vegetable-Tanned Full-Grain Cowhide Leather",
-        "Dimensions": "11 x 8.5 x 1.5 cm",
-        "Card Slots": "6 Dedicated, 2 Hidden Pockets",
-        "RFID Protection": "Yes, 13.56 MHz shielding"
-      },
-      "variants": [
-        {
-          "name": "Color",
-          "options": [
-            "Tan Brown",
-            "Classic Black",
-            "Forest Green"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.12,
-        "dimensions": "13 x 10 x 3 cm",
-        "estimatedDays": "2-5 Business Days",
-        "returnPolicy": "Lifetime warranty against stitching failure.",
-        "cost": 3.5
-      },
-      "sellerId": "user_seller"
-    },
-    {
-      "id": "prod_face_serum",
-      "name": "GlowRadiance Hydrating Vitamin C Serum",
-      "description": "Revitalize dull skin with our award-winning, organic 15% Vitamin C serum. Enhanced with botanical Hyaluronic Acid and Vitamin E to brighten skin tone, reduce fine lines, and hydrate deeply.",
-      "images": [
-        "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80",
-        "https://images.unsplash.com/photo-1608248597481-496100c8c836?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 34.99,
-      "discount": 20,
-      "category": "Beauty & Wellness",
-      "brand": "GlowRadiance",
-      "sku": "GR-VITC-30",
-      "stock": 85,
-      "rating": 4.7,
-      "reviewsCount": 2,
-      "tags": [
-        "serum",
-        "skincare",
-        "vitamin c",
-        "organic",
-        "vegan"
-      ],
-      "specifications": {
-        "Volume": "30ml / 1 fl. oz",
-        "Skin Type": "All Skin Types (Dermatologist Tested)",
-        "Key Active": "15% L-Ascorbic Acid (Vitamin C)",
-        "Free From": "Parabens, Sulfates, Artificial Fragrance"
-      },
-      "variants": [],
-      "shippingInfo": {
-        "weight": 0.15,
-        "dimensions": "10 x 4 x 4 cm",
-        "estimatedDays": "3-6 Business Days",
-        "returnPolicy": "30-day money-back guarantee, even if opened.",
-        "cost": 0
-      },
-      "sellerId": "user_seller"
-    },
-    {
       "id": "prod_ceramic_mug",
       "name": "Artisanal Speckled Ceramic Mug",
       "description": "Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.",
@@ -234,6 +147,175 @@
         "cost": 4.99
       },
       "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_wn3gzj5sa",
+      "name": "Urban Commuter Hybrid Bicycle",
+      "description": "Experience a smooth and effortless ride with this versatile urban commuter hybrid bicycle. Designed for both daily city commuting and weekend recreational rides, it features a durable lightweight frame, reliable multi-speed gearing, and responsive brakes for ultimate control and safety on any road surface.",
+      "images": [
+        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 299.99,
+      "discount": 0,
+      "category": "Home & Living",
+      "brand": "Generic",
+      "sku": "GEN-203",
+      "stock": 9,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "home & living",
+        "generic"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "GEN-203",
+        "Brand Manufacturer": "Generic"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_face_serum",
+      "name": "GlowRadiance Hydrating Vitamin C Serum",
+      "description": "Revitalize dull skin with our award-winning, organic 15% Vitamin C serum. Enhanced with botanical Hyaluronic Acid and Vitamin E to brighten skin tone, reduce fine lines, and hydrate deeply.",
+      "images": [
+        "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1608248597481-496100c8c836?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 34.99,
+      "discount": 20,
+      "category": "Beauty & Wellness",
+      "brand": "GlowRadiance",
+      "sku": "GR-VITC-30",
+      "stock": 85,
+      "rating": 4.7,
+      "reviewsCount": 2,
+      "tags": [
+        "serum",
+        "skincare",
+        "vitamin c",
+        "organic",
+        "vegan"
+      ],
+      "specifications": {
+        "Volume": "30ml / 1 fl. oz",
+        "Skin Type": "All Skin Types (Dermatologist Tested)",
+        "Key Active": "15% L-Ascorbic Acid (Vitamin C)",
+        "Free From": "Parabens, Sulfates, Artificial Fragrance"
+      },
+      "variants": [],
+      "shippingInfo": {
+        "weight": 0.15,
+        "dimensions": "10 x 4 x 4 cm",
+        "estimatedDays": "3-6 Business Days",
+        "returnPolicy": "30-day money-back guarantee, even if opened.",
+        "cost": 0
+      },
+      "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_leather_wallet",
+      "name": "Heritage Full-Grain Leather Wallet",
+      "description": "Handcrafted from ethically sourced, vegetable-tanned full-grain leather. Designed to hold up to 10 cards and flat cash, complete with integrated RFID-blocking technology for digital security.",
+      "images": [
+        "https://images.unsplash.com/photo-1627123424574-724758594e93?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1588444839799-aea08566ad26?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 49.99,
+      "discount": 0,
+      "category": "Fashion & Apparel",
+      "brand": "Heritage Craft",
+      "sku": "HC-WAL-BRN",
+      "stock": 149,
+      "rating": 4.9,
+      "reviewsCount": 1,
+      "tags": [
+        "wallet",
+        "leather",
+        "accessories",
+        "handmade",
+        "rfid"
+      ],
+      "specifications": {
+        "Material": "Vegetable-Tanned Full-Grain Cowhide Leather",
+        "Dimensions": "11 x 8.5 x 1.5 cm",
+        "Card Slots": "6 Dedicated, 2 Hidden Pockets",
+        "RFID Protection": "Yes, 13.56 MHz shielding"
+      },
+      "variants": [
+        {
+          "name": "Color",
+          "options": [
+            "Tan Brown",
+            "Classic Black",
+            "Forest Green"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.12,
+        "dimensions": "13 x 10 x 3 cm",
+        "estimatedDays": "2-5 Business Days",
+        "returnPolicy": "Lifetime warranty against stitching failure.",
+        "cost": 3.5
+      },
+      "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_v8ajmq1vm",
+      "name": "hi",
+      "description": "hhi",
+      "images": [
+        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 12,
+      "discount": 0,
+      "category": "Electronics",
+      "brand": "hi",
+      "sku": "APX-219",
+      "stock": 10,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "electronics",
+        "hi"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "APX-219",
+        "Brand Manufacturer": "hi"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller"
     }
   ],
   "categories": [
@@ -271,7 +353,7 @@
       "id": "user_admin",
       "name": "Admin User",
       "email": "admin@ecommerce.com",
-      "password": "admin123",
+      "password": "pg_pass_user_admin",
       "role": "admin",
       "avatar": "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60",
       "phone": "+1 (555) 019-2831",
@@ -288,36 +370,16 @@
           "type": "shipping"
         }
       ],
-      "createdAt": "2026-07-11T05:43:15.721Z"
-    },
-    {
-      "id": "user_seller",
-      "name": "AWF Merchant Co.",
-      "email": "seller@ecommerce.com",
-      "password": "seller123",
-      "role": "seller",
-      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
-      "phone": "+1 (555) 041-9988",
-      "addresses": [
-        {
-          "id": "addr_seller_wh",
-          "name": "East Coast Distribution Center",
-          "street": "450 Logistics Blvd",
-          "city": "Newark",
-          "state": "NJ",
-          "postalCode": "07101",
-          "country": "United States",
-          "phone": "+1 (555) 041-9988",
-          "type": "shipping"
-        }
-      ],
-      "createdAt": "2026-07-11T05:43:15.721Z"
+      "createdAt": "2026-07-11T05:43:15.721Z",
+      "totalSpent": 0,
+      "totalEarned": 0,
+      "loyaltyTier": "Bronze"
     },
     {
       "id": "user_customer",
       "name": "Jane Doe",
       "email": "customer@ecommerce.com",
-      "password": "customer123",
+      "password": "pg_pass_user_customer",
       "role": "customer",
       "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60",
       "phone": "+1 (555) 123-4567",
@@ -334,7 +396,64 @@
           "type": "shipping"
         }
       ],
-      "createdAt": "2026-07-11T05:43:15.721Z"
+      "createdAt": "2026-07-11T05:43:15.721Z",
+      "totalSpent": 0,
+      "totalEarned": 0,
+      "loyaltyTier": "Bronze"
+    },
+    {
+      "id": "user_610sazvi5",
+      "name": "User +918499014851",
+      "email": "user_918499014851@otp-login.com",
+      "password": "pg_pass_user_610sazvi5",
+      "role": "customer",
+      "avatar": "https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=60",
+      "phone": "+918499014851",
+      "addresses": [],
+      "createdAt": "2026-07-14T03:31:15.687Z",
+      "totalSpent": 299.99,
+      "totalEarned": 0,
+      "loyaltyTier": "Silver"
+    },
+    {
+      "id": "user_a9tj7a7pu",
+      "name": "User 12345",
+      "email": "user_12345@otp-login.com",
+      "password": "pg_pass_user_a9tj7a7pu",
+      "role": "customer",
+      "avatar": "https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=60",
+      "phone": "12345",
+      "addresses": [],
+      "createdAt": "2026-07-14T17:27:17.024Z",
+      "totalSpent": 49.99,
+      "totalEarned": 0,
+      "loyaltyTier": "Bronze"
+    },
+    {
+      "id": "user_seller",
+      "name": "AWF Merchant Co.",
+      "email": "seller@ecommerce.com",
+      "password": "pg_pass_user_seller",
+      "role": "seller",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
+      "phone": "+1 (555) 041-9988",
+      "addresses": [
+        {
+          "id": "addr_seller_wh",
+          "name": "East Coast Distribution Center",
+          "street": "450 Logistics Blvd",
+          "city": "Newark",
+          "state": "NJ",
+          "postalCode": "07101",
+          "country": "United States",
+          "phone": "+1 (555) 041-9988",
+          "type": "shipping"
+        }
+      ],
+      "createdAt": "2026-07-11T05:43:15.721Z",
+      "totalSpent": 0,
+      "totalEarned": 314.98,
+      "loyaltyTier": "Bronze"
     }
   ],
   "orders": [
@@ -407,7 +526,129 @@
           "description": "Order paid and preparing for shipment."
         }
       ],
-      "createdAt": "2026-06-28T10:00:00Z"
+      "createdAt": "2026-06-28T10:00:00.000Z"
+    },
+    {
+      "id": "orde_bmblrez4s",
+      "userId": "user_610sazvi5",
+      "items": [
+        {
+          "productId": "prod_wn3gzj5sa",
+          "name": "Urban Commuter Hybrid Bicycle",
+          "price": 299.99,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "User +918499014851",
+        "street": "jn",
+        "city": "hy",
+        "state": "hu",
+        "postalCode": "76756",
+        "country": "United States",
+        "phone": "+918499014851",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "User +918499014851",
+        "street": "jn",
+        "city": "hy",
+        "state": "hu",
+        "postalCode": "76756",
+        "country": "United States",
+        "phone": "+918499014851",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 25.499150000000004,
+      "shippingCost": 0,
+      "totalAmount": 325.48915,
+      "trackingNumber": "TRK-FE-449927Y",
+      "trackingCarrier": "FedEx",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-14T03:33:10.655Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-14T03:33:10.586Z",
+          "description": "Order created, awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-14T03:33:10.586Z"
+    },
+    {
+      "id": "orde_514bwueb0",
+      "userId": "user_a9tj7a7pu",
+      "items": [
+        {
+          "productId": "prod_leather_wallet",
+          "name": "Heritage Full-Grain Leather Wallet",
+          "price": 49.99,
+          "quantity": 1,
+          "variant": {
+            "Color": "Tan Brown"
+          },
+          "image": "https://images.unsplash.com/photo-1627123424574-724758594e93?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "User 12345",
+        "street": "yuy",
+        "city": "yuy",
+        "state": "hy",
+        "postalCode": "7846",
+        "country": "United States",
+        "phone": "12345",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "User 12345",
+        "street": "yuy",
+        "city": "yuy",
+        "state": "hy",
+        "postalCode": "7846",
+        "country": "United States",
+        "phone": "12345",
+        "type": "shipping"
+      },
+      "paymentMethod": "Stripe Credit Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 4.24915,
+      "shippingCost": 4.59,
+      "totalAmount": 58.82915,
+      "trackingNumber": "TRK-FE-900518Y",
+      "trackingCarrier": "FedEx",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-14T17:28:46.732Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-14T17:28:46.654Z",
+          "description": "Order created, awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-14T17:28:46.654Z"
     }
   ],
   "coupons": [

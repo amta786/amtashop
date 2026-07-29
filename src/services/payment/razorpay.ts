@@ -3,16 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import crypto from 'crypto';
 import { Order } from '../../types';
 import { PaymentGateway, PaymentOrderDetails, PaymentVerificationDetails } from './payment.service';
+
+declare const Razorpay: any;
 
 export class RazorpayGateway implements PaymentGateway {
   private keyId: string | undefined;
   private keySecret: string | undefined;
 
   constructor() {
-    this.keyId = process.env.RAZORPAY_KEY_ID;
-    this.keySecret = process.env.RAZORPAY_KEY_SECRET;
+    this.keyId ="rzp_test_TJFhK3oR2mFxDu";
+// process.env.RAZORPAY_KEY_ID;
+    this.keySecret ="dHPwFAstUWex6ZqrSgZiu0pF";
+    //process.env.RAZORPAY_KEY_SECRET;
   }
 
   async createPaymentOrder(order: Order): Promise<PaymentOrderDetails> {
@@ -22,9 +27,9 @@ export class RazorpayGateway implements PaymentGateway {
     if (this.keyId && this.keySecret) {
       try {
         // Real Razorpay API integration
-        // const razorpay = new Razorpay({ key_id: this.keyId, key_secret: this.keySecret });
-        // const response = await razorpay.orders.create({ amount: amountInPaise, currency, receipt: order.id });
-        // return { id: response.id, amount: order.totalAmount, currency, gateway: 'razorpay' };
+        const razorpay = new Razorpay({ key_id: this.keyId, key_secret: this.keySecret });
+        const response = await razorpay.orders.create({ amount: amountInPaise, currency, receipt: order.id });
+       return { id: response.id, amount: order.totalAmount, currency, gateway: 'razorpay' };
       } catch (e) {
         console.error('Razorpay live integration failed, falling back to sandbox mode.', e);
       }
@@ -44,10 +49,10 @@ export class RazorpayGateway implements PaymentGateway {
     if (this.keyId && this.keySecret && details.signature) {
       try {
         // Real signature verification
-        // const hmac = crypto.createHmac('sha256', this.keySecret);
-        // hmac.update(details.orderId + "|" + details.paymentId);
-        // const generated = hmac.digest('hex');
-        // if (generated === details.signature) return { success: true, transactionId: details.paymentId };
+        const hmac = crypto.createHmac('sha256', this.keySecret);
+        hmac.update(details.orderId + "|" + details.paymentId);
+        const generated = hmac.digest('hex');
+        if (generated === details.signature) return { success: true, transactionId: details.paymentId };
       } catch (e) {
         console.error('Razorpay signature verification failed.', e);
       }

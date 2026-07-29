@@ -669,153 +669,118 @@ export class DatasheetService {
 
       if (collection === 'users') {
         const u = record;
+        const addrsVal = typeof u.addresses === 'string' ? u.addresses : JSON.stringify(u.addresses || []);
+        
+        const cleanUser = {
+          name: u.name || 'User',
+          email: u.email || `user_${u.id}@marketplace.local`,
+          role: u.role || 'customer',
+          avatar: u.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=60',
+          phone: u.phone || null,
+          addresses: addrsVal,
+          totalSpent: Number(u.totalSpent) || 0,
+          totalEarned: Number(u.totalEarned) || 0,
+          loyaltyTier: u.loyaltyTier || 'Bronze'
+        };
+
         if (action === 'insert') {
           await db.insert(users)
             .values({
               id: u.id,
-              name: u.name,
-              email: u.email,
-              role: u.role || 'customer',
-              avatar: u.avatar,
-              phone: u.phone || null,
-              addresses: JSON.stringify(u.addresses || []),
-              totalSpent: u.totalSpent || 0,
-              totalEarned: u.totalEarned || 0,
-              loyaltyTier: u.loyaltyTier || 'Bronze',
+              ...cleanUser,
               createdAt: u.createdAt ? new Date(u.createdAt) : new Date()
             })
             .onConflictDoUpdate({
               target: users.id,
-              set: {
-                name: u.name,
-                email: u.email,
-                role: u.role || 'customer',
-                avatar: u.avatar,
-                phone: u.phone || null,
-                addresses: JSON.stringify(u.addresses || []),
-                totalSpent: u.totalSpent || 0,
-                totalEarned: u.totalEarned || 0,
-                loyaltyTier: u.loyaltyTier || 'Bronze'
-              }
+              set: cleanUser
             });
         } else {
           await db.update(users)
-            .set({
-              name: u.name,
-              email: u.email,
-              role: u.role,
-              avatar: u.avatar,
-              phone: u.phone || null,
-              addresses: JSON.stringify(u.addresses || []),
-              totalSpent: u.totalSpent || 0,
-              totalEarned: u.totalEarned || 0,
-              loyaltyTier: u.loyaltyTier || 'Bronze'
-            })
+            .set(cleanUser)
             .where(eq(users.id, u.id));
         }
       } else if (collection === 'products') {
         const p = record;
+        
+        // Parse and sanitize product fields for Postgres type-safety
+        const imagesVal = Array.isArray(p.images) ? p.images : (p.images ? [p.images] : []);
+        const tagsVal = Array.isArray(p.tags) ? p.tags : [];
+        const specsVal = typeof p.specifications === 'object' && p.specifications ? p.specifications : {};
+        const varsVal = Array.isArray(p.variants) ? p.variants : [];
+        const shipVal = typeof p.shippingInfo === 'object' && p.shippingInfo ? p.shippingInfo : {};
+
+        const cleanProduct = {
+          name: p.name || 'Unnamed Product',
+          description: p.description || 'No description',
+          images: JSON.stringify(imagesVal),
+          price: Number(p.price) || 0,
+          discount: Number(p.discount) || 0,
+          category: p.category || 'Uncategorized',
+          brand: p.brand || 'Generic',
+          sku: p.sku || `SKU-${Math.random().toString(36).substr(2, 5).toUpperCase()}`,
+          stock: Math.round(Number(p.stock)) || 0,
+          rating: Number(p.rating) || 0,
+          reviewsCount: Math.round(Number(p.reviewsCount || p.reviews_count)) || 0,
+          tags: JSON.stringify(tagsVal),
+          specifications: JSON.stringify(specsVal),
+          variants: JSON.stringify(varsVal),
+          shippingInfo: JSON.stringify(shipVal),
+          sellerId: p.sellerId || 'user_seller',
+          videoUrl: p.videoUrl || null
+        };
+
         if (action === 'insert') {
           await db.insert(products)
             .values({
               id: p.id,
-              name: p.name,
-              description: p.description,
-              images: JSON.stringify(p.images || []),
-              price: p.price,
-              discount: p.discount || 0,
-              category: p.category,
-              brand: p.brand,
-              sku: p.sku,
-              stock: p.stock,
-              rating: p.rating || 0,
-              reviewsCount: p.reviewsCount || 0,
-              tags: JSON.stringify(p.tags || []),
-              specifications: JSON.stringify(p.specifications || {}),
-              variants: JSON.stringify(p.variants || []),
-              shippingInfo: JSON.stringify(p.shippingInfo || {}),
-              sellerId: p.sellerId || 'user_seller',
-              videoUrl: p.videoUrl || null,
+              ...cleanProduct,
               createdAt: p.createdAt ? new Date(p.createdAt) : new Date()
             })
             .onConflictDoUpdate({
               target: products.id,
-              set: {
-                name: p.name,
-                description: p.description,
-                images: JSON.stringify(p.images || []),
-                price: p.price,
-                discount: p.discount || 0,
-                category: p.category,
-                brand: p.brand,
-                sku: p.sku,
-                stock: p.stock,
-                rating: p.rating || 0,
-                reviewsCount: p.reviewsCount || 0,
-                tags: JSON.stringify(p.tags || []),
-                specifications: JSON.stringify(p.specifications || {}),
-                variants: JSON.stringify(p.variants || []),
-                shippingInfo: JSON.stringify(p.shippingInfo || {}),
-                sellerId: p.sellerId || 'user_seller',
-                videoUrl: p.videoUrl || null
-              }
+              set: cleanProduct
             });
         } else {
           await db.update(products)
-            .set({
-              name: p.name,
-              description: p.description,
-              images: JSON.stringify(p.images || []),
-              price: p.price,
-              discount: p.discount || 0,
-              category: p.category,
-              brand: p.brand,
-              sku: p.sku,
-              stock: p.stock,
-              rating: p.rating || 0,
-              reviewsCount: p.reviewsCount || 0,
-              tags: JSON.stringify(p.tags || []),
-              specifications: JSON.stringify(p.specifications || {}),
-              variants: JSON.stringify(p.variants || []),
-              shippingInfo: JSON.stringify(p.shippingInfo || {}),
-              sellerId: p.sellerId || 'user_seller',
-              videoUrl: p.videoUrl || null
-            })
+            .set(cleanProduct)
             .where(eq(products.id, p.id));
         }
       } else if (collection === 'orders') {
         const o = record;
+        const itemsVal = typeof o.items === 'string' ? o.items : JSON.stringify(o.items || []);
+        const shipAddrVal = typeof o.shippingAddress === 'string' ? o.shippingAddress : JSON.stringify(o.shippingAddress || {});
+        const billAddrVal = typeof o.billingAddress === 'string' ? o.billingAddress : JSON.stringify(o.billingAddress || {});
+        const trackHistVal = typeof o.trackingHistory === 'string' ? o.trackingHistory : JSON.stringify(o.trackingHistory || []);
+
+        const cleanOrder = {
+          userId: o.userId || null,
+          guestEmail: o.guestEmail || null,
+          items: itemsVal,
+          shippingAddress: shipAddrVal,
+          billingAddress: billAddrVal,
+          paymentMethod: o.paymentMethod || 'Credit Card',
+          paymentStatus: o.paymentStatus || 'pending',
+          orderStatus: o.orderStatus || 'processing',
+          couponApplied: o.couponApplied || null,
+          discountAmount: Number(o.discountAmount) || 0,
+          taxAmount: Number(o.taxAmount) || 0,
+          shippingCost: Number(o.shippingCost) || 0,
+          totalAmount: Number(o.totalAmount) || 0,
+          trackingNumber: o.trackingNumber || null,
+          trackingCarrier: o.trackingCarrier || null,
+          trackingHistory: trackHistVal
+        };
+
         if (action === 'insert') {
           await db.insert(orders)
             .values({
               id: o.id,
-              userId: o.userId,
-              guestEmail: o.guestEmail || null,
-              items: JSON.stringify(o.items || []),
-              shippingAddress: JSON.stringify(o.shippingAddress || {}),
-              billingAddress: JSON.stringify(o.billingAddress || {}),
-              paymentMethod: o.paymentMethod,
-              paymentStatus: o.paymentStatus,
-              orderStatus: o.orderStatus,
-              couponApplied: o.couponApplied,
-              discountAmount: o.discountAmount || 0,
-              taxAmount: o.taxAmount || 0,
-              shippingCost: o.shippingCost || 0,
-              totalAmount: o.totalAmount,
-              trackingNumber: o.trackingNumber,
-              trackingCarrier: o.trackingCarrier,
-              trackingHistory: JSON.stringify(o.trackingHistory || []),
+              ...cleanOrder,
               createdAt: o.createdAt ? new Date(o.createdAt) : new Date()
             })
             .onConflictDoUpdate({
               target: orders.id,
-              set: {
-                paymentStatus: o.paymentStatus,
-                orderStatus: o.orderStatus,
-                trackingNumber: o.trackingNumber,
-                trackingCarrier: o.trackingCarrier,
-                trackingHistory: JSON.stringify(o.trackingHistory || [])
-              }
+              set: cleanOrder
             });
 
           if (o.paymentStatus === 'paid') {
@@ -823,13 +788,7 @@ export class DatasheetService {
           }
         } else {
           await db.update(orders)
-            .set({
-              paymentStatus: o.paymentStatus,
-              orderStatus: o.orderStatus,
-              trackingNumber: o.trackingNumber,
-              trackingCarrier: o.trackingCarrier,
-              trackingHistory: JSON.stringify(o.trackingHistory || [])
-            })
+            .set(cleanOrder)
             .where(eq(orders.id, o.id));
 
           if (o.paymentStatus === 'paid') {
