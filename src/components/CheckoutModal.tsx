@@ -243,10 +243,11 @@ export const CheckoutModal: React.FC = () => {
 
       // If Razorpay JS SDK window is available and failure is not forced, launch Razorpay Checkout Popup
       if (paymentGateway === 'razorpay' && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
+        const inrPaise = currency === 'INR' ? Math.round(finalTotal * 100) : Math.round(finalTotal * 83.50 * 100);
         await new Promise<void>((resolve, reject) => {
           const options = {
             key: process.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_TJFhK3oR2mFxDu',
-            amount: Math.round(finalTotal * 100),
+            amount: inrPaise,
             currency: 'INR',
             name: 'ApexStore',
             description: `Payment for Order #${orderId}`,
@@ -887,17 +888,25 @@ export const CheckoutModal: React.FC = () => {
                 )}
 
                 {paymentGateway === 'razorpay' && (
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Unified Payment Interface ID (UPI ID)</label>
-                    <input
-                      type="text"
-                      required
-                      value={upiId}
-                      onChange={(e) => setUpiId(e.target.value)}
-                      placeholder="buyer.name@okhdfcbank"
-                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
-                    />
-                    <p className="text-[10px] text-neutral-400 mt-1">Razorpay secure processing node will request this ID for biometric authorization.</p>
+                  <div className="space-y-3">
+                    <div className="p-3 bg-blue-50/80 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-xl flex items-center justify-between text-xs">
+                      <span className="font-semibold text-blue-900 dark:text-blue-200">Razorpay Charge Amount:</span>
+                      <span className="font-mono font-bold text-blue-900 dark:text-blue-100">
+                        ₹{(currency === 'INR' ? finalTotal : finalTotal * 83.50).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} INR
+                      </span>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Unified Payment Interface ID (UPI ID)</label>
+                      <input
+                        type="text"
+                        required
+                        value={upiId}
+                        onChange={(e) => setUpiId(e.target.value)}
+                        placeholder="buyer.name@okhdfcbank"
+                        className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                      />
+                      <p className="text-[10px] text-neutral-400 mt-1">Razorpay secure processing node will request this ID for biometric authorization.</p>
+                    </div>
                   </div>
                 )}
 
@@ -941,7 +950,7 @@ export const CheckoutModal: React.FC = () => {
                     disabled={loading}
                     className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-black/10"
                   >
-                    {loading ? 'Authorizing Secure Payment...' : t('checkout.pay_now')}
+                    {loading ? 'Authorizing Secure Payment...' : `Pay ${formatPrice(finalTotal)} (${paymentGateway.toUpperCase()})`}
                   </button>
                 </div>
               </form>

@@ -132,6 +132,7 @@ export interface Order {
   id: string;
   userId: string | null;
   guestEmail?: string;
+  currency?: string;
   items: OrderItem[];
   shippingAddress: Address;
   billingAddress: Address;

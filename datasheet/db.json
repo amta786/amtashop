@@ -139,45 +139,6 @@
       "sellerId": "user_seller"
     },
     {
-      "id": "prod_face_serum",
-      "name": "GlowRadiance Hydrating Vitamin C Serum",
-      "description": "Revitalize dull skin with our award-winning, organic 15% Vitamin C serum. Enhanced with botanical Hyaluronic Acid and Vitamin E to brighten skin tone, reduce fine lines, and hydrate deeply.",
-      "images": [
-        "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80",
-        "https://images.unsplash.com/photo-1608248597481-496100c8c836?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 34.99,
-      "discount": 20,
-      "category": "Beauty & Wellness",
-      "brand": "GlowRadiance",
-      "sku": "GR-VITC-30",
-      "stock": 85,
-      "rating": 4.7,
-      "reviewsCount": 2,
-      "tags": [
-        "serum",
-        "skincare",
-        "vitamin c",
-        "organic",
-        "vegan"
-      ],
-      "specifications": {
-        "Volume": "30ml / 1 fl. oz",
-        "Skin Type": "All Skin Types (Dermatologist Tested)",
-        "Key Active": "15% L-Ascorbic Acid (Vitamin C)",
-        "Free From": "Parabens, Sulfates, Artificial Fragrance"
-      },
-      "variants": [],
-      "shippingInfo": {
-        "weight": 0.15,
-        "dimensions": "10 x 4 x 4 cm",
-        "estimatedDays": "3-6 Business Days",
-        "returnPolicy": "30-day money-back guarantee, even if opened.",
-        "cost": 0
-      },
-      "sellerId": "user_seller"
-    },
-    {
       "id": "prod_leather_wallet",
       "name": "Heritage Full-Grain Leather Wallet",
       "description": "Handcrafted from ethically sourced, vegetable-tanned full-grain leather. Designed to hold up to 10 cards and flat cash, complete with integrated RFID-blocking technology for digital security.",
@@ -316,6 +277,45 @@
       },
       "sellerId": "user_seller",
       "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    },
+    {
+      "id": "prod_face_serum",
+      "name": "GlowRadiance Hydrating Vitamin C Serum",
+      "description": "Revitalize dull skin with our award-winning, organic 15% Vitamin C serum. Enhanced with botanical Hyaluronic Acid and Vitamin E to brighten skin tone, reduce fine lines, and hydrate deeply.",
+      "images": [
+        "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1608248597481-496100c8c836?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 34.99,
+      "discount": 20,
+      "category": "Beauty & Wellness",
+      "brand": "GlowRadiance",
+      "sku": "GR-VITC-30",
+      "stock": 82,
+      "rating": 4.7,
+      "reviewsCount": 2,
+      "tags": [
+        "serum",
+        "skincare",
+        "vitamin c",
+        "organic",
+        "vegan"
+      ],
+      "specifications": {
+        "Volume": "30ml / 1 fl. oz",
+        "Skin Type": "All Skin Types (Dermatologist Tested)",
+        "Key Active": "15% L-Ascorbic Acid (Vitamin C)",
+        "Free From": "Parabens, Sulfates, Artificial Fragrance"
+      },
+      "variants": [],
+      "shippingInfo": {
+        "weight": 0.15,
+        "dimensions": "10 x 4 x 4 cm",
+        "estimatedDays": "3-6 Business Days",
+        "returnPolicy": "30-day money-back guarantee, even if opened.",
+        "cost": 0
+      },
+      "sellerId": "user_seller"
     }
   ],
   "categories": [
@@ -452,7 +452,7 @@
       ],
       "createdAt": "2026-07-11T05:43:15.721Z",
       "totalSpent": 0,
-      "totalEarned": 1007.75,
+      "totalEarned": 1072.83,
       "loyaltyTier": "Bronze"
     }
   ],
@@ -1192,12 +1192,386 @@
       "createdAt": "2026-07-29T15:58:55.069Z"
     },
     {
+      "id": "orde_d5lsc7der",
       "userId": null,
       "items": [
         {
           "productId": "prod_anc_headphones",
           "quantity": 2,
           "price": 199.99
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Razorpay Buyer",
+        "street": "MG Road",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "billingAddress": {},
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 399.98,
+      "trackingNumber": "TRK-UP-121466Y",
+      "trackingCarrier": "UPS",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-29T16:27:52.499Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:27:52.165Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:27:52.166Z"
+    },
+    {
+      "id": "orde_rxzk4skpt",
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_anc_headphones",
+          "quantity": 5,
+          "price": 199.99
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Razorpay Buyer",
+        "street": "MG Road",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "billingAddress": {},
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 999.95,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:27:52.660Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:27:52.516Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:27:52.516Z"
+    },
+    {
+      "id": "orde_a79c6wmi6",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.3793200000000008,
+      "shippingCost": 4.59,
+      "totalAmount": 34.96132,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:34:15.395Z",
+          "description": "Razorpay payment popup closed by user. Payment cancelled and stock item count restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:33:04.258Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:33:04.259Z"
+    },
+    {
+      "id": "orde_yq141ku4h",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.3793200000000008,
+      "shippingCost": 4.59,
+      "totalAmount": 34.96132,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:39:48.921Z",
+          "description": "Razorpay payment popup closed by user. Payment cancelled and stock item count restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:38:06.576Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:38:06.576Z"
+    },
+    {
+      "id": "orde_it0623fyx",
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "quantity": 1,
+          "price": 34.99
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Razorpay Buyer",
+        "street": "MG Road",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "billingAddress": {},
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 34.99,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:43:50.309Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:43:50.310Z"
+    },
+    {
+      "id": "orde_av9hzl3om",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.3793200000000008,
+      "shippingCost": 4.59,
+      "totalAmount": 34.96132,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:47:51.574Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:47:51.501Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:47:51.134Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:47:51.134Z"
+    },
+    {
+      "id": "orde_1egn4sq1y",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "basha ali",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.3793200000000008,
+      "shippingCost": 4.59,
+      "totalAmount": 34.96132,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:48:08.124Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:48:08.060Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:48:07.735Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:48:07.735Z"
+    },
+    {
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "quantity": 2,
+          "price": 34.99
         }
       ],
       "shippingAddress": {
@@ -1215,32 +1589,32 @@
       "discountAmount": 0,
       "taxAmount": 0,
       "shippingCost": 0,
-      "totalAmount": 399.98,
+      "totalAmount": 34.99,
       "stockDeducted": true,
-      "trackingNumber": "TRK-UP-121466Y",
-      "trackingCarrier": "UPS",
+      "trackingNumber": "TRK-DH-775911Y",
+      "trackingCarrier": "DHL",
       "trackingHistory": [
         {
           "status": "Payment Verified",
-          "date": "2026-07-29T16:27:52.499Z",
+          "date": "2026-07-29T16:49:50.301Z",
           "description": "Payment successfully captured."
         },
         {
           "status": "Processing",
-          "date": "2026-07-29T16:27:52.165Z",
+          "date": "2026-07-29T16:49:49.991Z",
           "description": "Order created, item stock deducted and awaiting payment verification."
         }
       ],
-      "id": "orde_d5lsc7der",
-      "createdAt": "2026-07-29T16:27:52.166Z"
+      "id": "orde_l5rhi8cer",
+      "createdAt": "2026-07-29T16:49:49.991Z"
     },
     {
       "userId": null,
       "items": [
         {
-          "productId": "prod_anc_headphones",
+          "productId": "prod_face_serum",
           "quantity": 5,
-          "price": 199.99
+          "price": 34.99
         }
       ],
       "shippingAddress": {
@@ -1258,24 +1632,24 @@
       "discountAmount": 0,
       "taxAmount": 0,
       "shippingCost": 0,
-      "totalAmount": 999.95,
+      "totalAmount": 174.95,
       "stockDeducted": false,
       "trackingNumber": null,
       "trackingCarrier": null,
       "trackingHistory": [
         {
           "status": "Payment Failed",
-          "date": "2026-07-29T16:27:52.660Z",
+          "date": "2026-07-29T16:49:50.499Z",
           "description": "Transaction declined by issuer. Item stock restored."
         },
         {
           "status": "Processing",
-          "date": "2026-07-29T16:27:52.516Z",
+          "date": "2026-07-29T16:49:50.316Z",
           "description": "Order created, item stock deducted and awaiting payment verification."
         }
       ],
-      "id": "orde_rxzk4skpt",
-      "createdAt": "2026-07-29T16:27:52.516Z"
+      "id": "orde_mu87sf6oz",
+      "createdAt": "2026-07-29T16:49:50.316Z"
     }
   ],
   "coupons": [
