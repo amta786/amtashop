@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Address, Coupon, Order } from '../types';
-import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft, Cpu, Zap, Sparkles, Plus } from 'lucide-react';
+import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft, Cpu, Zap, Sparkles, Plus, QrCode, Smartphone, CheckCircle2, AlertCircle, Info, Copy, Check } from 'lucide-react';
 import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '../services/googleSheets.service';
 
 export const CheckoutModal: React.FC = () => {
@@ -45,6 +45,7 @@ export const CheckoutModal: React.FC = () => {
 
   // Payment Selection
   const [paymentGateway, setPaymentGateway] = useState<'stripe' | 'razorpay' | 'paypal'>('stripe');
+  const [razorpayMethod, setRazorpayMethod] = useState<'qr' | 'upi_id' | 'sdk'>('qr');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvv, setCardCvv] = useState('');
@@ -241,8 +242,8 @@ export const CheckoutModal: React.FC = () => {
       const isRazorpayFail = paymentGateway === 'razorpay' && (simulateFailure || upiId.toLowerCase().includes('fail'));
       const isGeneralFail = simulateFailure || isRazorpayFail;
 
-      // If Razorpay JS SDK window is available and failure is not forced, launch Razorpay Checkout Popup
-      if (paymentGateway === 'razorpay' && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
+      // Launch Razorpay Checkout Popup ONLY if explicitly chosen as SDK method and not forced to fail
+      if (paymentGateway === 'razorpay' && razorpayMethod === 'sdk' && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
         const inrPaise = currency === 'INR' ? Math.round(finalTotal * 100) : Math.round(finalTotal * 83.50 * 100);
         await new Promise<void>((resolve, reject) => {
           const options = {
@@ -299,7 +300,7 @@ export const CheckoutModal: React.FC = () => {
             },
             modal: {
               ondismiss: () => {
-                reject(new Error('Razorpay payment popup closed by user. Payment cancelled and stock item count restored.'));
+                reject(new Error('Razorpay popup closed. Note: Real bank apps (GPay/PhonePe) cannot scan test QR codes. Switch to "Dynamic QR Code" tab to complete instant test scan.'));
               }
             }
           };
@@ -888,25 +889,154 @@ export const CheckoutModal: React.FC = () => {
                 )}
 
                 {paymentGateway === 'razorpay' && (
-                  <div className="space-y-3">
+                  <div className="space-y-4">
+                    {/* Razorpay Method Tabs */}
+                    <div className="flex bg-neutral-100 dark:bg-neutral-800 p-1 rounded-xl gap-1 text-xs font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setRazorpayMethod('qr')}
+                        className={`flex-1 py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition ${
+                          razorpayMethod === 'qr'
+                            ? 'bg-white dark:bg-neutral-900 shadow-xs text-neutral-900 dark:text-white font-bold'
+                            : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <QrCode className="h-3.5 w-3.5" />
+                        Dynamic QR Code
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRazorpayMethod('upi_id')}
+                        className={`flex-1 py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition ${
+                          razorpayMethod === 'upi_id'
+                            ? 'bg-white dark:bg-neutral-900 shadow-xs text-neutral-900 dark:text-white font-bold'
+                            : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <Smartphone className="h-3.5 w-3.5" />
+                        UPI VPA / ID
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRazorpayMethod('sdk')}
+                        className={`flex-1 py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition ${
+                          razorpayMethod === 'sdk'
+                            ? 'bg-white dark:bg-neutral-900 shadow-xs text-neutral-900 dark:text-white font-bold'
+                            : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                        Razorpay Modal
+                      </button>
+                    </div>
+
                     <div className="p-3 bg-blue-50/80 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-xl flex items-center justify-between text-xs">
                       <span className="font-semibold text-blue-900 dark:text-blue-200">Razorpay Charge Amount:</span>
-                      <span className="font-mono font-bold text-blue-900 dark:text-blue-100">
+                      <span className="font-mono font-bold text-blue-900 dark:text-blue-100 text-sm">
                         ₹{(currency === 'INR' ? finalTotal : finalTotal * 83.50).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} INR
                       </span>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Unified Payment Interface ID (UPI ID)</label>
-                      <input
-                        type="text"
-                        required
-                        value={upiId}
-                        onChange={(e) => setUpiId(e.target.value)}
-                        placeholder="buyer.name@okhdfcbank"
-                        className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
-                      />
-                      <p className="text-[10px] text-neutral-400 mt-1">Razorpay secure processing node will request this ID for biometric authorization.</p>
-                    </div>
+
+                    {/* DYNAMIC QR CODE METHOD */}
+                    {razorpayMethod === 'qr' && (
+                      <div className="space-y-3 bg-neutral-50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-200 dark:border-neutral-700">
+                        <div className="flex flex-col sm:flex-row items-center gap-4">
+                          <div className="flex flex-col items-center bg-white p-3 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-sm shrink-0">
+                            <img
+                              src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`upi://pay?pa=apexstore@razorpay&pn=ApexStore&am=${(currency === 'INR' ? finalTotal : finalTotal * 83.50).toFixed(2)}&cu=INR`)}`}
+                              alt="UPI QR Code"
+                              className="w-36 h-36 rounded-lg object-contain"
+                            />
+                            <div className="flex items-center gap-1 mt-2 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Dynamic UPI QR Ready
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 flex-1 text-left">
+                            <h4 className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
+                              <Smartphone className="h-4 w-4 text-blue-500" />
+                              Google Pay, PhonePe, Paytm & CRED
+                            </h4>
+                            <p className="text-[11px] text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                              Scan this dynamic QR code with any UPI application to authorize payment for ₹{(currency === 'INR' ? finalTotal : finalTotal * 83.50).toFixed(2)} INR.
+                            </p>
+
+                            <div className="p-2.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 rounded-lg text-[10px] text-amber-900 dark:text-amber-200 space-y-1">
+                              <div className="font-bold flex items-center gap-1 text-amber-900 dark:text-amber-200">
+                                <Info className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                Why do real banking apps show "Cannot pay with this QR code"?
+                              </div>
+                              <p className="text-[10px] leading-normal text-amber-800 dark:text-amber-300">
+                                Real bank apps block sandbox test key QR codes to protect your real bank account. Click the button below to simulate scanning and approve payment instantly in test mode:
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-emerald-600/20 transition"
+                        >
+                          <Zap className="h-4 w-4" />
+                          {loading ? 'Processing Instant QR Payment...' : '⚡ Simulate QR Code Scan & Complete Payment'}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* UPI VPA METHOD */}
+                    {razorpayMethod === 'upi_id' && (
+                      <div className="space-y-3 bg-neutral-50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-200 dark:border-neutral-700">
+                        <div>
+                          <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Unified Payment Interface ID (UPI VPA)</label>
+                          <input
+                            type="text"
+                            required
+                            value={upiId}
+                            onChange={(e) => setUpiId(e.target.value)}
+                            placeholder="buyer.name@okhdfcbank"
+                            className="w-full px-4 py-2 text-sm bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                          />
+                          <p className="text-[10px] text-neutral-400 mt-1">Razorpay secure node sends a push request to your UPI app for authorization.</p>
+                        </div>
+
+                        <div className="text-[11px] text-neutral-500 space-y-1">
+                          <p className="font-semibold text-neutral-700 dark:text-neutral-300 text-[10px]">Quick Sandbox Test VPAs:</p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setUpiId('success@razorpay')}
+                              className="px-2.5 py-1 bg-emerald-100 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-[10px] font-mono font-bold rounded-md hover:bg-emerald-200 cursor-pointer"
+                            >
+                              success@razorpay (Passes)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setUpiId('fail@razorpay')}
+                              className="px-2.5 py-1 bg-red-100 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-red-800 dark:text-red-300 text-[10px] font-mono font-bold rounded-md hover:bg-red-200 cursor-pointer"
+                            >
+                              fail@razorpay (Declines)
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* RAZORPAY SDK MODAL METHOD */}
+                    {razorpayMethod === 'sdk' && (
+                      <div className="space-y-3 bg-neutral-50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-200 dark:border-neutral-700 text-xs">
+                        <p className="text-neutral-600 dark:text-neutral-400">
+                          Launches Razorpay JS SDK Checkout window for Credit/Debit cards, NetBanking, Wallets and standard Razorpay UPI dialog.
+                        </p>
+                        <div className="p-2.5 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 rounded-lg text-[10px] text-blue-900 dark:text-blue-200 flex items-start gap-1.5">
+                          <Info className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
+                          <span>
+                            Note: If you scan the test QR inside Razorpay's popup using a real phone app (GPay/PhonePe), real bank servers will respond with "Cannot pay with this QR code". Use test UPI ID <strong>success@razorpay</strong> inside the modal or switch to <strong>Dynamic QR Code</strong> tab above.
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

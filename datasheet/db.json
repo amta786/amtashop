@@ -1,54 +1,6 @@
 {
   "products": [
     {
-      "id": "prod_ceramic_mug",
-      "name": "Artisanal Speckled Ceramic Mug",
-      "description": "Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.",
-      "images": [
-        "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
-        "https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 24.99,
-      "discount": 5,
-      "category": "Home & Living",
-      "brand": "Clay & Co",
-      "sku": "CC-MUG-SPEC",
-      "stock": 26,
-      "rating": 4.5,
-      "reviewsCount": 1,
-      "tags": [
-        "mug",
-        "ceramic",
-        "handmade",
-        "coffee",
-        "kitchenware"
-      ],
-      "specifications": {
-        "Material": "High-fire Durable Stoneware Clay",
-        "Capacity": "380ml / 13 oz",
-        "Care": "Dishwasher and Microwave Safe",
-        "Finish": "Matte Speckled Exterior, Gloss White Interior"
-      },
-      "variants": [
-        {
-          "name": "Glaze Pattern",
-          "options": [
-            "Speckled Sand",
-            "Ocean Mist",
-            "Slate Gray"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.48,
-        "dimensions": "12 x 12 x 10 cm",
-        "estimatedDays": "2-4 Business Days",
-        "returnPolicy": "Damaged on arrival items replaced immediately.",
-        "cost": 4.99
-      },
-      "sellerId": "user_seller"
-    },
-    {
       "id": "prod_mech_keyboard",
       "name": "AWFType Pro Mechanical Keyboard",
       "description": "Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.",
@@ -135,6 +87,54 @@
         "estimatedDays": "3-5 Business Days",
         "returnPolicy": "30-day default seller warranty.",
         "cost": 0
+      },
+      "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_ceramic_mug",
+      "name": "Artisanal Speckled Ceramic Mug",
+      "description": "Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.",
+      "images": [
+        "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 24.99,
+      "discount": 5,
+      "category": "Home & Living",
+      "brand": "Clay & Co",
+      "sku": "CC-MUG-SPEC",
+      "stock": 26,
+      "rating": 4.5,
+      "reviewsCount": 1,
+      "tags": [
+        "mug",
+        "ceramic",
+        "handmade",
+        "coffee",
+        "kitchenware"
+      ],
+      "specifications": {
+        "Material": "High-fire Durable Stoneware Clay",
+        "Capacity": "380ml / 13 oz",
+        "Care": "Dishwasher and Microwave Safe",
+        "Finish": "Matte Speckled Exterior, Gloss White Interior"
+      },
+      "variants": [
+        {
+          "name": "Glaze Pattern",
+          "options": [
+            "Speckled Sand",
+            "Ocean Mist",
+            "Slate Gray"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.48,
+        "dimensions": "12 x 12 x 10 cm",
+        "estimatedDays": "2-4 Business Days",
+        "returnPolicy": "Damaged on arrival items replaced immediately.",
+        "cost": 4.99
       },
       "sellerId": "user_seller"
     },
@@ -291,7 +291,7 @@
       "category": "Beauty & Wellness",
       "brand": "GlowRadiance",
       "sku": "GR-VITC-30",
-      "stock": 82,
+      "stock": 81,
       "rating": 4.7,
       "reviewsCount": 2,
       "tags": [
@@ -452,7 +452,7 @@
       ],
       "createdAt": "2026-07-11T05:43:15.721Z",
       "totalSpent": 0,
-      "totalEarned": 1072.83,
+      "totalEarned": 1105.37,
       "loyaltyTier": "Bronze"
     }
   ],
@@ -1278,6 +1278,49 @@
       "createdAt": "2026-07-29T16:27:52.516Z"
     },
     {
+      "id": "orde_mu87sf6oz",
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "quantity": 5,
+          "price": 34.99
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Razorpay Buyer",
+        "street": "MG Road",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "billingAddress": {},
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 174.95,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:49:50.499Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:49:50.316Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:49:50.316Z"
+    },
+    {
       "id": "orde_a79c6wmi6",
       "userId": null,
       "guestEmail": "guest.buyer@gmail.com",
@@ -1566,6 +1609,7 @@
       "createdAt": "2026-07-29T16:48:07.735Z"
     },
     {
+      "id": "orde_l5rhi8cer",
       "userId": null,
       "items": [
         {
@@ -1582,6 +1626,7 @@
         "zip": "560001",
         "country": "India"
       },
+      "billingAddress": {},
       "paymentMethod": "Razorpay UPI/Card",
       "paymentStatus": "paid",
       "orderStatus": "processing",
@@ -1590,7 +1635,6 @@
       "taxAmount": 0,
       "shippingCost": 0,
       "totalAmount": 34.99,
-      "stockDeducted": true,
       "trackingNumber": "TRK-DH-775911Y",
       "trackingCarrier": "DHL",
       "trackingHistory": [
@@ -1605,51 +1649,430 @@
           "description": "Order created, item stock deducted and awaiting payment verification."
         }
       ],
-      "id": "orde_l5rhi8cer",
       "createdAt": "2026-07-29T16:49:49.991Z"
     },
     {
+      "id": "orde_rczttep3c",
       "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
       "items": [
         {
           "productId": "prod_face_serum",
-          "quantity": 5,
-          "price": 34.99
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
         }
       ],
       "shippingAddress": {
-        "fullName": "Razorpay Buyer",
-        "street": "MG Road",
-        "city": "Bangalore",
-        "state": "KA",
-        "zip": "560001",
-        "country": "India"
+        "id": "",
+        "name": "gjgj",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "gjgj",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
       },
       "paymentMethod": "Razorpay UPI/Card",
       "paymentStatus": "failed",
       "orderStatus": "processing",
       "couponApplied": null,
       "discountAmount": 0,
-      "taxAmount": 0,
-      "shippingCost": 0,
-      "totalAmount": 174.95,
-      "stockDeducted": false,
+      "taxAmount": 2.3793200000000008,
+      "shippingCost": 4.59,
+      "totalAmount": 34.96132,
       "trackingNumber": null,
       "trackingCarrier": null,
       "trackingHistory": [
         {
           "status": "Payment Failed",
-          "date": "2026-07-29T16:49:50.499Z",
-          "description": "Transaction declined by issuer. Item stock restored."
+          "date": "2026-07-29T16:52:03.541Z",
+          "description": "Razorpay payment popup closed by user. Payment cancelled and stock item count restored."
         },
         {
           "status": "Processing",
-          "date": "2026-07-29T16:49:50.316Z",
+          "date": "2026-07-29T16:51:17.765Z",
           "description": "Order created, item stock deducted and awaiting payment verification."
         }
       ],
-      "id": "orde_mu87sf6oz",
-      "createdAt": "2026-07-29T16:49:50.316Z"
+      "createdAt": "2026-07-29T16:51:17.765Z"
+    },
+    {
+      "id": "orde_6ndvn7in2",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "gjgj",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "gjgj",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.3793200000000008,
+      "shippingCost": 4.59,
+      "totalAmount": 34.96132,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:57:49.906Z",
+          "description": "Razorpay payment popup closed by user. Payment cancelled and stock item count restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:57:40.219Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:57:40.219Z"
+    },
+    {
+      "id": "orde_ehgxr8onn",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "gjgj",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "gjgj",
+        "street": "jhjgjghg",
+        "city": "huyhg",
+        "state": "hu",
+        "postalCode": "797979",
+        "country": "United States",
+        "phone": "+9189787675",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.3793200000000008,
+      "shippingCost": 4.59,
+      "totalAmount": 34.96132,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-29T16:59:13.325Z",
+          "description": "Razorpay payment popup closed by user. Payment cancelled and stock item count restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-29T16:58:34.002Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-29T16:58:34.002Z"
+    },
+    {
+      "id": "orde_gg8ndznh2",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "bn",
+        "street": "ghghghg",
+        "city": "hub",
+        "state": "hj",
+        "postalCode": "78787",
+        "country": "United States",
+        "phone": "686868688",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "bn",
+        "street": "ghghghg",
+        "city": "hub",
+        "state": "hj",
+        "postalCode": "78787",
+        "country": "United States",
+        "phone": "686868688",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.3793200000000008,
+      "shippingCost": 4.59,
+      "totalAmount": 34.96132,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T01:37:25.230Z",
+          "description": "Razorpay payment popup closed by user. Payment cancelled and stock item count restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T01:37:12.238Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T01:37:12.238Z"
+    },
+    {
+      "id": "orde_yqlbjte4p",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        },
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "df",
+        "street": "fr",
+        "city": "fr",
+        "state": "dd",
+        "postalCode": "57654",
+        "country": "United States",
+        "phone": "6667565",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "df",
+        "street": "fr",
+        "city": "fr",
+        "state": "dd",
+        "postalCode": "57654",
+        "country": "United States",
+        "phone": "6667565",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 4.3972625,
+      "shippingCost": 0,
+      "totalAmount": 56.1297625,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T10:13:46.766Z",
+          "description": "Razorpay payment popup closed by user. Payment cancelled and stock item count restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T10:11:42.727Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T10:11:42.727Z"
+    },
+    {
+      "id": "orde_cet8h0ppp",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        },
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "df",
+        "street": "fr",
+        "city": "fr",
+        "state": "dd",
+        "postalCode": "57654",
+        "country": "United States",
+        "phone": "6667565",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "df",
+        "street": "fr",
+        "city": "fr",
+        "state": "dd",
+        "postalCode": "57654",
+        "country": "United States",
+        "phone": "6667565",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 4.3972625,
+      "shippingCost": 0,
+      "totalAmount": 56.1297625,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T10:15:49.342Z",
+          "description": "Razorpay payment popup closed by user. Payment cancelled and stock item count restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T10:14:30.535Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T10:14:30.535Z"
+    },
+    {
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "quantity": 1,
+          "price": 34.99
+        }
+      ],
+      "shippingAddress": {
+        "fullName": "Test Buyer",
+        "street": "123 Main St",
+        "city": "Bangalore",
+        "state": "KA",
+        "zip": "560001",
+        "country": "India"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 34.99,
+      "stockDeducted": true,
+      "trackingNumber": "TRK-FE-196055Y",
+      "trackingCarrier": "FedEx",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-30T10:18:02.893Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T10:18:02.533Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_d2durb68c",
+      "createdAt": "2026-07-30T10:18:02.533Z"
     }
   ],
   "coupons": [
