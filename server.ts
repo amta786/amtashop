@@ -15,6 +15,7 @@ import { RazorpayGateway } from './src/services/payment/razorpay';
 import { PaypalGateway } from './src/services/payment/paypal';
 import { Order, Product, User, Review } from './src/types';
 import { GoogleGenAI, Type } from '@google/genai';
+import { AccessToken } from 'livekit-server-sdk';
 
 // Register payment strategies
 PaymentService.registerGateway('stripe', new StripeGateway());
@@ -1546,6 +1547,130 @@ Provide strict JSON response:
       aiVerdict: `NVIDIA Vultr Inference rates ${product.name} as a Top Pick with 96% buyer confidence. Highly recommended for premium feature seekers!`,
       isFallback: true
     });
+  });
+
+  // --- LIVEKIT / OPENVDU VIDEO CALLING API ENDPOINTS ---
+  
+  // In-memory active video call sessions registry
+  const activeVideoCalls: Array<{
+    id: string;
+    roomName: string;
+    sellerId?: string;
+    sellerName?: string;
+    customerId?: string;
+    customerName?: string;
+    productId?: string;
+    productName?: string;
+    status: 'requested' | 'active' | 'declined' | 'ended';
+    createdAt: string;
+  }> = [
+    {
+      id: 'call_demo_001',
+      roomName: 'consultation_prod_anc_headphones_demo',
+      sellerId: 'seller_1',
+      sellerName: 'Acoustics Specialist Seller',
+      customerId: 'cust_101',
+      customerName: 'Alex Customer',
+      productId: 'prod_anc_headphones',
+      productName: 'SonicWave Elite ANC Headphones',
+      status: 'active',
+      createdAt: new Date(Date.now() - 1000 * 60 * 5).toISOString()
+    }
+  ];
+
+  // Generate LiveKit Room Token
+  app.post('/api/livekit/token', async (req, res) => {
+    try {
+      const { roomName, participantName, identity, role, productId } = req.body;
+
+      const room = roomName || `consultation_${productId || 'general'}_${Math.floor(Math.random() * 1000)}`;
+      const pIdentity = identity || `user_${Math.random().toString(36).substring(2, 8)}`;
+      const pName = participantName || (role === 'seller' ? 'Seller Host' : 'Customer');
+
+      const apiKey = process.env.LIVEKIT_API_KEY || process.env.OPENVDU_API_KEY || 'devkey';
+      const apiSecret = process.env.LIVEKIT_API_SECRET || process.env.OPENVDU_API_SECRET || 'secret123456789012345678901234567890';
+      const wsUrl = process.env.LIVEKIT_URL || process.env.VITE_LIVEKIT_URL || 'wss://demo.livekit.cloud';
+
+      const at = new AccessToken(apiKey, apiSecret, {
+        identity: pIdentity,
+        name: pName,
+        metadata: JSON.stringify({ role: role || 'customer', productId, createdAt: new Date().toISOString() })
+      });
+
+      at.addGrant({
+        roomJoin: true,
+        room: room,
+        canPublish: true,
+        canSubscribe: true,
+        canPublishData: true,
+      });
+
+      const token = await at.toJwt();
+
+      res.json({
+        token,
+        wsUrl,
+        roomName: room,
+        identity: pIdentity,
+        participantName: pName,
+        serverMode: process.env.LIVEKIT_URL ? 'livekit_cloud' : 'livekit_sdk',
+        success: true
+      });
+    } catch (err: any) {
+      console.error('Failed to generate LiveKit token:', err);
+      res.status(500).json({ message: 'Error generating LiveKit token', error: err.message });
+    }
+  });
+
+  // List Active Video Calls
+  app.get('/api/livekit/calls', (req, res) => {
+    const { sellerId, customerId, productId, status } = req.query;
+    let filtered = [...activeVideoCalls];
+
+    if (sellerId) filtered = filtered.filter(c => c.sellerId === String(sellerId));
+    if (customerId) filtered = filtered.filter(c => c.customerId === String(customerId));
+    if (productId) filtered = filtered.filter(c => c.productId === String(productId));
+    if (status) filtered = filtered.filter(c => c.status === String(status));
+
+    res.json(filtered);
+  });
+
+  // Initiate / Request a Video Call
+  app.post('/api/livekit/calls', (req, res) => {
+    const { roomName, sellerId, sellerName, customerId, customerName, productId, productName } = req.body;
+    
+    const newCall = {
+      id: `call_${Math.random().toString(36).substring(2, 9)}`,
+      roomName: roomName || `consultation_${productId || 'prod'}_${Date.now()}`,
+      sellerId: sellerId || 'seller_1',
+      sellerName: sellerName || 'Verified Seller',
+      customerId: customerId || 'cust_guest',
+      customerName: customerName || 'Valued Customer',
+      productId,
+      productName: productName || 'Store Item',
+      status: 'requested' as const,
+      createdAt: new Date().toISOString()
+    };
+
+    activeVideoCalls.unshift(newCall);
+    res.status(201).json(newCall);
+  });
+
+  // Update Call Status (Accept, Decline, End)
+  app.put('/api/livekit/calls/:id', (req, res) => {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    const callIndex = activeVideoCalls.findIndex(c => c.id === id);
+    if (callIndex === -1) {
+      return res.status(404).json({ message: 'Video call session not found' });
+    }
+
+    if (status) {
+      activeVideoCalls[callIndex].status = status;
+    }
+
+    res.json(activeVideoCalls[callIndex]);
   });
 
   // --- VITE MIDDLEWARE SETUP ---

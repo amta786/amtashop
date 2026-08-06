@@ -1,6 +1,54 @@
 {
   "products": [
     {
+      "id": "prod_ceramic_mug",
+      "name": "Artisanal Speckled Ceramic Mug",
+      "description": "Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.",
+      "images": [
+        "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 24.99,
+      "discount": 5,
+      "category": "Home & Living",
+      "brand": "Clay & Co",
+      "sku": "CC-MUG-SPEC",
+      "stock": 22,
+      "rating": 4.5,
+      "reviewsCount": 1,
+      "tags": [
+        "mug",
+        "ceramic",
+        "handmade",
+        "coffee",
+        "kitchenware"
+      ],
+      "specifications": {
+        "Material": "High-fire Durable Stoneware Clay",
+        "Capacity": "380ml / 13 oz",
+        "Care": "Dishwasher and Microwave Safe",
+        "Finish": "Matte Speckled Exterior, Gloss White Interior"
+      },
+      "variants": [
+        {
+          "name": "Glaze Pattern",
+          "options": [
+            "Speckled Sand",
+            "Ocean Mist",
+            "Slate Gray"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.48,
+        "dimensions": "12 x 12 x 10 cm",
+        "estimatedDays": "2-4 Business Days",
+        "returnPolicy": "Damaged on arrival items replaced immediately.",
+        "cost": 4.99
+      },
+      "sellerId": "user_seller"
+    },
+    {
       "id": "prod_mech_keyboard",
       "name": "AWFType Pro Mechanical Keyboard",
       "description": "Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.",
@@ -87,54 +135,6 @@
         "estimatedDays": "3-5 Business Days",
         "returnPolicy": "30-day default seller warranty.",
         "cost": 0
-      },
-      "sellerId": "user_seller"
-    },
-    {
-      "id": "prod_ceramic_mug",
-      "name": "Artisanal Speckled Ceramic Mug",
-      "description": "Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.",
-      "images": [
-        "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
-        "https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 24.99,
-      "discount": 5,
-      "category": "Home & Living",
-      "brand": "Clay & Co",
-      "sku": "CC-MUG-SPEC",
-      "stock": 26,
-      "rating": 4.5,
-      "reviewsCount": 1,
-      "tags": [
-        "mug",
-        "ceramic",
-        "handmade",
-        "coffee",
-        "kitchenware"
-      ],
-      "specifications": {
-        "Material": "High-fire Durable Stoneware Clay",
-        "Capacity": "380ml / 13 oz",
-        "Care": "Dishwasher and Microwave Safe",
-        "Finish": "Matte Speckled Exterior, Gloss White Interior"
-      },
-      "variants": [
-        {
-          "name": "Glaze Pattern",
-          "options": [
-            "Speckled Sand",
-            "Ocean Mist",
-            "Slate Gray"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.48,
-        "dimensions": "12 x 12 x 10 cm",
-        "estimatedDays": "2-4 Business Days",
-        "returnPolicy": "Damaged on arrival items replaced immediately.",
-        "cost": 4.99
       },
       "sellerId": "user_seller"
     },
@@ -241,7 +241,7 @@
       "category": "Electronics",
       "brand": "SonicWave",
       "sku": "SW-ANC-09X",
-      "stock": 43,
+      "stock": 42,
       "rating": 4.8,
       "reviewsCount": 3,
       "tags": [
@@ -291,7 +291,7 @@
       "category": "Beauty & Wellness",
       "brand": "GlowRadiance",
       "sku": "GR-VITC-30",
-      "stock": 81,
+      "stock": 80,
       "rating": 4.7,
       "reviewsCount": 2,
       "tags": [
@@ -452,7 +452,7 @@
       ],
       "createdAt": "2026-07-11T05:43:15.721Z",
       "totalSpent": 0,
-      "totalEarned": 1105.37,
+      "totalEarned": 1219.7199999999998,
       "loyaltyTier": "Bronze"
     }
   ],
@@ -2032,6 +2032,7 @@
       "createdAt": "2026-07-30T10:14:30.535Z"
     },
     {
+      "id": "orde_d2durb68c",
       "userId": null,
       "items": [
         {
@@ -2048,6 +2049,7 @@
         "zip": "560001",
         "country": "India"
       },
+      "billingAddress": {},
       "paymentMethod": "Razorpay UPI/Card",
       "paymentStatus": "paid",
       "orderStatus": "processing",
@@ -2056,7 +2058,6 @@
       "taxAmount": 0,
       "shippingCost": 0,
       "totalAmount": 34.99,
-      "stockDeducted": true,
       "trackingNumber": "TRK-FE-196055Y",
       "trackingCarrier": "FedEx",
       "trackingHistory": [
@@ -2071,8 +2072,896 @@
           "description": "Order created, item stock deducted and awaiting payment verification."
         }
       ],
-      "id": "orde_d2durb68c",
       "createdAt": "2026-07-30T10:18:02.533Z"
+    },
+    {
+      "id": "orde_2qntnq05b",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        },
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "df",
+        "street": "df",
+        "city": "dffdfd",
+        "state": "rd",
+        "postalCode": "454545",
+        "country": "United States",
+        "phone": "666775",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "df",
+        "street": "df",
+        "city": "dffdfd",
+        "state": "rd",
+        "postalCode": "454545",
+        "country": "United States",
+        "phone": "666775",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 4.3972625,
+      "shippingCost": 0,
+      "totalAmount": 56.1297625,
+      "trackingNumber": "TRK-FE-482301Y",
+      "trackingCarrier": "FedEx",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-30T10:20:46.115Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T10:20:45.729Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T10:20:45.729Z"
+    },
+    {
+      "id": "orde_c5yv7yf7f",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:38:58.819Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:38:58.736Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T15:38:58.289Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T15:38:58.289Z"
+    },
+    {
+      "id": "orde_6a6ik3jbn",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:39:32.816Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:39:32.702Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T15:39:32.321Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T15:39:32.321Z"
+    },
+    {
+      "id": "orde_stufyfc27",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:39:22.670Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:39:22.552Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T15:39:22.184Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T15:39:22.184Z"
+    },
+    {
+      "id": "orde_g2wjurlsh",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "tr",
+        "street": "rt",
+        "city": "rwd",
+        "state": "rd",
+        "postalCode": "5654",
+        "country": "United States",
+        "phone": "5645446",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "tr",
+        "street": "rt",
+        "city": "rwd",
+        "state": "rd",
+        "postalCode": "5654",
+        "country": "United States",
+        "phone": "5645446",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:59:02.829Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:59:02.755Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T15:59:02.407Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T15:59:02.407Z"
+    },
+    {
+      "id": "orde_gszj1kv4x",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:39:42.661Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:39:42.547Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T15:39:42.177Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T15:39:42.177Z"
+    },
+    {
+      "id": "orde_1xu1y3wg9",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "nb",
+        "street": "tg",
+        "city": "uh",
+        "state": "87",
+        "postalCode": "8754",
+        "country": "United States",
+        "phone": "786755655",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": "TRK-DH-902972Y",
+      "trackingCarrier": "DHL",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-30T15:39:57.784Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T15:39:57.412Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T15:39:57.412Z"
+    },
+    {
+      "id": "orde_3k25i0xmd",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "tr",
+        "street": "rt",
+        "city": "rwd",
+        "state": "rd",
+        "postalCode": "5654",
+        "country": "United States",
+        "phone": "5645446",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "tr",
+        "street": "rt",
+        "city": "rwd",
+        "state": "rd",
+        "postalCode": "5654",
+        "country": "United States",
+        "phone": "5645446",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:59:06.508Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T15:59:06.434Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T15:59:06.229Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T15:59:06.229Z"
+    },
+    {
+      "id": "orde_1hmknx1aj",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "tr",
+        "street": "rt",
+        "city": "rwd",
+        "state": "rd",
+        "postalCode": "5654",
+        "country": "United States",
+        "phone": "5645446",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "tr",
+        "street": "rt",
+        "city": "rwd",
+        "state": "rd",
+        "postalCode": "5654",
+        "country": "United States",
+        "phone": "5645446",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": "TRK-DH-972221Y",
+      "trackingCarrier": "DHL",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-07-30T15:59:12.637Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T15:59:12.336Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T15:59:12.336Z"
+    },
+    {
+      "id": "orde_unagk9qgk",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "th",
+        "street": "rtws",
+        "city": "rtdw",
+        "state": "th",
+        "postalCode": "4565",
+        "country": "United States",
+        "phone": "54566544",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "th",
+        "street": "rtws",
+        "city": "rtdw",
+        "state": "th",
+        "postalCode": "4565",
+        "country": "United States",
+        "phone": "54566544",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T16:02:04.053Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T16:02:03.977Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T16:02:03.658Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T16:02:03.658Z"
+    },
+    {
+      "id": "orde_e00izrlqh",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "th",
+        "street": "rtws",
+        "city": "rtdw",
+        "state": "th",
+        "postalCode": "4565",
+        "country": "United States",
+        "phone": "54566544",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "th",
+        "street": "rtws",
+        "city": "rtdw",
+        "state": "th",
+        "postalCode": "4565",
+        "country": "United States",
+        "phone": "54566544",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T16:01:21.767Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T16:01:21.697Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T16:01:21.189Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T16:01:21.189Z"
+    },
+    {
+      "id": "orde_ixawizhna",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "th",
+        "street": "rtws",
+        "city": "rtdw",
+        "state": "th",
+        "postalCode": "4565",
+        "country": "United States",
+        "phone": "54566544",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "th",
+        "street": "rtws",
+        "city": "rtdw",
+        "state": "th",
+        "postalCode": "4565",
+        "country": "United States",
+        "phone": "54566544",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T16:02:20.742Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-07-30T16:02:20.670Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-07-30T16:02:20.352Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-07-30T16:02:20.352Z"
+    },
+    {
+      "id": "orde_t822rx7f7",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "hu",
+        "street": "bjb",
+        "city": "IJIJ",
+        "state": "bj",
+        "postalCode": "mnn",
+        "country": "United States",
+        "phone": "huhuh",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "hu",
+        "street": "bjb",
+        "city": "IJIJ",
+        "state": "bj",
+        "postalCode": "mnn",
+        "country": "United States",
+        "phone": "huhuh",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.0179424999999998,
+      "shippingCost": 4.59,
+      "totalAmount": 30.348442499999997,
+      "trackingNumber": "TRK-FE-344756Y",
+      "trackingCarrier": "FedEx",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-08-06T20:26:17.400Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-08-06T20:26:17.045Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-08-06T20:26:17.045Z"
+    },
+    {
+      "userId": null,
+      "items": [
+        {
+          "productId": "prod_anc_headphones",
+          "quantity": 1,
+          "price": 149.99
+        }
+      ],
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 149.99,
+      "stockDeducted": true,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-08-06T20:31:10.547Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_97qfo7ads",
+      "createdAt": "2026-08-06T20:31:10.547Z"
     }
   ],
   "coupons": [

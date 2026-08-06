@@ -13,8 +13,8 @@ export class RazorpayGateway implements PaymentGateway {
   private keySecret: string | undefined;
 
   constructor() {
-    this.keyId = process.env.RAZORPAY_KEY_ID || "rzp_test_TJFhK3oR2mFxDu";
-    this.keySecret = process.env.RAZORPAY_KEY_SECRET || "dHPwFAstUWex6ZqrSgZiu0pF";
+    this.keyId = process.env.RAZORPAY_KEY_ID;
+    this.keySecret = process.env.RAZORPAY_KEY_SECRET;
   }
 
   async createPaymentOrder(order: Order): Promise<PaymentOrderDetails> {
@@ -23,7 +23,7 @@ export class RazorpayGateway implements PaymentGateway {
     const amountInPaise = Math.max(100, Math.round(inrTotal * 100));
     const currencyCode = 'INR';
 
-    if (this.keyId && this.keySecret) {
+    if (this.keyId && this.keySecret && this.keyId.trim() !== "" && !this.keyId.includes("rzp_test_TJFhK3oR2mFxDu")) {
       try {
         // Real Razorpay API integration
         const razorpay = new Razorpay({ key_id: this.keyId, key_secret: this.keySecret });
@@ -31,7 +31,7 @@ export class RazorpayGateway implements PaymentGateway {
         const response = await razorpay.orders.create({ amount: amountInPaise, currency: currencyCode, receipt: receiptId });
         return { id: response.id, amount: inrTotal, currency: currencyCode, gateway: 'razorpay' };
       } catch (e: any) {
-        console.warn('Razorpay live integration note:', e?.message || e);
+        console.warn('Razorpay live API note (falling back to sandbox order):', e?.description || e?.message || e);
       }
     }
 

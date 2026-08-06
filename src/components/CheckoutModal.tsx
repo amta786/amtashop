@@ -242,12 +242,13 @@ export const CheckoutModal: React.FC = () => {
       const isRazorpayFail = paymentGateway === 'razorpay' && (simulateFailure || upiId.toLowerCase().includes('fail'));
       const isGeneralFail = simulateFailure || isRazorpayFail;
 
-      // Launch Razorpay Checkout Popup ONLY if explicitly chosen as SDK method and not forced to fail
-      if (paymentGateway === 'razorpay' && razorpayMethod === 'sdk' && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
+      // Launch Razorpay Checkout Popup ONLY if explicitly chosen as SDK method, live key exists, and not forced to fail
+      const rzpKey = process.env.VITE_RAZORPAY_KEY_ID;
+      if (paymentGateway === 'razorpay' && razorpayMethod === 'sdk' && rzpKey && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
         const inrPaise = currency === 'INR' ? Math.round(finalTotal * 100) : Math.round(finalTotal * 83.50 * 100);
         await new Promise<void>((resolve, reject) => {
           const options = {
-            key: process.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_TJFhK3oR2mFxDu',
+            key: rzpKey,
             amount: inrPaise,
             currency: 'INR',
             name: 'ApexStore',
@@ -300,17 +301,21 @@ export const CheckoutModal: React.FC = () => {
             },
             modal: {
               ondismiss: () => {
-                reject(new Error('Razorpay popup closed. Note: Real bank apps (GPay/PhonePe) cannot scan test QR codes. Switch to "Dynamic QR Code" tab to complete instant test scan.'));
+                reject(new Error('Razorpay popup closed. Switch to "Dynamic QR Code" tab for instant sandbox payment.'));
               }
             }
           };
 
-          const rzp = new (window as any).Razorpay(options);
-          rzp.on('payment.failed', (resp: any) => {
-            const reason = resp.error?.description || 'Razorpay transaction was declined by issuer.';
-            reject(new Error(`Razorpay Payment Failed: ${reason}`));
-          });
-          rzp.open();
+          try {
+            const rzp = new (window as any).Razorpay(options);
+            rzp.on('payment.failed', (resp: any) => {
+              const reason = resp.error?.description || 'Razorpay transaction was declined by issuer.';
+              reject(new Error(`Razorpay Payment Failed: ${reason}`));
+            });
+            rzp.open();
+          } catch (e: any) {
+            reject(new Error(`Razorpay Modal Error: ${e?.message || 'Authentication failed. Please use Dynamic QR Code tab.'}`));
+          }
         });
         return;
       }

@@ -6,7 +6,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { Video, VideoOff, Users, Heart, Send, Sparkles, Radio, Play, Square, Award, MessageSquare, ShoppingCart, HelpCircle } from 'lucide-react';
+import { Video, VideoOff, Users, Heart, Send, Sparkles, Radio, Play, Square, Award, MessageSquare, ShoppingCart, HelpCircle, PhoneCall } from 'lucide-react';
+import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 
 interface SellerLiveStudioProps {
   products: Product[];
@@ -34,6 +35,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   const [viewerCount, setViewerCount] = useState(0);
   const [sellerCommentText, setSellerCommentText] = useState('');
   const [liveHearts, setLiveHearts] = useState<number[]>([]);
+  const [isLiveKitModalOpen, setIsLiveKitModalOpen] = useState(false);
 
   // Seller Bargain negotiation states
   const [sellerBargainTab, setSellerBargainTab] = useState<'comments' | 'bargains'>('comments');
@@ -287,24 +289,43 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
           </p>
         </div>
 
-        {isSellerLive ? (
+        <div className="flex items-center gap-2">
           <button
-            onClick={stopStream}
-            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-lg shadow-red-600/15"
+            onClick={() => setIsLiveKitModalOpen(true)}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 transition"
           >
-            <Square className="h-4 w-4" />
-            End Live Broadcast
+            <Video className="h-4 w-4 text-emerald-200 animate-pulse" />
+            <span>Launch LiveKit Video Call</span>
           </button>
-        ) : (
-          <button
-            onClick={startStream}
-            className="px-5 py-2.5 bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer hover:opacity-90 shadow-lg"
-          >
-            <Play className="h-4 w-4 text-red-500 animate-pulse" />
-            Go Live Now
-          </button>
-        )}
+
+          {isSellerLive ? (
+            <button
+              onClick={stopStream}
+              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-lg shadow-red-600/15"
+            >
+              <Square className="h-4 w-4" />
+              End Live Broadcast
+            </button>
+          ) : (
+            <button
+              onClick={startStream}
+              className="px-5 py-2.5 bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer hover:opacity-90 shadow-lg"
+            >
+              <Play className="h-4 w-4 text-red-500 animate-pulse" />
+              Go Live Now
+            </button>
+          )}
+        </div>
       </div>
+
+      <LiveKitVideoCallModal
+        isOpen={isLiveKitModalOpen}
+        onClose={() => setIsLiveKitModalOpen(false)}
+        product={liveStreamProduct || products[0]}
+        currentUser={null}
+        role="seller"
+        callTitle={`Seller Studio: Live Consultation Room`}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[460px]">
         

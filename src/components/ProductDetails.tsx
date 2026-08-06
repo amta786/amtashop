@@ -6,8 +6,9 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Review } from '../types';
-import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, Cpu, Zap, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, Cpu, Zap, Sparkles, CheckCircle2, PhoneCall, Radio } from 'lucide-react';
 import { PriceComparisonAgent } from './PriceComparisonAgent';
+import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 
 export const ProductDetails: React.FC = () => {
   const {
@@ -28,6 +29,7 @@ export const ProductDetails: React.FC = () => {
   const [quantity, setQuantity] = useState(1);
   const [loading, setLoading] = useState(true);
   const [viewingVideo, setViewingVideo] = useState(false);
+  const [isLiveVideoCallOpen, setIsLiveVideoCallOpen] = useState(false);
 
   const getEmbedUrl = (url: string) => {
     if (!url) return null;
@@ -421,7 +423,7 @@ export const ProductDetails: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex gap-4">
+              <div className="flex flex-col sm:flex-row gap-3">
                 <button
                   onClick={handleAddToCart}
                   disabled={product.stock === 0}
@@ -429,6 +431,16 @@ export const ProductDetails: React.FC = () => {
                 >
                   <ShoppingCart className="h-4 w-4" />
                   {t('product.add_to_cart')}
+                </button>
+
+                <button
+                  onClick={() => setIsLiveVideoCallOpen(true)}
+                  className="py-3 px-5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 shrink-0"
+                  title="Connect face-to-face with the seller via LiveKit video call"
+                >
+                  <Video className="h-4 w-4 text-emerald-200 animate-pulse" />
+                  <span>Video Call Seller</span>
+                  <span className="text-[10px] bg-black/30 px-1.5 py-0.5 rounded font-mono font-bold text-emerald-200">LiveKit</span>
                 </button>
 
                 <button
@@ -445,6 +457,20 @@ export const ProductDetails: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* LiveKit Video Call Modal */}
+          <LiveKitVideoCallModal
+            isOpen={isLiveVideoCallOpen}
+            onClose={() => setIsLiveVideoCallOpen(false)}
+            product={product}
+            currentUser={user}
+            role="customer"
+            callTitle={`1-on-1 Consultation: ${product.name}`}
+            onAddToCart={(prod) => {
+              addToCart(prod.id, selectedVariants, quantity);
+              setIsLiveVideoCallOpen(false);
+            }}
+          />
 
           {/* Shipping estimates and warranty badges */}
           <div className="bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl p-4 border border-neutral-100 dark:border-neutral-800/60 mt-4 space-y-3">

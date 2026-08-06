@@ -210,4 +210,17 @@ export interface BargainOffer {
   comments: BargainComment[];
 }
 
+export interface VideoCallSession {
+  id: string;
+  roomName: string;
+  sellerId?: string;
+  sellerName?: string;
+  customerId?: string;
+  customerName?: string;
+  productId?: string;
+  productName?: string;
+  status: 'requested' | 'active' | 'declined' | 'ended';
+  createdAt: string;
+}
+
 
