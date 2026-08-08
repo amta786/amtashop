@@ -3,10 +3,212 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Order } from '../types';
-import { Package, Truck, Receipt, Calendar, CreditCard, ChevronRight, XCircle, Clock } from 'lucide-react';
+import { Package, Truck, Receipt, Calendar, CreditCard, ChevronRight, XCircle, Clock, Home, CheckCircle2, RotateCcw, Check, Bell, Sparkles, RefreshCw, Volume2, ArrowUpRight } from 'lucide-react';
+
+interface OrderProgressBarProps {
+  order: Order;
+}
+
+export interface OrderStatusToastNotification {
+  id: string;
+  orderId: string;
+  oldStatus: string;
+  newStatus: string;
+  timestamp: string;
+  message: string;
+  carrier?: string;
+  trackingNumber?: string;
+}
+
+export const OrderProgressBar: React.FC<OrderProgressBarProps> = ({ order }) => {
+  const { orderStatus, trackingHistory, createdAt } = order;
+
+  // Handle cancelled state
+  if (orderStatus === 'cancelled') {
+    return (
+      <div className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 rounded-2xl p-4 text-xs space-y-2">
+        <div className="flex items-center gap-2 text-red-600 dark:text-red-400 font-bold">
+          <XCircle className="h-5 w-5 shrink-0" />
+          <span className="text-sm">Order Cancelled</span>
+        </div>
+        <p className="text-red-700 dark:text-red-300/80 text-[11px] leading-relaxed">
+          This order was cancelled. Any charged payment has been automatically refunded to your original payment method.
+        </p>
+      </div>
+    );
+  }
+
+  // Handle returned state
+  if (orderStatus === 'returned') {
+    return (
+      <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 rounded-2xl p-4 text-xs space-y-2">
+        <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold">
+          <RotateCcw className="h-5 w-5 shrink-0" />
+          <span className="text-sm">Item Returned & Processed</span>
+        </div>
+        <p className="text-amber-700 dark:text-amber-300/80 text-[11px] leading-relaxed">
+          The return shipment for this order has been received at our distribution center and processed successfully.
+        </p>
+      </div>
+    );
+  }
+
+  const steps = [
+    {
+      id: 'placed',
+      label: 'Order Placed',
+      description: 'Payment verified',
+      icon: CheckCircle2,
+    },
+    {
+      id: 'processing',
+      label: 'Processing',
+      description: 'Preparing package',
+      icon: Package,
+    },
+    {
+      id: 'shipped',
+      label: 'Shipped',
+      description: 'On the way',
+      icon: Truck,
+    },
+    {
+      id: 'delivered',
+      label: 'Delivered',
+      description: 'Package delivered',
+      icon: Home,
+    },
+  ];
+
+  let activeStepIndex = 1; // default processing
+  if (orderStatus === 'processing') activeStepIndex = 1;
+  else if (orderStatus === 'shipped') activeStepIndex = 2;
+  else if (orderStatus === 'delivered') activeStepIndex = 3;
+
+  const progressPercent = activeStepIndex === 3 ? 100 : (activeStepIndex / (steps.length - 1)) * 100;
+
+  const orderDate = new Date(createdAt);
+  const estMin = new Date(orderDate);
+  estMin.setDate(estMin.getDate() + 2);
+  const estMax = new Date(orderDate);
+  estMax.setDate(estMax.getDate() + 5);
+
+  const estimatedDeliveryText = orderStatus === 'delivered'
+    ? `Delivered on ${trackingHistory?.find(h => h.status.toLowerCase().includes('delivered')) ? new Date(trackingHistory.find(h => h.status.toLowerCase().includes('delivered')!).date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'recently'}`
+    : `Est. Delivery: ${estMin.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - ${estMax.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+
+  return (
+    <div className="bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-200/80 dark:border-neutral-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      {/* Top Bar with Status Badge & Carrier/Tracking info */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs pb-3 border-b border-neutral-200/60 dark:border-neutral-800">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase font-mono flex items-center gap-1.5 ${
+            orderStatus === 'delivered'
+              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300/50'
+              : orderStatus === 'shipped'
+              ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/80 dark:text-blue-300 border border-blue-300/50'
+              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300/50'
+          }`}>
+            <span className="w-2 h-2 rounded-full bg-current animate-pulse" />
+            {orderStatus === 'processing' ? 'Order Processing' : orderStatus === 'shipped' ? 'In Transit' : 'Delivered'}
+          </span>
+          <span className="text-neutral-500 dark:text-neutral-400 font-semibold text-[11px]">
+            {estimatedDeliveryText}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 text-[11px] text-neutral-500 dark:text-neutral-400 font-mono">
+          <span className="flex items-center gap-1">
+            <Truck className="h-3.5 w-3.5 text-neutral-400" />
+            {order.trackingCarrier || 'Standard Shipping'}
+          </span>
+          <span>•</span>
+          <span className="font-bold text-neutral-800 dark:text-neutral-200">
+            #{order.trackingNumber || 'UNASSIGNED'}
+          </span>
+        </div>
+      </div>
+
+      {/* Visual Stepper Progress Bar */}
+      <div className="relative pt-2 pb-2">
+        {/* Background Track Line */}
+        <div className="absolute top-6 left-[12.5%] right-[12.5%] h-1 bg-neutral-200 dark:bg-neutral-800 rounded-full" />
+
+        {/* Filled Progress Line */}
+        <div
+          className="absolute top-6 left-[12.5%] h-1 bg-gradient-to-r from-emerald-500 via-teal-500 to-indigo-600 rounded-full transition-all duration-700 ease-out"
+          style={{ width: `calc(${progressPercent}% * 0.75)` }}
+        />
+
+        {/* Milestone Steps Grid */}
+        <div className="grid grid-cols-4 relative z-10">
+          {steps.map((step, idx) => {
+            const isCompleted = idx < activeStepIndex || (idx === activeStepIndex && orderStatus === 'delivered');
+            const isCurrent = idx === activeStepIndex && orderStatus !== 'delivered';
+            const isPending = idx > activeStepIndex;
+
+            const Icon = step.icon;
+
+            let stepDateText = '';
+            if (trackingHistory && trackingHistory.length > 0) {
+              if (idx === 0) {
+                stepDateText = new Date(createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+              } else if (idx === 1 && (orderStatus === 'processing' || orderStatus === 'shipped' || orderStatus === 'delivered')) {
+                const procHist = trackingHistory.find(h => h.status.toLowerCase().includes('process') || h.status.toLowerCase().includes('paid') || h.status.toLowerCase().includes('confirm'));
+                if (procHist) stepDateText = new Date(procHist.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+              } else if (idx === 2 && (orderStatus === 'shipped' || orderStatus === 'delivered')) {
+                const shipHist = trackingHistory.find(h => h.status.toLowerCase().includes('ship') || h.status.toLowerCase().includes('transit'));
+                if (shipHist) stepDateText = new Date(shipHist.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+              } else if (idx === 3 && orderStatus === 'delivered') {
+                const delivHist = trackingHistory.find(h => h.status.toLowerCase().includes('deliver'));
+                if (delivHist) stepDateText = new Date(delivHist.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+              }
+            }
+
+            return (
+              <div key={step.id} className="flex flex-col items-center text-center group">
+                {/* Step Circle Icon */}
+                <div
+                  className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-300 shadow-xs ${
+                    isCompleted
+                      ? 'bg-emerald-600 text-white ring-4 ring-emerald-100 dark:ring-emerald-950/60 shadow-emerald-500/20'
+                      : isCurrent
+                      ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 ring-4 ring-neutral-200 dark:ring-neutral-700 shadow-md scale-105'
+                      : 'bg-white dark:bg-neutral-800 text-neutral-300 dark:text-neutral-600 border border-neutral-200 dark:border-neutral-700'
+                  }`}
+                >
+                  {isCompleted ? (
+                    <Check className="h-4 w-4 stroke-[3]" />
+                  ) : (
+                    <Icon className="h-4 w-4" />
+                  )}
+                </div>
+
+                {/* Step Labels */}
+                <div className="mt-2 space-y-0.5">
+                  <span className={`block text-[11px] font-bold leading-tight ${
+                    isCompleted || isCurrent
+                      ? 'text-neutral-900 dark:text-white'
+                      : 'text-neutral-400 dark:text-neutral-500'
+                  }`}>
+                    {step.label}
+                  </span>
+
+                  <span className="block text-[10px] text-neutral-400 dark:text-neutral-500 font-mono">
+                    {stepDateText || (isCurrent ? 'In Progress' : isPending ? 'Pending' : step.description)}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const OrderHistory: React.FC = () => {
   const { user, formatPrice } = useApp();
@@ -14,23 +216,70 @@ export const OrderHistory: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
   const [updatedUser, setUpdatedUser] = useState<any>(null);
+  const [toasts, setToasts] = useState<OrderStatusToastNotification[]>([]);
+  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
+  const [simulatingId, setSimulatingId] = useState<string | null>(null);
+  const lastEventTimeRef = useRef<number>(Date.now());
 
-  const loadCustomerOrders = () => {
-    setLoading(true);
-    // Fetch orders. If customer exists, filter. Otherwise fetch all for beautiful demo preview.
+  // Web Audio Chime for live notifications
+  const playChime = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.15); // A5
+
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start();
+      osc.stop(ctx.currentTime + 0.3);
+    } catch (e) {
+      // Audio autoplay policy ignored
+    }
+  };
+
+  const addOrderStatusToast = (toast: Omit<OrderStatusToastNotification, 'id'>) => {
+    const id = `toast_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`;
+    const newToast: OrderStatusToastNotification = { ...toast, id };
+
+    setToasts(prev => [newToast, ...prev].slice(0, 5));
+    playChime();
+
+    // Auto-dismiss after 8 seconds
+    setTimeout(() => {
+      removeToast(id);
+    }, 8000);
+  };
+
+  const removeToast = (id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  };
+
+  const loadCustomerOrders = (silent = false) => {
+    if (!silent) setLoading(true);
     const url = user ? `/api/orders?userId=${user.id}` : '/api/orders';
     fetch(url)
       .then(res => res.json())
       .then(data => {
         setOrders(data.items);
-        setLoading(false);
+        if (!silent) setLoading(false);
       })
       .catch(e => {
         console.error(e);
-        setLoading(false);
+        if (!silent) setLoading(false);
       });
   };
 
+  // Setup Real-time SSE Stream & Fallback Polling
   useEffect(() => {
     loadCustomerOrders();
     if (user) {
@@ -39,6 +288,73 @@ export const OrderHistory: React.FC = () => {
         .then(data => setUpdatedUser(data))
         .catch(err => console.error('Failed to load updated user profile details:', err));
     }
+
+    // 1. SSE Real-Time Connection
+    let evtSource: EventSource | null = null;
+    try {
+      evtSource = new EventSource('/api/orders/events-stream');
+      evtSource.onmessage = (e) => {
+        try {
+          const payload = JSON.parse(e.data);
+          if (payload.orderId && payload.newStatus) {
+            // Trigger toast feedback
+            addOrderStatusToast({
+              orderId: payload.orderId,
+              oldStatus: payload.oldStatus || 'processing',
+              newStatus: payload.newStatus,
+              timestamp: payload.timestamp || new Date().toISOString(),
+              message: payload.message || `Order #${payload.orderId.slice(-6).toUpperCase()} is now ${payload.newStatus.toUpperCase()}`,
+              carrier: payload.carrier,
+              trackingNumber: payload.trackingNumber
+            });
+
+            // Highlight order card & reload orders list silently
+            setHighlightedOrderId(payload.orderId);
+            setTimeout(() => setHighlightedOrderId(null), 6000);
+            loadCustomerOrders(true);
+          }
+        } catch (err) {
+          // ignore heartbeats
+        }
+      };
+    } catch (e) {
+      console.warn('SSE not supported, falling back to polling:', e);
+    }
+
+    // 2. Fallback Polling Loop (every 4 seconds)
+    const pollInterval = setInterval(async () => {
+      try {
+        const since = lastEventTimeRef.current;
+        const res = await fetch(`/api/orders/status-events?since=${since}${user ? `&userId=${user.id}` : ''}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.events && data.events.length > 0) {
+            lastEventTimeRef.current = data.serverTime || Date.now();
+            data.events.forEach((evt: any) => {
+              addOrderStatusToast({
+                orderId: evt.orderId,
+                oldStatus: evt.oldStatus || 'processing',
+                newStatus: evt.newStatus,
+                timestamp: evt.timestamp,
+                message: evt.message,
+                carrier: evt.carrier,
+                trackingNumber: evt.trackingNumber
+              });
+              setHighlightedOrderId(evt.orderId);
+              setTimeout(() => setHighlightedOrderId(null), 6000);
+            });
+            loadCustomerOrders(true);
+          }
+        }
+      } catch (err) {
+        // quiet error
+      }
+    }, 4000);
+
+    return () => {
+      if (evtSource) evtSource.close();
+      clearInterval(pollInterval);
+    };
   }, [user]);
 
   const handleCancelOrderClick = async (orderId: string) => {
@@ -47,13 +363,30 @@ export const OrderHistory: React.FC = () => {
     try {
       const res = await fetch(`/api/orders/${orderId}/cancel`, { method: 'POST' });
       if (res.ok) {
-        loadCustomerOrders();
+        loadCustomerOrders(true);
       } else {
         const data = await res.json();
         alert(data.message || 'Cannot cancel order');
       }
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  const handleSimulateBackendUpdate = async (orderId: string) => {
+    setSimulatingId(orderId);
+    try {
+      const res = await fetch(`/api/orders/${orderId}/simulate-next-status`, { method: 'POST' });
+      if (res.ok) {
+        // Server will broadcast SSE event, triggering toast & refresh automatically!
+      } else {
+        const err = await res.json();
+        alert(err.message || 'Failed to simulate status update');
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setTimeout(() => setSimulatingId(null), 600);
     }
   };
 
@@ -161,10 +494,16 @@ export const OrderHistory: React.FC = () => {
         <div className="space-y-6">
           {orders.map((ord) => {
             const isCancellable = ord.orderStatus === 'processing';
+            const isHighlighted = highlightedOrderId === ord.id;
+
             return (
               <div
                 key={ord.id}
-                className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md space-y-6"
+                className={`bg-white dark:bg-neutral-900 border rounded-3xl p-6 shadow-md space-y-6 transition-all duration-500 ${
+                  isHighlighted
+                    ? 'border-emerald-500 ring-4 ring-emerald-500/20 shadow-emerald-500/10 scale-[1.01]'
+                    : 'border-neutral-100 dark:border-neutral-800'
+                }`}
                 id={`order-block-${ord.id}`}
               >
                 {/* Header detail */}
@@ -186,7 +525,17 @@ export const OrderHistory: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex gap-2 w-full sm:w-auto">
+                  <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                    <button
+                      onClick={() => handleSimulateBackendUpdate(ord.id)}
+                      disabled={simulatingId === ord.id}
+                      title="Test live backend order status change trigger"
+                      className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${simulatingId === ord.id ? 'animate-spin' : ''}`} />
+                      <span>Simulate Update</span>
+                    </button>
+
                     <button
                       onClick={() => setSelectedInvoiceOrder(ord)}
                       className="flex-1 sm:flex-initial px-3 py-1.5 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-xs font-bold text-neutral-700 dark:text-neutral-300 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer"
@@ -207,40 +556,8 @@ export const OrderHistory: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Tracking Stepper */}
-                <div className="space-y-3">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-neutral-400 font-semibold flex items-center gap-1">
-                      <Truck className="h-3.5 w-3.5 text-neutral-500" />
-                      Shipping Carrier: {ord.trackingCarrier || 'Standard Delivery'}
-                    </span>
-                    <span className="font-mono font-bold text-neutral-800 dark:text-neutral-200">
-                      Tracking: {ord.trackingNumber || 'Unassigned'}
-                    </span>
-                  </div>
-
-                  {/* Horizontal visual stepper lines */}
-                  <div className="grid grid-cols-4 gap-2 pt-2">
-                    {['processing', 'shipped', 'delivered'].map((st, idx, arr) => {
-                      const stages = ['processing', 'shipped', 'delivered', 'cancelled', 'returned'];
-                      const currentStageIdx = stages.indexOf(ord.orderStatus);
-                      const isCompleted = ord.orderStatus === 'cancelled' || ord.orderStatus === 'returned'
-                        ? false
-                        : idx <= currentStageIdx;
-
-                      let stageLabel = st;
-                      if (ord.orderStatus === 'cancelled' && idx === 0) stageLabel = 'cancelled';
-                      if (ord.orderStatus === 'returned' && idx === 2) stageLabel = 'returned';
-
-                      return (
-                        <div key={st} className="space-y-1 text-center">
-                          <div className={`h-1.5 rounded-full ${isCompleted || ord.orderStatus === 'cancelled' ? 'bg-neutral-900 dark:bg-white' : 'bg-neutral-100 dark:bg-neutral-800'}`} />
-                          <span className="block text-[9px] font-black tracking-widest uppercase font-mono text-neutral-400 capitalize">{stageLabel}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                {/* Visual Order Progress Bar */}
+                <OrderProgressBar order={ord} />
 
                 {/* Items detail list */}
                 <div className="space-y-3 pt-2">
@@ -390,6 +707,81 @@ export const OrderHistory: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Live Order Status Toast Notifications Floating Container */}
+      <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 max-w-sm w-full px-4 pointer-events-none" id="order-toast-notifications">
+        {toasts.map((toast) => {
+          const isDelivered = toast.newStatus === 'delivered';
+          const isShipped = toast.newStatus === 'shipped';
+          const isCancelled = toast.newStatus === 'cancelled';
+
+          return (
+            <div
+              key={toast.id}
+              className={`pointer-events-auto p-4 rounded-2xl shadow-2xl border backdrop-blur-md transition-all duration-300 transform translate-y-0 flex gap-3 items-start animate-in fade-in slide-in-from-bottom-5 ${
+                isDelivered
+                  ? 'bg-emerald-950/95 text-emerald-100 border-emerald-500/50 shadow-emerald-950/50'
+                  : isShipped
+                  ? 'bg-blue-950/95 text-blue-100 border-blue-500/50 shadow-blue-950/50'
+                  : isCancelled
+                  ? 'bg-red-950/95 text-red-100 border-red-500/50 shadow-red-950/50'
+                  : 'bg-neutral-900/95 text-neutral-100 border-amber-500/50 shadow-black/80'
+              }`}
+            >
+              <div className={`p-2 rounded-xl shrink-0 ${
+                isDelivered ? 'bg-emerald-500/20 text-emerald-400' :
+                isShipped ? 'bg-blue-500/20 text-blue-400' :
+                isCancelled ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'
+              }`}>
+                {isDelivered ? <Home className="h-5 w-5" /> :
+                 isShipped ? <Truck className="h-5 w-5" /> :
+                 isCancelled ? <XCircle className="h-5 w-5" /> : <Package className="h-5 w-5" />}
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1">
+                    <Bell className="h-3 w-3 animate-pulse text-amber-400" />
+                    Live Backend Event
+                  </span>
+                  <span className="text-[10px] opacity-60 font-mono">
+                    {new Date(toast.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                  </span>
+                </div>
+
+                <p className="text-xs font-bold leading-snug">
+                  {toast.message}
+                </p>
+
+                <div className="flex items-center gap-2 pt-1 text-[11px]">
+                  <span className="opacity-75 font-mono text-[10px]">
+                    Ref: #{toast.orderId.slice(-6).toUpperCase()}
+                  </span>
+                  <span>•</span>
+                  <button
+                    onClick={() => {
+                      const el = document.getElementById(`order-block-${toast.orderId}`);
+                      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }}
+                    className="text-amber-300 hover:text-amber-200 underline font-bold flex items-center gap-0.5 cursor-pointer"
+                  >
+                    View Card
+                    <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+
+              <button
+                onClick={() => removeToast(toast.id)}
+                className="text-neutral-400 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                title="Dismiss"
+              >
+                <XCircle className="h-4 w-4" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };

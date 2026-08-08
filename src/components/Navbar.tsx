@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { useApp, Currency, Language } from '../context/AppContext';
-import { Search, ShoppingCart, Heart, LogIn, LogOut, Sun, Moon, Globe, Grid, Award, User, ShoppingBag, Package, Sparkles } from 'lucide-react';
+import { Search, ShoppingCart, Heart, LogIn, LogOut, Sun, Moon, Globe, Grid, Award, User, ShoppingBag, Package, Sparkles, ArrowLeftRight } from 'lucide-react';
 
 interface NavbarProps {
   onOpenAuth: () => void;
@@ -28,7 +28,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
     setView,
     searchQuery,
     setSearchQuery,
-    t
+    t,
+    compareList,
+    openCompareModal
   } = useApp();
 
   const [profileOpen, setProfileOpen] = useState(false);
@@ -164,6 +166,21 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
               id="btn-copilot-toggle"
             >
               <Sparkles className="h-4 w-4 animate-pulse" />
+            </button>
+
+            {/* Product Comparison Button */}
+            <button
+              onClick={() => openCompareModal()}
+              className="p-2 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-full transition-colors relative cursor-pointer"
+              title="Compare Specifications"
+              id="btn-compare-modal"
+            >
+              <ArrowLeftRight className="h-4 w-4" />
+              {compareList.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 bg-amber-500 text-slate-950 font-sans font-bold text-[9px] h-4 w-4 rounded-full flex items-center justify-center border border-white dark:border-neutral-900">
+                  {compareList.length}
+                </span>
+              )}
             </button>
 
             {/* Wishlist Button */}

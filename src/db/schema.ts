@@ -1,11 +1,12 @@
 import { relations } from 'drizzle-orm';
-import { integer, pgTable, text, timestamp, doublePrecision } from 'drizzle-orm/pg-core';
+import { boolean, integer, pgTable, text, timestamp, doublePrecision } from 'drizzle-orm/pg-core';
 
 // Define the 'users' table
 export const users = pgTable('users', {
   id: text('id').primaryKey(), // We use the user's ID/UID directly
   name: text('name').notNull(),
   email: text('email').notNull().unique(),
+  password: text('password').default('customer123'),
   role: text('role').notNull().default('customer'), // 'customer' | 'seller' | 'admin'
   avatar: text('avatar'),
   phone: text('phone'),
@@ -36,6 +37,19 @@ export const products = pgTable('products', {
   shippingInfo: text('shipping_info'), // JSON serialized string
   sellerId: text('seller_id'),
   videoUrl: text('video_url'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// Define the 'product_media' table
+export const productMedia = pgTable('product_media', {
+  id: text('id').primaryKey(),
+  productId: text('product_id').notNull(),
+  mediaType: text('media_type').notNull(), // 'image' | 'video' | '3d_model'
+  fileName: text('file_name').notNull(),
+  mediaUrl: text('media_url').notNull(),
+  thumbnailUrl: text('thumbnail_url'),
+  displayOrder: integer('display_order').default(0).notNull(),
+  isPrimary: boolean('is_primary').default(false).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -79,6 +93,17 @@ export const usersRelations = relations(users, ({ many }) => ({
   orders: many(orders),
   paymentsAsBuyer: many(payments, { relationName: 'buyerPayments' }),
   paymentsAsSeller: many(payments, { relationName: 'sellerPayments' }),
+}));
+
+export const productsRelations = relations(products, ({ many }) => ({
+  media: many(productMedia),
+}));
+
+export const productMediaRelations = relations(productMedia, ({ one }) => ({
+  product: one(products, {
+    fields: [productMedia.productId],
+    references: [products.id],
+  }),
 }));
 
 export const ordersRelations = relations(orders, ({ one, many }) => ({

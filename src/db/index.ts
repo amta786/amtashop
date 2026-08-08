@@ -46,30 +46,61 @@ export const initPools = () => {
     });
   }
 
-  // 2. Create the primary pool if defined and different from the backup
-  const customHost = process.env.SQL_HOST;
-  const isSupabase = customHost && customHost.includes('supabase');
-  const hasSupabasePassword = process.env.SUPABASE_DB_PASSWORD && process.env.SUPABASE_DB_PASSWORD.trim() !== "";
+  // 2. Create the primary pool if DATABASE_URL, SQL_HOST, or SUPABASE_URL is provided
+  let customHost = process.env.SQL_HOST;
+  const databaseUrl = process.env.DATABASE_URL;
+  const supabaseUrl = process.env.SUPABASE_URL;
+
+  let dbUser = process.env.SQL_USER || process.env.SQL_ADMIN_USER || 'postgres';
+  let dbPassword = process.env.SUPABASE_DB_PASSWORD || process.env.SQL_PASSWORD || process.env.SQL_ADMIN_PASSWORD || '';
+  let dbName = process.env.SQL_DB_NAME || 'postgres';
+  let dbPort = process.env.SQL_PORT ? parseInt(process.env.SQL_PORT, 10) : 5432;
+
+  if (databaseUrl && databaseUrl.trim() !== '') {
+    try {
+      const parsed = new URL(databaseUrl.trim());
+      customHost = parsed.hostname;
+      if (parsed.port) dbPort = parseInt(parsed.port, 10);
+      if (parsed.username) dbUser = decodeURIComponent(parsed.username);
+      if (parsed.password) dbPassword = decodeURIComponent(parsed.password);
+      if (parsed.pathname && parsed.pathname.length > 1) dbName = parsed.pathname.substring(1);
+    } catch (e) {
+      console.error('[PostgreSQL] Error parsing DATABASE_URL:', e);
+    }
+  } else if (!customHost && supabaseUrl) {
+    const cleanedUrl = supabaseUrl.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (cleanedUrl.includes('supabase')) {
+      const projectRef = cleanedUrl.replace(/\.supabase\.co$/, '').replace(/^(api\.|app\.|db\.)?/, '');
+      customHost = `db.${projectRef}.supabase.co`;
+    } else {
+      customHost = cleanedUrl;
+    }
+  }
+
+  const isSupabase = Boolean(
+    (customHost && customHost.includes('supabase')) || 
+    (databaseUrl && databaseUrl.includes('supabase')) || 
+    supabaseUrl
+  );
+  const hasSupabasePassword = Boolean(dbPassword && dbPassword.trim() !== '');
   
-  const hasPrimary = customHost && customHost !== systemSqlHost;
+  const hasPrimary = Boolean(customHost && customHost !== systemSqlHost);
 
   if (hasPrimary) {
     if (isSupabase && !hasSupabasePassword) {
-      console.warn('[Supabase Setup] SUPABASE_DB_PASSWORD is not set or empty in .env. Automatically falling back to platform-provided Google Cloud SQL database.');
+      console.warn('[Supabase Setup] SUPABASE_DB_PASSWORD / DATABASE_URL password is not set or empty in .env. Automatically falling back to platform-provided Google Cloud SQL database.');
       activePool = backupPool;
       return;
     }
 
-    const dbPassword = isSupabase ? process.env.SUPABASE_DB_PASSWORD : (process.env.SQL_PASSWORD || process.env.SQL_ADMIN_PASSWORD);
-
     primaryPool = new Pool({
       host: customHost,
-      user: process.env.SQL_USER || 'postgres',
+      user: dbUser,
       password: dbPassword,
-      database: process.env.SQL_DB_NAME || 'postgres',
-      port: process.env.SQL_PORT ? parseInt(process.env.SQL_PORT, 10) : 5432,
+      database: dbName,
+      port: dbPort,
       ssl: isSupabase ? { rejectUnauthorized: false } : false,
-      connectionTimeoutMillis: 5000, // Short timeout for fast fallback
+      connectionTimeoutMillis: 10000,
     });
 
     primaryPool.on('error', (err: any) => {
@@ -144,4 +175,107 @@ export const createPool = () => poolProxy;
 
 // Initialize Drizzle with the proxy pool and schema
 export const db = drizzle(poolProxy as any, { schema });
+
+// Auto-initialize schema (CREATE TABLE IF NOT EXISTS) for primary database / Supabase
+export const ensureDatabaseSchema = async () => {
+  try {
+    initPools();
+    console.log('[PostgreSQL] Initializing database schema and verifying tables...');
+    
+    await (poolProxy as any).query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        password TEXT DEFAULT 'customer123',
+        role TEXT NOT NULL DEFAULT 'customer',
+        avatar TEXT,
+        phone TEXT,
+        addresses TEXT,
+        total_spent DOUBLE PRECISION NOT NULL DEFAULT 0,
+        total_earned DOUBLE PRECISION NOT NULL DEFAULT 0,
+        loyalty_tier TEXT NOT NULL DEFAULT 'Bronze',
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS password TEXT DEFAULT 'customer123';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS total_spent DOUBLE PRECISION NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS total_earned DOUBLE PRECISION NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS loyalty_tier TEXT NOT NULL DEFAULT 'Bronze';
+
+      CREATE TABLE IF NOT EXISTS products (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        images TEXT NOT NULL,
+        price DOUBLE PRECISION NOT NULL,
+        discount DOUBLE PRECISION NOT NULL DEFAULT 0,
+        category TEXT NOT NULL,
+        brand TEXT NOT NULL,
+        sku TEXT NOT NULL,
+        stock INTEGER NOT NULL,
+        rating DOUBLE PRECISION NOT NULL DEFAULT 0,
+        reviews_count INTEGER NOT NULL DEFAULT 0,
+        tags TEXT,
+        specifications TEXT,
+        variants TEXT,
+        shipping_info TEXT,
+        seller_id TEXT,
+        video_url TEXT,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS seller_id TEXT;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS video_url TEXT;
+
+      CREATE TABLE IF NOT EXISTS product_media (
+        id TEXT PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        media_url TEXT NOT NULL,
+        thumbnail_url TEXT,
+        display_order INTEGER NOT NULL DEFAULT 0,
+        is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS orders (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        guest_email TEXT,
+        items TEXT NOT NULL,
+        shipping_address TEXT NOT NULL,
+        billing_address TEXT NOT NULL,
+        payment_method TEXT NOT NULL,
+        payment_status TEXT NOT NULL,
+        order_status TEXT NOT NULL,
+        coupon_applied TEXT,
+        discount_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+        tax_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+        shipping_cost DOUBLE PRECISION NOT NULL DEFAULT 0,
+        total_amount DOUBLE PRECISION NOT NULL,
+        tracking_number TEXT,
+        tracking_carrier TEXT,
+        tracking_history TEXT,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS payments (
+        id TEXT PRIMARY KEY,
+        order_id TEXT NOT NULL,
+        buyer_id TEXT,
+        seller_id TEXT,
+        amount DOUBLE PRECISION NOT NULL,
+        commission_rate DOUBLE PRECISION NOT NULL DEFAULT 10,
+        buyer_cashback DOUBLE PRECISION NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `);
+    console.log('[PostgreSQL] Database schema initialized and verified successfully.');
+  } catch (err: any) {
+    console.error('[PostgreSQL] Error in ensureDatabaseSchema:', err.message || err);
+  }
+};
 

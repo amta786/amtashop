@@ -6,16 +6,17 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { Heart, ShoppingBag, Star, Percent } from 'lucide-react';
+import { Heart, ShoppingBag, Star, Percent, ArrowLeftRight } from 'lucide-react';
 
 interface ProductCardProps {
   product: Product;
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
-  const { wishlist, toggleWishlist, addToCart, formatPrice, setView } = useApp();
+  const { wishlist, toggleWishlist, addToCart, formatPrice, setView, compareList, toggleCompare } = useApp();
 
   const isStarred = wishlist.includes(product.id);
+  const isCompared = compareList.includes(product.id);
   const finalPrice = product.price * (1 - product.discount / 100);
 
   const handleAddToCartClick = (e: React.MouseEvent) => {
@@ -35,6 +36,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
   const handleWishlistClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     toggleWishlist(product.id);
+  };
+
+  const handleCompareClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    toggleCompare(product.id);
   };
 
   return (
@@ -60,18 +66,34 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
           </div>
         )}
 
-        {/* Wishlist Button */}
-        <button
-          onClick={handleWishlistClick}
-          className={`absolute top-3 right-3 p-2 rounded-full border shadow-xs transition-all duration-300 cursor-pointer ${
-            isStarred
-              ? 'bg-red-50 dark:bg-red-950/20 text-red-500 border-red-200 dark:border-red-900/50 scale-110'
-              : 'bg-white/80 dark:bg-neutral-900/80 text-neutral-500 hover:text-neutral-950 dark:hover:text-white border-white/40 dark:border-neutral-800'
-          }`}
-          title="Add to Wishlist"
-        >
-          <Heart className={`h-4 w-4 ${isStarred ? 'fill-current' : ''}`} />
-        </button>
+        {/* Action Badges on Top Right */}
+        <div className="absolute top-3 right-3 flex items-center gap-1.5">
+          {/* Compare Button */}
+          <button
+            onClick={handleCompareClick}
+            className={`p-2 rounded-full border shadow-xs transition-all duration-300 cursor-pointer ${
+              isCompared
+                ? 'bg-amber-500 text-slate-950 border-amber-400 scale-110 font-bold'
+                : 'bg-white/80 dark:bg-neutral-900/80 text-neutral-500 hover:text-neutral-950 dark:hover:text-white border-white/40 dark:border-neutral-800'
+            }`}
+            title={isCompared ? 'Remove from Compare' : 'Add to Compare'}
+          >
+            <ArrowLeftRight className="h-4 w-4" />
+          </button>
+
+          {/* Wishlist Button */}
+          <button
+            onClick={handleWishlistClick}
+            className={`p-2 rounded-full border shadow-xs transition-all duration-300 cursor-pointer ${
+              isStarred
+                ? 'bg-red-50 dark:bg-red-950/20 text-red-500 border-red-200 dark:border-red-900/50 scale-110'
+                : 'bg-white/80 dark:bg-neutral-900/80 text-neutral-500 hover:text-neutral-950 dark:hover:text-white border-white/40 dark:border-neutral-800'
+            }`}
+            title="Add to Wishlist"
+          >
+            <Heart className={`h-4 w-4 ${isStarred ? 'fill-current' : ''}`} />
+          </button>
+        </div>
       </div>
 
       {/* Info details */}

@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1106.0",
     "@google/genai": "^2.4.0",
     "@livekit/components-react": "^2.9.23",
     "@tailwindcss/vite": "^4.1.14",

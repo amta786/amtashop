@@ -18,6 +18,8 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { SellerDashboard } from './components/SellerDashboard';
 import { OrderHistory } from './components/OrderHistory';
 import { InnovationHub } from './components/InnovationHub';
+import { ProductComparisonModal } from './components/ProductComparisonModal';
+import { CompareFloatingBar } from './components/CompareFloatingBar';
 import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldCheck, CreditCard, Lock } from 'lucide-react';
 
 export default function App() {
@@ -284,6 +286,12 @@ export default function App() {
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
       />
+
+      {/* Global Product Comparison Modal */}
+      <ProductComparisonModal />
+
+      {/* Global Compare Floating Dock */}
+      <CompareFloatingBar />
     </div>
   );
 }

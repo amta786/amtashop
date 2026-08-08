@@ -39,6 +39,14 @@ interface AppContextType {
   addBargainComment: (offerId: string, sender: 'customer' | 'seller' | 'system', senderName: string, text: string) => void;
   updateBargainStatus: (offerId: string, status: 'accepted' | 'rejected' | 'countered', counterPrice?: number) => void;
   
+  // Product Compare State
+  compareList: string[];
+  toggleCompare: (productId: string) => void;
+  clearCompare: () => void;
+  isCompareOpen: boolean;
+  setIsCompareOpen: (open: boolean) => void;
+  openCompareModal: (prodId1?: string, prodId2?: string) => void;
+
   // Translation
   t: (key: string) => string;
   
@@ -371,6 +379,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  // Compare Products State
+  const [compareList, setCompareList] = useState<string[]>([]);
+  const [isCompareOpen, setIsCompareOpen] = useState<boolean>(false);
+
+  const toggleCompare = (productId: string) => {
+    setCompareList(prev => {
+      if (prev.includes(productId)) {
+        return prev.filter(id => id !== productId);
+      } else {
+        if (prev.length >= 4) {
+          return [...prev.slice(1), productId];
+        }
+        return [...prev, productId];
+      }
+    });
+  };
+
+  const clearCompare = () => {
+    setCompareList([]);
+  };
+
+  const openCompareModal = (prodId1?: string, prodId2?: string) => {
+    if (prodId1 || prodId2) {
+      setCompareList(prev => {
+        const next = [...prev];
+        if (prodId1 && !next.includes(prodId1)) next.push(prodId1);
+        if (prodId2 && !next.includes(prodId2)) next.push(prodId2);
+        return next;
+      });
+    }
+    setIsCompareOpen(true);
+  };
+
   // Initialize state from localstorage
   useEffect(() => {
     const savedUser = localStorage.getItem('eco_user');
@@ -616,7 +657,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBargainOffers,
         addBargainOffer,
         addBargainComment,
-        updateBargainStatus
+        updateBargainStatus,
+        compareList,
+        toggleCompare,
+        clearCompare,
+        isCompareOpen,
+        setIsCompareOpen,
+        openCompareModal
       }}
     >
       {children}

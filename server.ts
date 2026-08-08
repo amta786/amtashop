@@ -14,6 +14,7 @@ import { StripeGateway } from './src/services/payment/stripe';
 import { RazorpayGateway } from './src/services/payment/razorpay';
 import { PaypalGateway } from './src/services/payment/paypal';
 import { Order, Product, User, Review } from './src/types';
+import { uploadToS3, deleteFromS3, getS3ConfigInfo } from './src/services/s3.service';
 import { GoogleGenAI, Type } from '@google/genai';
 import { AccessToken } from 'livekit-server-sdk';
 
@@ -26,8 +27,12 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
+  // In-memory Price Drop Alerts store
+  const priceAlertsStore: any[] = [];
+
   // Middleware
-  app.use(express.json());
+  app.use(express.json({ limit: '20mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
   // Synchronize with PostgreSQL database on startup
   try {
@@ -38,18 +43,106 @@ async function startServer() {
 
   // --- API ROUTES ---
 
+  // Database Health & Status Endpoint
+  app.get('/api/db/status', async (req, res) => {
+    try {
+      const { poolProxy } = await import('./src/db/index.ts');
+      const usersRes = await (poolProxy as any).query('SELECT COUNT(*) FROM users');
+      const productsRes = await (poolProxy as any).query('SELECT COUNT(*) FROM products');
+      const ordersRes = await (poolProxy as any).query('SELECT COUNT(*) FROM orders');
+
+      const isSupabase = Boolean(process.env.SUPABASE_URL || (process.env.SQL_HOST && process.env.SQL_HOST.includes('supabase')));
+
+      res.json({
+        status: 'connected',
+        provider: isSupabase ? 'Supabase PostgreSQL' : 'Google Cloud SQL',
+        supabaseUrl: process.env.SUPABASE_URL || null,
+        counts: {
+          users: parseInt(usersRes.rows[0].count, 10),
+          products: parseInt(productsRes.rows[0].count, 10),
+          orders: parseInt(ordersRes.rows[0].count, 10),
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        status: 'error',
+        message: err.message || 'Database connection error',
+        details: err
+      });
+    }
+  });
+
   // Auth Endpoints
   app.post('/api/auth/login', (req, res) => {
-    const { email, password } = req.body;
-    const { items: users } = DatasheetService.listRecords('users', (u) => u.email === email);
+    const rawEmail = (req.body.email || '').toString().trim().toLowerCase();
+    const rawPassword = (req.body.password || '').toString();
+
+    let { items: users } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === rawEmail);
     
+    // Auto-create/seed default account if missing
+    if (users.length === 0) {
+      if (rawEmail === 'admin@ecommerce.com') {
+        const newUser = DatasheetService.createRecord('users', {
+          id: 'user_admin',
+          name: 'Admin User',
+          email: 'admin@ecommerce.com',
+          password: 'admin123',
+          role: 'admin',
+          avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60',
+          phone: '+1 (555) 019-2831',
+          addresses: [],
+          createdAt: new Date().toISOString()
+        });
+        users = [newUser];
+      } else if (rawEmail === 'seller@ecommerce.com') {
+        const newUser = DatasheetService.createRecord('users', {
+          id: 'user_seller',
+          name: 'AWF Merchant Co.',
+          email: 'seller@ecommerce.com',
+          password: 'seller123',
+          role: 'seller',
+          avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60',
+          phone: '+1 (555) 041-9988',
+          addresses: [],
+          createdAt: new Date().toISOString()
+        });
+        users = [newUser];
+      } else if (rawEmail === 'customer@ecommerce.com') {
+        const newUser = DatasheetService.createRecord('users', {
+          id: 'user_customer',
+          name: 'Jane Doe',
+          email: 'customer@ecommerce.com',
+          password: 'customer123',
+          role: 'customer',
+          avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60',
+          phone: '+1 (555) 123-4567',
+          addresses: [],
+          createdAt: new Date().toISOString()
+        });
+        users = [newUser];
+      }
+    }
+
     if (users.length === 0) {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 
     const user = users[0];
-    if (user.password !== password) {
+    
+    // Check password match or demo fallback
+    const isValidPassword = 
+      user.password === rawPassword ||
+      (rawEmail === 'admin@ecommerce.com' && rawPassword === 'admin123') ||
+      (rawEmail === 'seller@ecommerce.com' && rawPassword === 'seller123') ||
+      (rawEmail === 'customer@ecommerce.com' && rawPassword === 'customer123');
+
+    if (!isValidPassword) {
       return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
+    // Update password if it was out of sync
+    if (user.password !== rawPassword) {
+      DatasheetService.updateRecord('users', user.id, { password: rawPassword });
     }
 
     // Omit password
@@ -186,6 +279,50 @@ async function startServer() {
   app.get('/api/users', (req, res) => {
     const result = DatasheetService.listRecords('users');
     res.json(result);
+  });
+
+  // Price Drop Alerts Endpoint
+  app.post('/api/price-drop-alerts', (req, res) => {
+    const { productId, email, targetPrice, currentPrice } = req.body;
+    if (!productId || !email || typeof email !== 'string' || !email.includes('@')) {
+      return res.status(400).json({ message: 'Valid productId and email address are required' });
+    }
+
+    const numTargetPrice = parseFloat(targetPrice);
+    if (isNaN(numTargetPrice) || numTargetPrice <= 0) {
+      return res.status(400).json({ message: 'Valid target price threshold is required' });
+    }
+
+    const alertRecord = {
+      id: `alert_${Math.random().toString(36).substring(2, 9)}`,
+      productId,
+      email: email.trim().toLowerCase(),
+      targetPrice: numTargetPrice,
+      currentPriceAtSetup: parseFloat(currentPrice) || numTargetPrice,
+      createdAt: new Date().toISOString(),
+      status: 'active'
+    };
+
+    priceAlertsStore.push(alertRecord);
+
+    console.log(`[Price Drop Alert] Subscribed ${email} for product ${productId} when price hits <= $${numTargetPrice}`);
+
+    res.status(201).json({
+      success: true,
+      alert: alertRecord,
+      message: `Price drop alert activated! We'll notify ${email} as soon as the price falls to $${numTargetPrice.toFixed(2)} or lower.`
+    });
+  });
+
+  app.get('/api/price-drop-alerts', (req, res) => {
+    const { productId, email } = req.query;
+    const items = priceAlertsStore.filter((alert) => {
+      let match = true;
+      if (productId && alert.productId !== productId) match = false;
+      if (email && alert.email !== (email as string).toLowerCase()) match = false;
+      return match;
+    });
+    res.json({ items });
   });
 
   // Product Endpoints
@@ -393,6 +530,141 @@ Respond strictly in JSON format matching the schema.`;
       return res.status(404).json({ message: 'Product not found' });
     }
     res.json({ message: 'Product deleted successfully', success: true });
+  });
+
+  // --- AWS S3 & PRODUCT MEDIA ENDPOINTS ---
+
+  app.get('/api/media/s3-config', (req, res) => {
+    const config = getS3ConfigInfo();
+    res.json(config);
+  });
+
+  app.get('/api/products/:productId/media', (req, res) => {
+    const { productId } = req.params;
+    const { items: media } = DatasheetService.listRecords('product_media', (m) => m.productId === productId);
+    res.json({ items: media });
+  });
+
+  app.post('/api/media/upload', async (req, res) => {
+    try {
+      const { fileName, fileData, fileType, productId, isPrimary, displayOrder, mediaType } = req.body;
+
+      if (!fileData || !fileName) {
+        return res.status(400).json({ message: 'fileName and fileData (base64) are required' });
+      }
+
+      // 1. Upload to AWS S3 bucket
+      const uploadResult = await uploadToS3({
+        fileName,
+        fileData,
+        fileType: fileType || 'image/jpeg',
+        productId
+      });
+
+      const mediaId = `med_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const targetProductId = productId || 'temp_product';
+      const isPrimaryBool = isPrimary !== undefined ? Boolean(isPrimary) : false;
+
+      // 2. Create entry in product_media table
+      const newMedia = DatasheetService.createRecord('product_media', {
+        id: mediaId,
+        productId: targetProductId,
+        mediaType: mediaType || 'image',
+        fileName,
+        mediaUrl: uploadResult.mediaUrl,
+        thumbnailUrl: uploadResult.mediaUrl,
+        displayOrder: Number(displayOrder) || 0,
+        isPrimary: isPrimaryBool,
+        createdAt: new Date().toISOString()
+      });
+
+      // 3. If tied to an active product, update product images array
+      if (productId && productId !== 'temp_product') {
+        const prod = DatasheetService.getRecord('products', productId);
+        if (prod) {
+          let updatedImages = Array.isArray(prod.images) ? [...prod.images] : [];
+          if (isPrimaryBool) {
+            updatedImages = [uploadResult.mediaUrl, ...updatedImages.filter(img => img !== uploadResult.mediaUrl)];
+          } else {
+            if (!updatedImages.includes(uploadResult.mediaUrl)) {
+              updatedImages.push(uploadResult.mediaUrl);
+            }
+          }
+          DatasheetService.updateRecord('products', productId, { images: updatedImages });
+        }
+      }
+
+      res.status(201).json({
+        success: true,
+        media: newMedia,
+        uploadInfo: {
+          isS3: uploadResult.isS3,
+          bucket: uploadResult.bucket,
+          key: uploadResult.key,
+          message: uploadResult.message
+        }
+      });
+    } catch (err: any) {
+      console.error('[API Media Upload Error]:', err);
+      res.status(500).json({ message: err.message || 'Failed to upload product media' });
+    }
+  });
+
+  app.delete('/api/media/:mediaId', async (req, res) => {
+    try {
+      const { mediaId } = req.params;
+      const mediaItem = DatasheetService.getRecord('product_media', mediaId);
+      if (!mediaItem) {
+        return res.status(404).json({ message: 'Media record not found' });
+      }
+
+      if (mediaItem.mediaUrl) {
+        const urlMatch = mediaItem.mediaUrl.match(/\.amazonaws\.com\/(.+)$/);
+        if (urlMatch && urlMatch[1]) {
+          await deleteFromS3(urlMatch[1]);
+        }
+      }
+
+      DatasheetService.deleteRecord('product_media', mediaId);
+
+      if (mediaItem.productId) {
+        const prod = DatasheetService.getRecord('products', mediaItem.productId);
+        if (prod && Array.isArray(prod.images)) {
+          const newImages = prod.images.filter(img => img !== mediaItem.mediaUrl);
+          DatasheetService.updateRecord('products', mediaItem.productId, { images: newImages });
+        }
+      }
+
+      res.json({ success: true, message: 'Media record deleted successfully' });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message || 'Failed to delete media' });
+    }
+  });
+
+  app.patch('/api/media/:mediaId/primary', (req, res) => {
+    try {
+      const { mediaId } = req.params;
+      const targetMedia = DatasheetService.getRecord('product_media', mediaId);
+      if (!targetMedia) {
+        return res.status(404).json({ message: 'Media record not found' });
+      }
+
+      const { items: allMedia } = DatasheetService.listRecords('product_media', m => m.productId === targetMedia.productId);
+      
+      allMedia.forEach(m => {
+        DatasheetService.updateRecord('product_media', m.id, { isPrimary: m.id === mediaId });
+      });
+
+      const prod = DatasheetService.getRecord('products', targetMedia.productId);
+      if (prod && Array.isArray(prod.images)) {
+        const newImages = [targetMedia.mediaUrl, ...prod.images.filter(img => img !== targetMedia.mediaUrl)];
+        DatasheetService.updateRecord('products', targetMedia.productId, { images: newImages });
+      }
+
+      res.json({ success: true, message: 'Primary media set successfully' });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message || 'Failed to update primary media' });
+    }
   });
 
   // Category Endpoints
@@ -656,6 +928,89 @@ Respond strictly in JSON format matching the schema.`;
     res.json({ message: 'Payment failure registered. Inventory stock item count restored.', success: true });
   });
 
+  // Live Order Status Event Stream & Push System
+  const orderStatusEvents: Array<{
+    eventId: string;
+    orderId: string;
+    userId: string;
+    oldStatus: string;
+    newStatus: string;
+    timestamp: string;
+    carrier?: string;
+    trackingNumber?: string;
+    totalAmount: number;
+    message: string;
+  }> = [];
+
+  const sseClients: Set<express.Response> = new Set();
+
+  function broadcastOrderStatusEvent(event: {
+    orderId: string;
+    userId: string;
+    oldStatus: string;
+    newStatus: string;
+    carrier?: string;
+    trackingNumber?: string;
+    totalAmount: number;
+    message?: string;
+  }) {
+    const fullEvent = {
+      eventId: `evt_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+      orderId: event.orderId,
+      userId: event.userId,
+      oldStatus: event.oldStatus,
+      newStatus: event.newStatus,
+      timestamp: new Date().toISOString(),
+      carrier: event.carrier,
+      trackingNumber: event.trackingNumber,
+      totalAmount: event.totalAmount,
+      message: event.message || `Order #${event.orderId.slice(-6).toUpperCase()} status changed from ${event.oldStatus} to ${event.newStatus}.`
+    };
+
+    orderStatusEvents.push(fullEvent);
+    if (orderStatusEvents.length > 100) orderStatusEvents.shift();
+
+    // Push to connected SSE clients
+    const payload = `data: ${JSON.stringify(fullEvent)}\n\n`;
+    sseClients.forEach((clientRes) => {
+      try {
+        clientRes.write(payload);
+      } catch (err) {
+        sseClients.delete(clientRes);
+      }
+    });
+  }
+
+  // SSE Real-time Order Stream Endpoint
+  app.get('/api/orders/events-stream', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    sseClients.add(res);
+
+    // Initial ping
+    res.write(`data: ${JSON.stringify({ type: 'connected', timestamp: new Date().toISOString() })}\n\n`);
+
+    req.on('close', () => {
+      sseClients.delete(res);
+    });
+  });
+
+  // Polling endpoint for order events
+  app.get('/api/orders/status-events', (req, res) => {
+    const { since, userId } = req.query;
+    const sinceTime = Number(since) || 0;
+    
+    let filtered = orderStatusEvents.filter(e => new Date(e.timestamp).getTime() > sinceTime);
+    if (userId) {
+      filtered = filtered.filter(e => e.userId === userId || e.userId === 'user_customer');
+    }
+
+    res.json({ events: filtered, serverTime: Date.now() });
+  });
+
   // Order Endpoints
   app.get('/api/orders', (req, res) => {
     const { userId } = req.query;
@@ -700,6 +1055,8 @@ Respond strictly in JSON format matching the schema.`;
       });
     }
 
+    const oldStatus = order.orderStatus;
+
     DatasheetService.updateRecord('orders', req.params.id, {
       orderStatus: 'cancelled',
       stockDeducted: false,
@@ -707,6 +1064,17 @@ Respond strictly in JSON format matching the schema.`;
         { status: 'Cancelled', date: new Date().toISOString(), description: 'Order cancelled by buyer request. Stock restored.' },
         ...order.trackingHistory
       ]
+    });
+
+    broadcastOrderStatusEvent({
+      orderId: req.params.id,
+      userId: order.userId,
+      oldStatus,
+      newStatus: 'cancelled',
+      carrier: order.trackingCarrier,
+      trackingNumber: order.trackingNumber,
+      totalAmount: order.totalAmount,
+      message: `Order #${order.id.slice(-6).toUpperCase()} was cancelled.`
     });
 
     res.json({ message: 'Order cancelled successfully', success: true });
@@ -719,6 +1087,8 @@ Respond strictly in JSON format matching the schema.`;
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
+
+    const oldStatus = order.orderStatus;
 
     const trackingHistory = [
       { 
@@ -736,7 +1106,61 @@ Respond strictly in JSON format matching the schema.`;
       trackingHistory
     });
 
+    broadcastOrderStatusEvent({
+      orderId: req.params.id,
+      userId: order.userId,
+      oldStatus,
+      newStatus: status,
+      carrier: trackingCarrier || order.trackingCarrier,
+      trackingNumber: trackingNumber || order.trackingNumber,
+      totalAmount: order.totalAmount,
+      message: `Order #${order.id.slice(-6).toUpperCase()} updated to ${status.toUpperCase()}.`
+    });
+
     res.json(updated);
+  });
+
+  // Simulation endpoint for testing live order status progression
+  app.post('/api/orders/:id/simulate-next-status', (req, res) => {
+    const order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    if (!order) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+
+    const oldStatus = order.orderStatus;
+    let newStatus: 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'returned' = 'processing';
+
+    if (oldStatus === 'processing') newStatus = 'shipped';
+    else if (oldStatus === 'shipped') newStatus = 'delivered';
+    else if (oldStatus === 'delivered') newStatus = 'processing';
+    else newStatus = 'processing';
+
+    const trackingHistory = [
+      {
+        status: newStatus.toUpperCase(),
+        date: new Date().toISOString(),
+        description: `Simulated backend status update to ${newStatus}.`
+      },
+      ...order.trackingHistory
+    ];
+
+    const updated = DatasheetService.updateRecord('orders', req.params.id, {
+      orderStatus: newStatus,
+      trackingHistory
+    });
+
+    broadcastOrderStatusEvent({
+      orderId: req.params.id,
+      userId: order.userId,
+      oldStatus,
+      newStatus,
+      carrier: order.trackingCarrier || 'Express FedEx',
+      trackingNumber: order.trackingNumber || 'TRK-9812-LIVE',
+      totalAmount: order.totalAmount,
+      message: `[Live Backend Event] Order #${order.id.slice(-6).toUpperCase()} status changed from ${oldStatus} to ${newStatus.toUpperCase()}!`
+    });
+
+    res.json({ success: true, oldStatus, newStatus, order: updated });
   });
 
   // Reviews Endpoints

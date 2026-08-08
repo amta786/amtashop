@@ -49,6 +49,47 @@
       "sellerId": "user_seller"
     },
     {
+      "id": "prod_wn3gzj5sa",
+      "name": "Urban Commuter Hybrid Bicycle",
+      "description": "Experience a smooth and effortless ride with this versatile urban commuter hybrid bicycle. Designed for both daily city commuting and weekend recreational rides, it features a durable lightweight frame, reliable multi-speed gearing, and responsive brakes for ultimate control and safety on any road surface.",
+      "images": [
+        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 299.99,
+      "discount": 0,
+      "category": "Home & Living",
+      "brand": "Generic",
+      "sku": "GEN-203",
+      "stock": 8,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "home & living",
+        "generic"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "GEN-203",
+        "Brand Manufacturer": "Generic"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller"
+    },
+    {
       "id": "prod_mech_keyboard",
       "name": "AWFType Pro Mechanical Keyboard",
       "description": "Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.",
@@ -61,7 +102,7 @@
       "category": "Electronics",
       "brand": "AWFType",
       "sku": "AT-MECH-TKL",
-      "stock": 12,
+      "stock": 10,
       "rating": 4.6,
       "reviewsCount": 2,
       "tags": [
@@ -94,47 +135,6 @@
         "estimatedDays": "3-5 Business Days",
         "returnPolicy": "30-day returns accepted in original packaging.",
         "cost": 5.99
-      },
-      "sellerId": "user_seller"
-    },
-    {
-      "id": "prod_wn3gzj5sa",
-      "name": "Urban Commuter Hybrid Bicycle",
-      "description": "Experience a smooth and effortless ride with this versatile urban commuter hybrid bicycle. Designed for both daily city commuting and weekend recreational rides, it features a durable lightweight frame, reliable multi-speed gearing, and responsive brakes for ultimate control and safety on any road surface.",
-      "images": [
-        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 299.99,
-      "discount": 0,
-      "category": "Home & Living",
-      "brand": "Generic",
-      "sku": "GEN-203",
-      "stock": 9,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [
-        "home & living",
-        "generic"
-      ],
-      "specifications": {
-        "Origin": "Imported",
-        "Model SKU": "GEN-203",
-        "Brand Manufacturer": "Generic"
-      },
-      "variants": [
-        {
-          "name": "Model Options",
-          "options": [
-            "Standard Edition"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.5,
-        "dimensions": "15 x 15 x 15 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day default seller warranty.",
-        "cost": 0
       },
       "sellerId": "user_seller"
     },
@@ -183,47 +183,6 @@
         "estimatedDays": "2-5 Business Days",
         "returnPolicy": "Lifetime warranty against stitching failure.",
         "cost": 3.5
-      },
-      "sellerId": "user_seller"
-    },
-    {
-      "id": "prod_v8ajmq1vm",
-      "name": "hi",
-      "description": "hhi",
-      "images": [
-        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 12,
-      "discount": 0,
-      "category": "Electronics",
-      "brand": "hi",
-      "sku": "APX-219",
-      "stock": 9,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [
-        "electronics",
-        "hi"
-      ],
-      "specifications": {
-        "Origin": "Imported",
-        "Model SKU": "APX-219",
-        "Brand Manufacturer": "hi"
-      },
-      "variants": [
-        {
-          "name": "Model Options",
-          "options": [
-            "Standard Edition"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.5,
-        "dimensions": "15 x 15 x 15 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day default seller warranty.",
-        "cost": 0
       },
       "sellerId": "user_seller"
     },
@@ -277,6 +236,47 @@
       },
       "sellerId": "user_seller",
       "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    },
+    {
+      "id": "prod_v8ajmq1vm",
+      "name": "hi",
+      "description": "hhi",
+      "images": [
+        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 12,
+      "discount": 0,
+      "category": "Electronics",
+      "brand": "hi",
+      "sku": "APX-219",
+      "stock": 9,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "electronics",
+        "hi"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "APX-219",
+        "Brand Manufacturer": "hi"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller"
     },
     {
       "id": "prod_face_serum",
@@ -379,7 +379,7 @@
       "id": "user_customer",
       "name": "Jane Doe",
       "email": "customer@ecommerce.com",
-      "password": "pg_pass_user_customer",
+      "password": "customer123",
       "role": "customer",
       "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60",
       "phone": "+1 (555) 123-4567",
@@ -452,7 +452,20 @@
       ],
       "createdAt": "2026-07-11T05:43:15.721Z",
       "totalSpent": 0,
-      "totalEarned": 1219.7199999999998,
+      "totalEarned": 1498.7099999999998,
+      "loyaltyTier": "Bronze"
+    },
+    {
+      "id": "user_0vspwj7oy",
+      "name": "basha ali",
+      "email": "basha.ayth@gmail.com",
+      "password": "pg_pass_user_0vspwj7oy",
+      "role": "customer",
+      "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=60",
+      "addresses": [],
+      "createdAt": "2026-08-07T14:05:54.179Z",
+      "totalSpent": 0,
+      "totalEarned": 0,
       "loyaltyTier": "Bronze"
     }
   ],
@@ -2934,6 +2947,7 @@
       "createdAt": "2026-08-06T20:26:17.045Z"
     },
     {
+      "id": "orde_97qfo7ads",
       "userId": null,
       "items": [
         {
@@ -2942,6 +2956,8 @@
           "price": 149.99
         }
       ],
+      "shippingAddress": {},
+      "billingAddress": {},
       "paymentMethod": "Razorpay UPI/Card",
       "paymentStatus": "pending",
       "orderStatus": "processing",
@@ -2950,7 +2966,6 @@
       "taxAmount": 0,
       "shippingCost": 0,
       "totalAmount": 149.99,
-      "stockDeducted": true,
       "trackingNumber": null,
       "trackingCarrier": null,
       "trackingHistory": [
@@ -2960,8 +2975,195 @@
           "description": "Order created, item stock deducted and awaiting payment verification."
         }
       ],
-      "id": "orde_97qfo7ads",
       "createdAt": "2026-08-06T20:31:10.547Z"
+    },
+    {
+      "id": "orde_ebvguasp8",
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_wn3gzj5sa",
+          "name": "Urban Commuter Hybrid Bicycle",
+          "price": 299.99,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "yuyi",
+        "street": "gfftr",
+        "city": "hi",
+        "state": "jg",
+        "postalCode": "hgg",
+        "country": "United States",
+        "phone": "ijuiu",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "yuyi",
+        "street": "gfftr",
+        "city": "hi",
+        "state": "jg",
+        "postalCode": "hgg",
+        "country": "United States",
+        "phone": "ijuiu",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 25.499150000000004,
+      "shippingCost": 0,
+      "totalAmount": 325.48915,
+      "trackingNumber": "TRK-DH-761518Y",
+      "trackingCarrier": "DHL",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-08-06T21:23:35.867Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-08-06T21:23:33.699Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-08-06T21:23:33.700Z"
+    },
+    {
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_mech_keyboard",
+          "name": "AWFType Pro Mechanical Keyboard",
+          "price": 116.99100000000001,
+          "quantity": 1,
+          "variant": {
+            "Switch": "Linear Red"
+          },
+          "image": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "ggggggggggg",
+        "street": "jhjhk",
+        "city": "hghg",
+        "state": "fhgh",
+        "postalCode": "jhh",
+        "country": "United States",
+        "phone": "hkkj",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "ggggggggggg",
+        "street": "jhjhk",
+        "city": "hghg",
+        "state": "fhgh",
+        "postalCode": "jhh",
+        "country": "United States",
+        "phone": "hkkj",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 9.944235000000003,
+      "shippingCost": 0,
+      "totalAmount": 126.93523500000002,
+      "stockDeducted": true,
+      "trackingNumber": "TRK-DH-736118Y",
+      "trackingCarrier": "DHL",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-08-07T20:16:51.828Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-08-07T20:16:51.756Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_45owzbr2s",
+      "createdAt": "2026-08-07T20:16:51.756Z"
+    },
+    {
+      "userId": null,
+      "guestEmail": "guest.buyer@gmail.com",
+      "items": [
+        {
+          "productId": "prod_mech_keyboard",
+          "name": "AWFType Pro Mechanical Keyboard",
+          "price": 116.99100000000001,
+          "quantity": 1,
+          "variant": {
+            "Switch": "Linear Red"
+          },
+          "image": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "ggjkgkj",
+        "street": "fhfhfh",
+        "city": "hjhjhqm",
+        "state": "kjk",
+        "postalCode": "kjkjkj",
+        "country": "United States",
+        "phone": "kjkjkj",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "ggjkgkj",
+        "street": "fhfhfh",
+        "city": "hjhjhqm",
+        "state": "kjk",
+        "postalCode": "kjkjkj",
+        "country": "United States",
+        "phone": "kjkjkj",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 9.944235000000003,
+      "shippingCost": 0,
+      "totalAmount": 126.93523500000002,
+      "stockDeducted": true,
+      "trackingNumber": "TRK-FE-601075Y",
+      "trackingCarrier": "FedEx",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-08-07T20:25:21.694Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-08-07T20:25:21.610Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_r5uvpcqzt",
+      "createdAt": "2026-08-07T20:25:21.610Z"
     }
   ],
   "coupons": [
@@ -3044,6 +3246,19 @@
       "verifiedPurchase": true,
       "likes": 12,
       "replies": []
+    }
+  ],
+  "product_media": [
+    {
+      "id": "med_1786134616283_1vyem",
+      "productId": "prod_1",
+      "mediaType": "image",
+      "fileName": "test_camera.jpg",
+      "mediaUrl": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP...",
+      "thumbnailUrl": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP...",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-08-07T20:30:16.283Z"
     }
   ]
 }

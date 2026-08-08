@@ -5,9 +5,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary } from '../types';
-import { db } from '../db/index.ts';
-import { users, products, orders, payments } from '../db/schema.ts';
+import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary, ProductMedia } from '../types';
+import { db, ensureDatabaseSchema } from '../db/index.ts';
+import { users, products, orders, payments, productMedia } from '../db/schema.ts';
 import { eq, sql } from 'drizzle-orm';
 
 const DB_DIR = path.join(process.cwd(), 'datasheet');
@@ -443,6 +443,7 @@ interface DatasheetDb {
   orders: Order[];
   coupons: Coupon[];
   reviews: Review[];
+  product_media: ProductMedia[];
 }
 
 export class DatasheetService {
@@ -464,6 +465,7 @@ export class DatasheetService {
         orders: initialOrders,
         coupons: initialCoupons,
         reviews: initialReviews,
+        product_media: [],
       };
       fs.writeFileSync(DB_FILE, JSON.stringify(defaultDb, null, 2), 'utf-8');
       this.db = defaultDb;
@@ -471,6 +473,9 @@ export class DatasheetService {
       try {
         const raw = fs.readFileSync(DB_FILE, 'utf-8');
         this.db = JSON.parse(raw);
+        if (!this.db!.product_media) {
+          this.db!.product_media = [];
+        }
       } catch (e) {
         console.error('Error loading Datasheet database. Resetting to defaults.', e);
         const defaultDb: DatasheetDb = {
@@ -480,6 +485,7 @@ export class DatasheetService {
           orders: initialOrders,
           coupons: initialCoupons,
           reviews: initialReviews,
+          product_media: [],
         };
         fs.writeFileSync(DB_FILE, JSON.stringify(defaultDb, null, 2), 'utf-8');
         this.db = defaultDb;
@@ -491,16 +497,18 @@ export class DatasheetService {
   public static async syncFromPostgreSQL() {
     this.init();
     try {
-      console.log('[PostgreSQL] Connecting and loading records...');
+      console.log('[PostgreSQL] Connecting and initializing schema...');
+      await ensureDatabaseSchema();
+      console.log('[PostgreSQL] Loading records...');
       
       // Load users
       const pgUsers = await db.select().from(users);
       if (pgUsers.length > 0) {
-        this.db!.users = pgUsers.map(u => ({
+        const loadedPgUsers = pgUsers.map(u => ({
           id: u.id,
           name: u.name,
           email: u.email,
-          password: `pg_pass_${u.id}`, // Placeholder
+          password: u.password || (initialUsers.find(initU => initU.email.toLowerCase() === u.email.toLowerCase())?.password) || 'customer123',
           role: u.role as any,
           avatar: u.avatar || '',
           phone: u.phone || undefined,
@@ -510,6 +518,15 @@ export class DatasheetService {
           totalEarned: u.totalEarned,
           loyaltyTier: u.loyaltyTier,
         })) as any[];
+
+        // Merge initial default accounts (admin, seller, customer) if missing from DB
+        initialUsers.forEach(initUser => {
+          if (!loadedPgUsers.some(u => u.email.toLowerCase() === initUser.email.toLowerCase())) {
+            loadedPgUsers.push(initUser);
+          }
+        });
+
+        this.db!.users = loadedPgUsers;
       }
 
       // Load products
@@ -562,6 +579,22 @@ export class DatasheetService {
         })) as any[];
       }
 
+      // Load product media
+      const pgMedia = await db.select().from(productMedia);
+      if (pgMedia.length > 0) {
+        this.db!.product_media = pgMedia.map(m => ({
+          id: m.id,
+          productId: m.productId,
+          mediaType: m.mediaType as any,
+          fileName: m.fileName,
+          mediaUrl: m.mediaUrl,
+          thumbnailUrl: m.thumbnailUrl || undefined,
+          displayOrder: m.displayOrder,
+          isPrimary: m.isPrimary,
+          createdAt: m.createdAt ? m.createdAt.toISOString() : undefined,
+        }));
+      }
+
       // If PostgreSQL has no products, seed PostgreSQL with the local files
       if (pgProducts.length === 0 && this.db!.products.length > 0) {
         console.log('[PostgreSQL] Database tables are empty. Seeding with default data...');
@@ -584,6 +617,7 @@ export class DatasheetService {
             id: u.id,
             name: u.name,
             email: u.email,
+            password: u.password || 'customer123',
             role: u.role || 'customer',
             avatar: u.avatar,
             phone: u.phone || null,
@@ -654,8 +688,15 @@ export class DatasheetService {
     }
   }
 
+  private static schemaInitialized = false;
+
   private static async syncRecordToPostgreSQL(collection: string, action: 'insert' | 'update' | 'delete', record: any) {
     try {
+      if (!this.schemaInitialized) {
+        await ensureDatabaseSchema();
+        this.schemaInitialized = true;
+      }
+
       if (action === 'delete') {
         if (collection === 'users') {
           await db.delete(users).where(eq(users.id, record.id));
@@ -663,6 +704,8 @@ export class DatasheetService {
           await db.delete(products).where(eq(products.id, record.id));
         } else if (collection === 'orders') {
           await db.delete(orders).where(eq(orders.id, record.id));
+        } else if (collection === 'product_media') {
+          await db.delete(productMedia).where(eq(productMedia.id, record.id));
         }
         return;
       }
@@ -674,6 +717,7 @@ export class DatasheetService {
         const cleanUser = {
           name: u.name || 'User',
           email: u.email || `user_${u.id}@marketplace.local`,
+          password: u.password || 'customer123',
           role: u.role || 'customer',
           avatar: u.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=60',
           phone: u.phone || null,
@@ -794,6 +838,34 @@ export class DatasheetService {
           if (o.paymentStatus === 'paid') {
             await this.processOrderPaymentBenefits(o);
           }
+        }
+      } else if (collection === 'product_media') {
+        const m = record;
+        const cleanMedia = {
+          productId: m.productId,
+          mediaType: m.mediaType || 'image',
+          fileName: m.fileName || 'image.jpg',
+          mediaUrl: m.mediaUrl,
+          thumbnailUrl: m.thumbnailUrl || null,
+          displayOrder: Number(m.displayOrder) || 0,
+          isPrimary: Boolean(m.isPrimary),
+        };
+
+        if (action === 'insert') {
+          await db.insert(productMedia)
+            .values({
+              id: m.id,
+              ...cleanMedia,
+              createdAt: m.createdAt ? new Date(m.createdAt) : new Date()
+            })
+            .onConflictDoUpdate({
+              target: productMedia.id,
+              set: cleanMedia
+            });
+        } else {
+          await db.update(productMedia)
+            .set(cleanMedia)
+            .where(eq(productMedia.id, m.id));
         }
       }
     } catch (e) {

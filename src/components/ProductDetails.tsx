@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Review } from '../types';
-import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, Cpu, Zap, Sparkles, CheckCircle2, PhoneCall, Radio } from 'lucide-react';
+import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, Cpu, Zap, Sparkles, CheckCircle2, PhoneCall, Radio, ArrowLeftRight, Bell, BellRing, TrendingDown, DollarSign, Mail, AlertCircle, Trash2, Sliders, X } from 'lucide-react';
 import { PriceComparisonAgent } from './PriceComparisonAgent';
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 
@@ -19,7 +19,10 @@ export const ProductDetails: React.FC = () => {
     wishlist,
     toggleWishlist,
     formatPrice,
-    t
+    t,
+    compareList,
+    toggleCompare,
+    openCompareModal
   } = useApp();
 
   const [product, setProduct] = useState<Product | null>(null);
@@ -66,6 +69,15 @@ export const ProductDetails: React.FC = () => {
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
+
+  // Price Drop Alert States
+  const [isPriceAlertOpen, setIsPriceAlertOpen] = useState(false);
+  const [priceAlertEmail, setPriceAlertEmail] = useState('');
+  const [priceAlertTarget, setPriceAlertTarget] = useState<number>(0);
+  const [priceAlertSubmitting, setPriceAlertSubmitting] = useState(false);
+  const [priceAlertSuccess, setPriceAlertSuccess] = useState<string | null>(null);
+  const [priceAlertError, setPriceAlertError] = useState<string | null>(null);
+  const [activePriceAlerts, setActivePriceAlerts] = useState<any[]>([]);
 
   // NVIDIA Vultr AI Sentiment Summary States
   const [vultrSummary, setVultrSummary] = useState<any>(null);
@@ -120,6 +132,75 @@ export const ProductDetails: React.FC = () => {
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
   }, [selectedProductId]);
+
+  // Price Drop Alert initializers and handlers
+  useEffect(() => {
+    if (user?.email && !priceAlertEmail) {
+      setPriceAlertEmail(user.email);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (product) {
+      const curPrice = product.price * (1 - product.discount / 100);
+      setPriceAlertTarget(Math.round(curPrice * 0.9 * 100) / 100);
+      
+      if (priceAlertEmail) {
+        fetch(`/api/price-drop-alerts?productId=${product.id}&email=${encodeURIComponent(priceAlertEmail)}`)
+          .then(res => res.json())
+          .then(data => setActivePriceAlerts(data.items || []))
+          .catch(err => console.error('Error fetching active price alerts:', err));
+      }
+    }
+  }, [product, priceAlertEmail]);
+
+  const handleCreatePriceAlert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!product) return;
+
+    if (!priceAlertEmail || !priceAlertEmail.includes('@')) {
+      setPriceAlertError('Please enter a valid email address.');
+      return;
+    }
+
+    if (!priceAlertTarget || priceAlertTarget <= 0) {
+      setPriceAlertError('Please set a valid price threshold greater than $0.');
+      return;
+    }
+
+    setPriceAlertSubmitting(true);
+    setPriceAlertError(null);
+
+    const currentPrice = product.price * (1 - product.discount / 100);
+
+    try {
+      const res = await fetch('/api/price-drop-alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: product.id,
+          email: priceAlertEmail,
+          targetPrice: priceAlertTarget,
+          currentPrice
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || 'Failed to register price drop alert.');
+      }
+
+      setPriceAlertSuccess(data.message || 'Price drop alert activated!');
+      fetch(`/api/price-drop-alerts?productId=${product.id}&email=${encodeURIComponent(priceAlertEmail)}`)
+        .then(r => r.json())
+        .then(d => setActivePriceAlerts(d.items || []))
+        .catch(() => {});
+    } catch (err: any) {
+      setPriceAlertError(err.message || 'Something went wrong while setting price alert.');
+    } finally {
+      setPriceAlertSubmitting(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -326,20 +407,34 @@ export const ProductDetails: React.FC = () => {
             </div>
 
             {/* Pricing Section */}
-            <div className="py-2 flex items-baseline gap-3">
-              <span className="text-2xl font-black font-mono text-neutral-900 dark:text-neutral-100">
-                {formatPrice(finalPrice)}
-              </span>
-              {product.discount > 0 && (
-                <>
-                  <span className="text-sm font-semibold text-neutral-400 line-through font-mono">
-                    {formatPrice(product.price)}
-                  </span>
-                  <span className="text-xs font-bold text-red-500 bg-red-50 dark:bg-red-950/20 px-2 py-0.5 rounded">
-                    Save {product.discount}%
-                  </span>
-                </>
-              )}
+            <div className="py-2 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-baseline gap-3">
+                <span className="text-2xl font-black font-mono text-neutral-900 dark:text-neutral-100">
+                  {formatPrice(finalPrice)}
+                </span>
+                {product.discount > 0 && (
+                  <>
+                    <span className="text-sm font-semibold text-neutral-400 line-through font-mono">
+                      {formatPrice(product.price)}
+                    </span>
+                    <span className="text-xs font-bold text-red-500 bg-red-50 dark:bg-red-950/20 px-2 py-0.5 rounded">
+                      Save {product.discount}%
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {/* Price Drop Alert Trigger Button */}
+              <button
+                type="button"
+                onClick={() => setIsPriceAlertOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+                title="Notify me when price drops below a threshold"
+                id="btn-price-drop-alert-badge"
+              >
+                <Bell className="w-3.5 h-3.5 text-amber-500 animate-bounce" />
+                <span>Notify me on price drop</span>
+              </button>
             </div>
 
             {/* Product description */}
@@ -444,6 +539,32 @@ export const ProductDetails: React.FC = () => {
                 </button>
 
                 <button
+                  onClick={() => {
+                    openCompareModal(product.id);
+                  }}
+                  className={`py-3 px-4 rounded-xl border transition flex items-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 ${
+                    compareList.includes(product.id)
+                      ? 'bg-amber-500 text-slate-950 border-amber-400'
+                      : 'border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100'
+                  }`}
+                  title="Compare product specifications side-by-side"
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                  <span>Compare</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPriceAlertOpen(true)}
+                  className="py-3 px-4 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 transition flex items-center gap-1.5 text-xs font-bold cursor-pointer shrink-0"
+                  title="Set price drop alert threshold & notification email"
+                  id="btn-price-alert-action"
+                >
+                  <Bell className="h-4 w-4 text-amber-500" />
+                  <span>Price Alert</span>
+                </button>
+
+                <button
                   onClick={() => toggleWishlist(product.id)}
                   className={`p-3 rounded-xl border transition cursor-pointer ${
                     isStarred
@@ -471,6 +592,203 @@ export const ProductDetails: React.FC = () => {
               setIsLiveVideoCallOpen(false);
             }}
           />
+
+          {/* Price Drop Alert Modal */}
+          {isPriceAlertOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
+              <div className="relative w-full max-w-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl shadow-2xl overflow-hidden p-6 space-y-5">
+                
+                {/* Header */}
+                <div className="flex items-start justify-between gap-4 border-b border-neutral-100 dark:border-neutral-800 pb-4">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-2xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                      <BellRing className="w-6 h-6 animate-pulse" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
+                        Notify Me on Price Drop
+                      </h3>
+                      <p className="text-xs text-neutral-500 mt-0.5">
+                        Set a target price & email alert for this item
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPriceAlertOpen(false);
+                      setPriceAlertError(null);
+                      setPriceAlertSuccess(null);
+                    }}
+                    className="p-1.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Product Summary Banner */}
+                <div className="flex items-center gap-3 p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200/60 dark:border-neutral-700/60">
+                  <img
+                    src={product.images[0]}
+                    alt={product.name}
+                    className="w-12 h-12 object-cover rounded-xl bg-white dark:bg-neutral-900 p-1 border"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate">
+                      {product.name}
+                    </p>
+                    <div className="flex items-baseline gap-2 mt-0.5">
+                      <span className="text-xs text-neutral-500">Current Price:</span>
+                      <span className="text-sm font-bold font-mono text-neutral-900 dark:text-white">
+                        {formatPrice(finalPrice)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Form */}
+                <form onSubmit={handleCreatePriceAlert} className="space-y-4">
+                  
+                  {/* Email Field */}
+                  <div>
+                    <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 uppercase tracking-wider mb-1.5">
+                      Notification Email Address
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="email"
+                        required
+                        value={priceAlertEmail}
+                        onChange={(e) => setPriceAlertEmail(e.target.value)}
+                        placeholder="e.g. alex@example.com"
+                        className="w-full pl-10 pr-4 py-2.5 bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-xl text-xs text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-amber-500 font-medium"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Target Price Threshold Input */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 uppercase tracking-wider">
+                        Target Price Threshold
+                      </label>
+                      <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
+                        {priceAlertTarget > 0 ? formatPrice(priceAlertTarget) : '$0.00'}
+                      </span>
+                    </div>
+
+                    <div className="relative">
+                      <DollarSign className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="1"
+                        max={finalPrice}
+                        value={priceAlertTarget}
+                        onChange={(e) => setPriceAlertTarget(parseFloat(e.target.value) || 0)}
+                        className="w-full pl-10 pr-4 py-2.5 bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-xl text-xs font-mono font-bold text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+
+                    {/* Quick Preset Percentage Chips */}
+                    <div className="flex items-center gap-1.5 pt-1">
+                      {[0.95, 0.90, 0.85, 0.80].map((multiplier) => {
+                        const presetVal = Math.round(finalPrice * multiplier * 100) / 100;
+                        const discountPct = Math.round((1 - multiplier) * 100);
+                        const isSelected = Math.abs(priceAlertTarget - presetVal) < 0.05;
+                        return (
+                          <button
+                            key={multiplier}
+                            type="button"
+                            onClick={() => setPriceAlertTarget(presetVal)}
+                            className={`flex-1 py-1.5 px-1.5 rounded-xl text-[10px] font-bold border transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                                : 'bg-neutral-100 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                            }`}
+                          >
+                            -{discountPct}% ({formatPrice(presetVal)})
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Price Savings Callout */}
+                    {priceAlertTarget > 0 && priceAlertTarget < finalPrice && (
+                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between font-medium">
+                        <span className="flex items-center gap-1.5">
+                          <TrendingDown className="w-4 h-4 text-amber-500 shrink-0" />
+                          Savings when triggered:
+                        </span>
+                        <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                          {formatPrice(finalPrice - priceAlertTarget)} ({Math.round(((finalPrice - priceAlertTarget) / finalPrice) * 100)}% off)
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Success or Error Messages */}
+                  {priceAlertError && (
+                    <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs flex items-center gap-2 font-medium">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{priceAlertError}</span>
+                    </div>
+                  )}
+
+                  {priceAlertSuccess && (
+                    <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2 font-medium">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <span>{priceAlertSuccess}</span>
+                    </div>
+                  )}
+
+                  {/* Action Button */}
+                  <button
+                    type="submit"
+                    disabled={priceAlertSubmitting}
+                    className="w-full py-3 px-4 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs rounded-xl shadow-lg transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    {priceAlertSubmitting ? (
+                      <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <>
+                        <Bell className="w-4 h-4" />
+                        <span>Activate Price Drop Alert</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                {/* Active Alerts List */}
+                {activePriceAlerts.length > 0 && (
+                  <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                      Active Alerts for {priceAlertEmail}
+                    </p>
+                    <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                      {activePriceAlerts.map((a: any) => (
+                        <div
+                          key={a.id}
+                          className="p-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 flex items-center justify-between text-xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Bell className="w-3.5 h-3.5 text-amber-500" />
+                            <span className="font-mono font-bold text-neutral-900 dark:text-neutral-100">
+                              Notify at ≤ {formatPrice(a.targetPrice)}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold px-2 py-0.5 rounded bg-emerald-500/10">
+                            Active
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Shipping estimates and warranty badges */}
           <div className="bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl p-4 border border-neutral-100 dark:border-neutral-800/60 mt-4 space-y-3">

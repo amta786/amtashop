@@ -6,15 +6,16 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package, Sparkles, Facebook, Linkedin, Loader2, ChevronDown, ChevronUp, Download } from 'lucide-react';
+import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package, Sparkles, Facebook, Linkedin, Loader2, ChevronDown, ChevronUp, Download, CloudUpload } from 'lucide-react';
 import { SellerLocationMarketing } from './SellerLocationMarketing';
 import { SellerLiveStudio } from './SellerLiveStudio';
+import { S3ImageUploader } from './S3ImageUploader';
 
 export const SellerDashboard: React.FC = () => {
   const { formatPrice } = useApp();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'inventory' | 'live'>('inventory');
+  const [activeTab, setActiveTab] = useState<'inventory' | 'live' | 's3_media'>('inventory');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
@@ -322,6 +323,18 @@ export const SellerDashboard: React.FC = () => {
           Inventory Catalog
         </button>
         <button
+          onClick={() => setActiveTab('s3_media')}
+          className={`px-6 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition flex items-center gap-2 cursor-pointer ${
+            activeTab === 's3_media'
+              ? 'border-amber-500 text-amber-500 dark:border-amber-400 dark:text-amber-400'
+              : 'border-transparent text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300'
+          }`}
+          id="btn-tab-s3-media"
+        >
+          <CloudUpload className="h-4 w-4 text-amber-400" />
+          AWS S3 Media Bucket
+        </button>
+        <button
           onClick={() => setActiveTab('live')}
           className={`px-6 py-3 text-xs font-black uppercase tracking-wider border-b-2 transition flex items-center gap-2 cursor-pointer ${
             activeTab === 'live'
@@ -407,6 +420,12 @@ export const SellerDashboard: React.FC = () => {
             )}
           </div>
         </>
+      ) : activeTab === 's3_media' ? (
+        <S3ImageUploader
+          onMediaUploaded={(mediaUrl) => {
+            loadSellerProducts();
+          }}
+        />
       ) : (
         <SellerLiveStudio products={products} />
       )}
@@ -641,13 +660,30 @@ export const SellerDashboard: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-neutral-600 dark:text-neutral-400 mb-1">Unsplash Product Image Link</label>
+                <label className="block text-xs font-semibold text-neutral-600 dark:text-neutral-400 mb-1.5">
+                  AWS S3 Image Upload (`product_media` table)
+                </label>
+                <S3ImageUploader
+                  productId={editingProduct?.id}
+                  onMediaUploaded={(uploadedUrl) => {
+                    setImageLink(uploadedUrl);
+                  }}
+                  onPrimaryImageSelected={(selectedUrl) => {
+                    setImageLink(selectedUrl);
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 dark:text-neutral-400 mb-1">
+                  Primary Thumbnail / Image Link
+                </label>
                 <input
                   type="text"
                   required
                   value={imageLink}
                   onChange={(e) => setImageLink(e.target.value)}
-                  placeholder="https://images.unsplash.com/photo-..."
+                  placeholder="https://images.unsplash.com/photo-... or AWS S3 URL"
                   className="w-full px-3 py-1.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
                 />
               </div>

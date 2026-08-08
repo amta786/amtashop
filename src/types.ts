@@ -40,6 +40,18 @@ export interface ShippingInfo {
   cost: number;
 }
 
+export interface ProductMedia {
+  id: string;
+  productId: string;
+  mediaType: 'image' | 'video' | '3d_model';
+  fileName: string;
+  mediaUrl: string;
+  thumbnailUrl?: string;
+  displayOrder: number;
+  isPrimary: boolean;
+  createdAt?: string;
+}
+
 export interface Product {
   id: string;
   name: string;
