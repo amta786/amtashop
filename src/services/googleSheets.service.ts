@@ -38,6 +38,11 @@ export const initAuth = (
 };
 
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
+  if (isSigningIn) {
+    console.warn('Google Sign-In is already in progress.');
+    return null;
+  }
+
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
@@ -50,28 +55,35 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     localStorage.setItem('google_sheets_token', cachedAccessToken);
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
+    const errorMsg = String(error?.message || error || '');
+    const errorCode = String(error?.code || '');
+
     if (
-      error?.code === 'auth/popup-closed-by-user' ||
-      error?.code === 'auth/cancelled-popup-request' ||
-      error?.message?.includes('popup-closed-by-user') ||
-      error?.message?.includes('cancelled-popup-request')
+      errorCode === 'auth/popup-closed-by-user' ||
+      errorCode === 'auth/cancelled-popup-request' ||
+      errorMsg.includes('popup-closed-by-user') ||
+      errorMsg.includes('cancelled-popup-request')
     ) {
       console.warn('Google Sign-In popup was closed or cancelled by the user.');
       return null;
     }
 
-    console.error('Sign in error:', error);
     if (
-      error?.code === 'auth/popup-blocked' ||
-      error?.message?.toLowerCase().includes('popup-blocked') ||
-      error?.message?.toLowerCase().includes('popup blocker') ||
-      error?.message?.toLowerCase().includes('popup has been closed')
+      errorCode === 'auth/popup-blocked' ||
+      errorMsg.toLowerCase().includes('popup-blocked') ||
+      errorMsg.toLowerCase().includes('popup blocker') ||
+      errorMsg.toLowerCase().includes('popup has been closed') ||
+      errorMsg.includes('INTERNAL ASSERTION FAILED') ||
+      errorMsg.includes('Pending promise was never set')
     ) {
+      console.warn('Google Sign-In popup blocked or assertion failed in iframe context:', errorMsg);
       throw new Error(
-        "Google Sign-In popup was blocked by your browser because the application is running inside a preview frame (iframe). To complete Google Sign-In, please click the 'Open in New Tab' icon at the top right of this preview panel to open the app in a full window, or allow popups for this site in your browser settings."
+        "Google Sign-In popup was blocked by your browser or frame restrictions. To complete Google Sign-In, please click 'Open in New Tab' at the top right of this preview panel to open the app in a full browser tab, or allow popups in your browser settings."
       );
     }
-    throw error;
+
+    console.warn('Google Sign-In error:', errorMsg);
+    throw new Error(errorMsg || 'Google Sign-In failed');
   } finally {
     isSigningIn = false;
   }

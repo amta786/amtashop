@@ -49,14 +49,17 @@ export async function uploadToS3(params: {
   }
 
   if (isS3Configured()) {
+    let activeRegion = region;
     try {
-      const s3Client = new S3Client({
-        region,
+      const createClient = (reg: string) => new S3Client({
+        region: reg,
         credentials: {
           accessKeyId: accessKeyId!,
           secretAccessKey: secretAccessKey!,
         },
       });
+
+      let s3Client = createClient(activeRegion);
 
       const command = new PutObjectCommand({
         Bucket: bucketName,
@@ -65,19 +68,36 @@ export async function uploadToS3(params: {
         ContentType: fileType || 'image/jpeg',
       });
 
-      await s3Client.send(command);
+      try {
+        await s3Client.send(command);
+      } catch (uploadErr: any) {
+        // Detect target region from S3 endpoint redirect error header
+        const targetRegion =
+          uploadErr?.$response?.headers?.['x-amz-bucket-region'] ||
+          uploadErr?.BucketRegion ||
+          uploadErr?.region;
 
-      const mediaUrl = `https://${bucketName}.s3.${region}.amazonaws.com/${objectKey}`;
+        if (targetRegion && targetRegion !== activeRegion) {
+          console.log(`[AWS S3] Auto-correcting bucket endpoint region from '${activeRegion}' to '${targetRegion}'...`);
+          activeRegion = targetRegion;
+          s3Client = createClient(activeRegion);
+          await s3Client.send(command);
+        } else {
+          throw uploadErr;
+        }
+      }
+
+      const mediaUrl = `https://${bucketName}.s3.${activeRegion}.amazonaws.com/${objectKey}`;
 
       return {
         mediaUrl,
         isS3: true,
         key: objectKey,
         bucket: bucketName,
-        message: `Successfully uploaded ${fileName} to AWS S3 bucket (${bucketName})`
+        message: `Successfully uploaded ${fileName} to AWS S3 bucket (${bucketName} in ${activeRegion})`
       };
     } catch (err: any) {
-      console.error('[AWS S3 Upload Error]:', err.message || err);
+      console.warn('[AWS S3 Upload Warning]:', err.message || err);
     }
   }
 
@@ -99,24 +119,41 @@ export async function uploadToS3(params: {
 
 export async function deleteFromS3(objectKey: string): Promise<boolean> {
   if (!isS3Configured() || !objectKey) return false;
+  let activeRegion = region;
   try {
-    const s3Client = new S3Client({
-      region,
+    const createClient = (reg: string) => new S3Client({
+      region: reg,
       credentials: {
         accessKeyId: accessKeyId!,
         secretAccessKey: secretAccessKey!,
       },
     });
 
+    let s3Client = createClient(activeRegion);
+
     const command = new DeleteObjectCommand({
       Bucket: bucketName,
       Key: objectKey,
     });
 
-    await s3Client.send(command);
+    try {
+      await s3Client.send(command);
+    } catch (delErr: any) {
+      const targetRegion =
+        delErr?.$response?.headers?.['x-amz-bucket-region'] ||
+        delErr?.BucketRegion ||
+        delErr?.region;
+
+      if (targetRegion && targetRegion !== activeRegion) {
+        s3Client = createClient(targetRegion);
+        await s3Client.send(command);
+      } else {
+        throw delErr;
+      }
+    }
     return true;
   } catch (err: any) {
-    console.error('[AWS S3 Delete Error]:', err.message || err);
+    console.warn('[AWS S3 Delete Note]:', err.message || err);
     return false;
   }
 }
