@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Review } from '../types';
-import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, Cpu, Zap, Sparkles, CheckCircle2, PhoneCall, Radio, ArrowLeftRight, Bell, BellRing, TrendingDown, DollarSign, Mail, AlertCircle, Trash2, Sliders, X } from 'lucide-react';
+import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, Cpu, Zap, Sparkles, CheckCircle2, PhoneCall, Radio, ArrowLeftRight, Bell, BellRing, TrendingDown, DollarSign, Mail, AlertCircle, Trash2, Sliders, X, Share2, Copy, Check, Link, ExternalLink } from 'lucide-react';
 import { PriceComparisonAgent } from './PriceComparisonAgent';
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 
@@ -78,6 +78,39 @@ export const ProductDetails: React.FC = () => {
   const [priceAlertSuccess, setPriceAlertSuccess] = useState<string | null>(null);
   const [priceAlertError, setPriceAlertError] = useState<string | null>(null);
   const [activePriceAlerts, setActivePriceAlerts] = useState<any[]>([]);
+
+  // Social Share States & Handlers
+  const [copiedShareUrl, setCopiedShareUrl] = useState(false);
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+
+  const shareUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}?product=${product?.id || ''}`
+    : '';
+
+  const shareTitle = product ? `Check out ${product.name} on our store!` : 'Awesome Product';
+
+  const handleCopyShareUrl = () => {
+    if (!shareUrl) return;
+    navigator.clipboard.writeText(shareUrl);
+    setCopiedShareUrl(true);
+    setTimeout(() => setCopiedShareUrl(false), 2500);
+  };
+
+  const handleNativeShare = async () => {
+    if (navigator.share && product) {
+      try {
+        await navigator.share({
+          title: product.name,
+          text: `Check out ${product.name} - ${formatPrice(finalPrice)}`,
+          url: shareUrl,
+        });
+      } catch (e) {
+        // User cancelled
+      }
+    } else {
+      handleCopyShareUrl();
+    }
+  };
 
   // NVIDIA Vultr AI Sentiment Summary States
   const [vultrSummary, setVultrSummary] = useState<any>(null);
@@ -575,6 +608,141 @@ export const ProductDetails: React.FC = () => {
                 >
                   <Heart className={`h-5 w-5 ${isStarred ? 'fill-current' : ''}`} />
                 </button>
+
+                {/* Share Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsShareModalOpen(true)}
+                  className="p-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition cursor-pointer"
+                  title="Share product with friends & social networks"
+                  id="btn-share-product"
+                >
+                  <Share2 className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Social Media Sharing Button Group */}
+              <div className="pt-4 mt-2 border-t border-neutral-100 dark:border-neutral-800/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <Share2 className="w-3.5 h-3.5 text-amber-500" />
+                    Share Product Page
+                  </span>
+                  <span className="text-[11px] text-neutral-400 font-mono">
+                    Generated Link
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {/* Copy Link Button */}
+                  <button
+                    type="button"
+                    onClick={handleCopyShareUrl}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                      copiedShareUrl
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-sm'
+                        : 'bg-neutral-100 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                    }`}
+                    title="Copy product link"
+                  >
+                    {copiedShareUrl ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Link Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* X (Twitter) */}
+                  <a
+                    href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareTitle)}&url=${encodeURIComponent(shareUrl)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl text-xs font-bold bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-neutral-800 dark:hover:bg-neutral-700 border border-neutral-800 dark:border-neutral-700 transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    title="Share on X (Twitter)"
+                  >
+                    <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                    </svg>
+                    <span>X</span>
+                  </a>
+
+                  {/* Facebook */}
+                  <a
+                    href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl text-xs font-bold bg-[#1877F2] text-white hover:bg-[#166fe5] border border-[#1877F2] transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    title="Share on Facebook"
+                  >
+                    <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                    </svg>
+                    <span>Facebook</span>
+                  </a>
+
+                  {/* LinkedIn */}
+                  <a
+                    href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl text-xs font-bold bg-[#0A66C2] text-white hover:bg-[#095196] border border-[#0A66C2] transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    title="Share on LinkedIn"
+                  >
+                    <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
+                    </svg>
+                    <span>LinkedIn</span>
+                  </a>
+
+                  {/* WhatsApp */}
+                  <a
+                    href={`https://api.whatsapp.com/send?text=${encodeURIComponent(shareTitle + ' ' + shareUrl)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl text-xs font-bold bg-[#25D366] text-white hover:bg-[#20bd5a] border border-[#25D366] transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    title="Share on WhatsApp"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 fill-current" />
+                    <span>WhatsApp</span>
+                  </a>
+
+                  {/* Native Share button if supported */}
+                  {typeof navigator !== 'undefined' && 'share' in navigator && (
+                    <button
+                      type="button"
+                      onClick={handleNativeShare}
+                      className="px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 transition flex items-center gap-1.5 cursor-pointer"
+                      title="Open native share menu"
+                    >
+                      <Share2 className="w-3.5 h-3.5 text-amber-500" />
+                      <span>More</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Direct Generated URL Box */}
+                <div className="flex items-center gap-2 p-1.5 pl-3 rounded-xl bg-neutral-100 dark:bg-neutral-800/80 border border-neutral-200 dark:border-neutral-700/80">
+                  <Link className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                  <input
+                    type="text"
+                    readOnly
+                    value={shareUrl}
+                    className="w-full bg-transparent text-[11px] font-mono text-neutral-600 dark:text-neutral-400 focus:outline-none truncate select-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyShareUrl}
+                    className="px-2.5 py-1 bg-white dark:bg-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-600 text-neutral-800 dark:text-neutral-100 text-[11px] font-bold rounded-lg border border-neutral-200 dark:border-neutral-600 transition shrink-0 cursor-pointer shadow-xs"
+                  >
+                    {copiedShareUrl ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1081,6 +1249,150 @@ export const ProductDetails: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Social Media Share Modal */}
+      {isShareModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="relative w-full max-w-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl shadow-2xl overflow-hidden p-6 space-y-5">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-4 border-b border-neutral-100 dark:border-neutral-800 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                  <Share2 className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100">
+                    Share Product Page
+                  </h3>
+                  <p className="text-xs text-neutral-500 mt-0.5">
+                    Spread the word on social media or send a direct link
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsShareModalOpen(false)}
+                className="p-1.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Product Card Preview */}
+            <div className="flex items-center gap-3 p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200/60 dark:border-neutral-700/60">
+              <img
+                src={product.images[0]}
+                alt={product.name}
+                className="w-14 h-14 object-cover rounded-xl bg-white dark:bg-neutral-900 p-1 border"
+              />
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate">
+                  {product.name}
+                </p>
+                <p className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                  {formatPrice(finalPrice)}
+                </p>
+                <p className="text-[10px] text-neutral-400 line-clamp-1 mt-0.5">
+                  {product.description}
+                </p>
+              </div>
+            </div>
+
+            {/* Social Share Buttons */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
+                Share via Social Platforms
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <a
+                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareTitle)}&url=${encodeURIComponent(shareUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 rounded-xl text-xs font-bold bg-neutral-900 text-white hover:bg-neutral-800 border border-neutral-800 transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                  </svg>
+                  <span>Share on X</span>
+                </a>
+
+                <a
+                  href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 rounded-xl text-xs font-bold bg-[#1877F2] text-white hover:bg-[#166fe5] border border-[#1877F2] transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                    <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                  </svg>
+                  <span>Facebook</span>
+                </a>
+
+                <a
+                  href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 rounded-xl text-xs font-bold bg-[#0A66C2] text-white hover:bg-[#095196] border border-[#0A66C2] transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                    <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
+                  </svg>
+                  <span>LinkedIn</span>
+                </a>
+
+                <a
+                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(shareTitle + ' ' + shareUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 rounded-xl text-xs font-bold bg-[#25D366] text-white hover:bg-[#20bd5a] border border-[#25D366] transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <MessageSquare className="w-4 h-4 fill-current" />
+                  <span>WhatsApp</span>
+                </a>
+              </div>
+            </div>
+
+            {/* Direct Generated URL & Quick Copy */}
+            <div className="space-y-1.5 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+              <label className="block text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
+                Direct Product Link
+              </label>
+              <div className="flex items-center gap-2 p-2 pl-3 rounded-xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
+                <Link className="w-4 h-4 text-neutral-400 shrink-0" />
+                <input
+                  type="text"
+                  readOnly
+                  value={shareUrl}
+                  className="w-full bg-transparent text-xs font-mono text-neutral-800 dark:text-neutral-200 focus:outline-none truncate select-all"
+                />
+                <button
+                  type="button"
+                  onClick={handleCopyShareUrl}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition shrink-0 cursor-pointer ${
+                    copiedShareUrl
+                      ? 'bg-emerald-500 text-slate-950 font-bold'
+                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold'
+                  }`}
+                >
+                  {copiedShareUrl ? 'Copied!' : 'Copy'}
+                </button>
+              </div>
+            </div>
+
+            {/* Native Share button if supported */}
+            {typeof navigator !== 'undefined' && 'share' in navigator && (
+              <button
+                type="button"
+                onClick={handleNativeShare}
+                className="w-full py-2.5 px-4 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-100 font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 border border-neutral-200 dark:border-neutral-700 cursor-pointer"
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span>Open System Share Menu</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
