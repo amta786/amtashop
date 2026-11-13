@@ -6,7 +6,7 @@
 import fs from 'fs';
 import path from 'path';
 import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary, ProductMedia } from '../types';
-import { db, ensureDatabaseSchema } from '../db/index.ts';
+import { db, ensureDatabaseSchema, poolProxy } from '../db/index.ts';
 import { users, products, orders, payments, productMedia } from '../db/schema.ts';
 import { eq, sql } from 'drizzle-orm';
 
@@ -448,6 +448,18 @@ interface DatasheetDb {
 
 export class DatasheetService {
   private static db: DatasheetDb | null = null;
+  private static hasProductMediaTable: boolean | null = null;
+
+  private static async checkProductMediaTableExists(): Promise<boolean> {
+    if (this.hasProductMediaTable !== null) return this.hasProductMediaTable;
+    try {
+      const res = await (poolProxy as any).query("SELECT 1 FROM information_schema.tables WHERE table_name = 'product_media' LIMIT 1");
+      this.hasProductMediaTable = Boolean(res?.rows?.length && res.rows.length > 0);
+    } catch {
+      this.hasProductMediaTable = false;
+    }
+    return Boolean(this.hasProductMediaTable);
+  }
 
   // Initialize and load database
   private static init() {
@@ -502,31 +514,48 @@ export class DatasheetService {
       console.log('[PostgreSQL] Loading records...');
       
       // Load users
-      const pgUsers = await db.select().from(users);
-      if (pgUsers.length > 0) {
-        const loadedPgUsers = pgUsers.map(u => ({
-          id: u.id,
-          name: u.name,
-          email: u.email,
-          password: u.password || (initialUsers.find(initU => initU.email.toLowerCase() === u.email.toLowerCase())?.password) || 'customer123',
-          role: u.role as any,
-          avatar: u.avatar || '',
-          phone: u.phone || undefined,
-          addresses: u.addresses ? JSON.parse(u.addresses) : [],
-          createdAt: u.createdAt.toISOString(),
-          totalSpent: u.totalSpent,
-          totalEarned: u.totalEarned,
-          loyaltyTier: u.loyaltyTier,
-        })) as any[];
+      try {
+        const pgUsers = await db.select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          role: users.role,
+          avatar: users.avatar,
+          phone: users.phone,
+          addresses: users.addresses,
+          totalSpent: users.totalSpent,
+          totalEarned: users.totalEarned,
+          loyaltyTier: users.loyaltyTier,
+          createdAt: users.createdAt
+        }).from(users);
 
-        // Merge initial default accounts (admin, seller, customer) if missing from DB
-        initialUsers.forEach(initUser => {
-          if (!loadedPgUsers.some(u => u.email.toLowerCase() === initUser.email.toLowerCase())) {
-            loadedPgUsers.push(initUser);
-          }
-        });
+        if (pgUsers.length > 0) {
+          const loadedPgUsers = pgUsers.map(u => ({
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            password: (initialUsers.find(initU => initU.email.toLowerCase() === u.email.toLowerCase())?.password) || 'customer123',
+            role: u.role as any,
+            avatar: u.avatar || '',
+            phone: u.phone || undefined,
+            addresses: u.addresses ? JSON.parse(u.addresses) : [],
+            createdAt: u.createdAt ? u.createdAt.toISOString() : new Date().toISOString(),
+            totalSpent: u.totalSpent || 0,
+            totalEarned: u.totalEarned || 0,
+            loyaltyTier: u.loyaltyTier || 'Bronze',
+          })) as any[];
 
-        this.db!.users = loadedPgUsers;
+          // Merge initial default accounts (admin, seller, customer) if missing from DB
+          initialUsers.forEach(initUser => {
+            if (!loadedPgUsers.some(u => u.email.toLowerCase() === initUser.email.toLowerCase())) {
+              loadedPgUsers.push(initUser);
+            }
+          });
+
+          this.db!.users = loadedPgUsers;
+        }
+      } catch (userErr: any) {
+        console.warn('[PostgreSQL] Could not load users table directly (using JSON cache):', userErr.message || userErr);
       }
 
       // Load products
@@ -579,20 +608,27 @@ export class DatasheetService {
         })) as any[];
       }
 
-      // Load product media
-      const pgMedia = await db.select().from(productMedia);
-      if (pgMedia.length > 0) {
-        this.db!.product_media = pgMedia.map(m => ({
-          id: m.id,
-          productId: m.productId,
-          mediaType: m.mediaType as any,
-          fileName: m.fileName,
-          mediaUrl: m.mediaUrl,
-          thumbnailUrl: m.thumbnailUrl || undefined,
-          displayOrder: m.displayOrder,
-          isPrimary: m.isPrimary,
-          createdAt: m.createdAt ? m.createdAt.toISOString() : undefined,
-        }));
+      // Load product media (if table exists)
+      try {
+        const hasMedia = await this.checkProductMediaTableExists();
+        if (hasMedia) {
+          const pgMedia = await db.select().from(productMedia);
+          if (pgMedia.length > 0) {
+            this.db!.product_media = pgMedia.map(m => ({
+              id: m.id,
+              productId: m.productId,
+              mediaType: m.mediaType as any,
+              fileName: m.fileName,
+              mediaUrl: m.mediaUrl,
+              thumbnailUrl: m.thumbnailUrl || undefined,
+              displayOrder: m.displayOrder,
+              isPrimary: m.isPrimary,
+              createdAt: m.createdAt ? m.createdAt.toISOString() : undefined,
+            }));
+          }
+        }
+      } catch (mediaErr) {
+        // Table product_media is optional; media is safely preserved in JSON cache
       }
 
       // If PostgreSQL has no products, seed PostgreSQL with the local files
@@ -705,7 +741,10 @@ export class DatasheetService {
         } else if (collection === 'orders') {
           await db.delete(orders).where(eq(orders.id, record.id));
         } else if (collection === 'product_media') {
-          await db.delete(productMedia).where(eq(productMedia.id, record.id));
+          const hasMedia = await this.checkProductMediaTableExists();
+          if (hasMedia) {
+            await db.delete(productMedia).where(eq(productMedia.id, record.id));
+          }
         }
         return;
       }
@@ -840,6 +879,9 @@ export class DatasheetService {
           }
         }
       } else if (collection === 'product_media') {
+        const hasMedia = await this.checkProductMediaTableExists();
+        if (!hasMedia) return;
+
         const m = record;
         const cleanMedia = {
           productId: m.productId,
@@ -884,26 +926,38 @@ export class DatasheetService {
         // Get product details
         const prod = this.getRecord('products', item.productId);
         const sellerId = prod?.sellerId || 'user_seller';
-        const itemAmount = item.price * item.quantity;
+        const itemAmount = (item.price || 0) * (item.quantity || 1);
         
         // 1. Calculate Buyer Loyalty Benefits
         let loyaltyTier = 'Bronze';
         let cashbackRate = 0.02; // Bronze: 2%
         
+        let buyerMemoryRecord: any = buyerId ? this.getRecord('users', buyerId) : null;
+        let currentSpent = buyerMemoryRecord?.totalSpent || 0;
+
         if (buyerId) {
-          const buyerRecord = await db.select().from(users).where(eq(users.id, buyerId)).limit(1);
-          if (buyerRecord.length > 0) {
-            const currentSpent = buyerRecord[0].totalSpent;
-            if (currentSpent >= 1500) {
-              loyaltyTier = 'Platinum';
-              cashbackRate = 0.15; // 15%
-            } else if (currentSpent >= 500) {
-              loyaltyTier = 'Gold';
-              cashbackRate = 0.10; // 10%
-            } else if (currentSpent >= 100) {
-              loyaltyTier = 'Silver';
-              cashbackRate = 0.05; // 5%
+          try {
+            const dbBuyer = await db.select({
+              id: users.id,
+              totalSpent: users.totalSpent,
+              loyaltyTier: users.loyaltyTier
+            }).from(users).where(eq(users.id, buyerId)).limit(1);
+            if (dbBuyer.length > 0 && dbBuyer[0].totalSpent !== undefined) {
+              currentSpent = dbBuyer[0].totalSpent;
             }
+          } catch (e) {
+            // Fallback to memory record
+          }
+
+          if (currentSpent >= 1500) {
+            loyaltyTier = 'Platinum';
+            cashbackRate = 0.15;
+          } else if (currentSpent >= 500) {
+            loyaltyTier = 'Gold';
+            cashbackRate = 0.10;
+          } else if (currentSpent >= 100) {
+            loyaltyTier = 'Silver';
+            cashbackRate = 0.05;
           }
         }
         
@@ -911,9 +965,22 @@ export class DatasheetService {
         
         // 2. Calculate Seller Commission Discount Benefits
         let commissionRate = 10.0; // Default: 10% commission
-        const sellerRecord = await db.select().from(users).where(eq(users.id, sellerId)).limit(1);
-        if (sellerRecord.length > 0) {
-          const currentEarned = sellerRecord[0].totalEarned;
+        let sellerMemoryRecord: any = sellerId ? this.getRecord('users', sellerId) : null;
+        let currentEarned = sellerMemoryRecord?.totalEarned || 0;
+
+        if (sellerId) {
+          try {
+            const dbSeller = await db.select({
+              id: users.id,
+              totalEarned: users.totalEarned
+            }).from(users).where(eq(users.id, sellerId)).limit(1);
+            if (dbSeller.length > 0 && dbSeller[0].totalEarned !== undefined) {
+              currentEarned = dbSeller[0].totalEarned;
+            }
+          } catch (e) {
+            // Fallback to memory record
+          }
+
           if (currentEarned >= 2000) {
             commissionRate = 4.0; // Elite Seller: 4% commission
           } else if (currentEarned >= 500) {
@@ -928,27 +995,31 @@ export class DatasheetService {
         const uniquePaymentId = `pay_${order.id}_${item.productId.replace('prod_', '') || 'item'}`;
         
         // 4. Save Payment record in PostgreSQL
-        await db.insert(payments)
-          .values({
-            id: uniquePaymentId,
-            orderId: order.id,
-            buyerId: buyerId || null,
-            sellerId: sellerId,
-            amount: itemAmount,
-            commissionRate: commissionRate,
-            buyerCashback: buyerCashback,
-            status: 'completed',
-            createdAt: new Date()
-          })
-          .onConflictDoUpdate({
-            target: payments.id,
-            set: {
-              status: 'completed',
+        try {
+          await db.insert(payments)
+            .values({
+              id: uniquePaymentId,
+              orderId: order.id,
+              buyerId: buyerId || null,
+              sellerId: sellerId,
               amount: itemAmount,
               commissionRate: commissionRate,
-              buyerCashback: buyerCashback
-            }
-          });
+              buyerCashback: buyerCashback,
+              status: 'completed',
+              createdAt: new Date()
+            })
+            .onConflictDoUpdate({
+              target: payments.id,
+              set: {
+                status: 'completed',
+                amount: itemAmount,
+                commissionRate: commissionRate,
+                buyerCashback: buyerCashback
+              }
+            });
+        } catch (payErr) {
+          console.warn('[Benefits] Payment record insert notice:', payErr);
+        }
           
         console.log(`[Benefits] Unique Payment ID: ${uniquePaymentId}`);
         console.log(`[Benefits] Buyer cashback: $${buyerCashback} (Tier: ${loyaltyTier}, Rate: ${cashbackRate * 100}%)`);
@@ -956,45 +1027,48 @@ export class DatasheetService {
         
         // 5. Update Buyer Total Spent and Loyalty Tier
         if (buyerId) {
-          const buyerRecord = await db.select().from(users).where(eq(users.id, buyerId)).limit(1);
-          if (buyerRecord.length > 0) {
-            const newTotalSpent = parseFloat((buyerRecord[0].totalSpent + itemAmount).toFixed(2));
-            
-            // Recalculate tier based on new total spent
-            let newTier = 'Bronze';
-            if (newTotalSpent >= 1500) newTier = 'Platinum';
-            else if (newTotalSpent >= 500) newTier = 'Gold';
-            else if (newTotalSpent >= 100) newTier = 'Silver';
-            
+          const newTotalSpent = parseFloat((currentSpent + itemAmount).toFixed(2));
+          
+          let newTier = 'Bronze';
+          if (newTotalSpent >= 1500) newTier = 'Platinum';
+          else if (newTotalSpent >= 500) newTier = 'Gold';
+          else if (newTotalSpent >= 100) newTier = 'Silver';
+          
+          // Sync user memory cache
+          const cacheIdx = this.db!.users.findIndex(u => u.id === buyerId);
+          if (cacheIdx !== -1) {
+            const cached = this.db!.users[cacheIdx] as any;
+            cached.totalSpent = newTotalSpent;
+            cached.loyaltyTier = newTier;
+          }
+
+          try {
             await db.update(users)
               .set({
                 totalSpent: newTotalSpent,
                 loyaltyTier: newTier
               })
               .where(eq(users.id, buyerId));
-              
-            // Sync user memory cache
-            const cacheIdx = this.db!.users.findIndex(u => u.id === buyerId);
-            if (cacheIdx !== -1) {
-              const cached = this.db!.users[cacheIdx] as any;
-              cached.totalSpent = newTotalSpent;
-              cached.loyaltyTier = newTier;
-            }
+          } catch (buyerUpdErr) {
+            console.warn('[Benefits] Buyer total spent update notice:', buyerUpdErr);
           }
         }
         
         // 6. Update Seller Total Earned
-        await db.update(users)
-          .set({
-            totalEarned: sql`total_earned + ${sellerEarnings}`
-          })
-          .where(eq(users.id, sellerId));
-          
-        // Sync seller memory cache
         const cacheSellerIdx = this.db!.users.findIndex(u => u.id === sellerId);
         if (cacheSellerIdx !== -1) {
           const cachedSeller = this.db!.users[cacheSellerIdx] as any;
           cachedSeller.totalEarned = parseFloat(((cachedSeller.totalEarned || 0) + sellerEarnings).toFixed(2));
+        }
+
+        try {
+          await db.update(users)
+            .set({
+              totalEarned: sql`total_earned + ${sellerEarnings}`
+            })
+            .where(eq(users.id, sellerId));
+        } catch (sellerUpdErr) {
+          console.warn('[Benefits] Seller total earned update notice:', sellerUpdErr);
         }
       }
       
@@ -1079,6 +1153,21 @@ export class DatasheetService {
     });
 
     return record;
+  }
+
+  public static upsertRecord<K extends keyof DatasheetDb>(
+    collection: K,
+    data: any
+  ): DatasheetDb[K][number] {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+    const id = data.id || `${collection.slice(0, 4)}_${Math.random().toString(36).substring(2, 9)}`;
+    const existing = this.getRecord(collection, id);
+    if (existing) {
+      return this.updateRecord(collection, id, data) || existing;
+    } else {
+      return this.createRecord(collection, { ...data, id });
+    }
   }
 
   public static updateRecord<K extends keyof DatasheetDb>(

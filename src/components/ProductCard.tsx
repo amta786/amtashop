@@ -30,12 +30,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
         }
       });
     }
-    addToCart(product.id, defaultVariants, 1);
+    addToCart(product.id, defaultVariants, 1, undefined, product);
   };
 
   const handleWishlistClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    toggleWishlist(product.id);
+    toggleWishlist(product.id, product);
   };
 
   const handleCompareClick = (e: React.MouseEvent) => {

@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { User, CartItem, Product, Coupon, Order, BargainOffer, BargainComment } from '../types';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import { User, CartItem, Product, Coupon, Order, BargainOffer, BargainComment, ToastItem, ToastType } from '../types';
 
 export type Currency = 'USD' | 'EUR' | 'INR';
-export type Language = 'en' | 'hi' | 'ar';
+export type Language = 'en' | 'es' | 'hi' | 'ar';
 export type AppView = 'home' | 'products' | 'product-details' | 'checkout' | 'orders' | 'admin' | 'seller' | 'copilot';
 
 interface AppContextType {
@@ -23,6 +23,13 @@ interface AppContextType {
   selectedCategory: string | null;
   savedForLater: CartItem[];
   
+  // Toast System State & Actions
+  toasts: ToastItem[];
+  showToast: (toast: Omit<ToastItem, 'id'>) => void;
+  removeToast: (id: string) => void;
+  registerCartPanelHandler: (handler: (tab?: 'cart' | 'wishlist') => void) => void;
+  openCartPanel: (tab?: 'cart' | 'wishlist') => void;
+
   // Live Stream Shared State
   isSellerLive: boolean;
   setIsSellerLive: (val: boolean) => void;
@@ -54,13 +61,13 @@ interface AppContextType {
   login: (user: User) => void;
   logout: () => void;
   updateUserAddress: (address: any) => void;
-  addToCart: (productId: string, variant: Record<string, string>, quantity?: number, customPrice?: number) => void;
+  addToCart: (productId: string, variant?: Record<string, string>, quantity?: number, customPrice?: number, productObj?: Product) => void;
   removeFromCart: (productId: string, variant: Record<string, string>) => void;
   updateCartQuantity: (productId: string, variant: Record<string, string>, quantity: number) => void;
   saveForLaterItem: (productId: string, variant: Record<string, string>) => void;
   moveToCartFromLater: (productId: string, variant: Record<string, string>) => void;
   clearCart: () => void;
-  toggleWishlist: (productId: string) => void;
+  toggleWishlist: (productId: string, productObj?: Product) => void;
   setCurrency: (curr: Currency) => void;
   setLanguage: (lang: Language) => void;
   setTheme: (theme: 'light' | 'dark') => void;
@@ -220,6 +227,56 @@ const translations = {
     'checkout.success': 'نشكرك! تمت عملية الدفع والتأكيد بنجاح.',
     'checkout.order_id': 'مرجع الطلب',
     'checkout.tracking': 'تتبع الشحنة'
+  },
+  es: {
+    'nav.search': 'Buscar tecnología, moda y más...',
+    'nav.categories': 'Categorías',
+    'nav.wishlist': 'Lista de Deseos',
+    'nav.cart': 'Carrito',
+    'nav.orders': 'Mis Pedidos',
+    'nav.admin': 'Portal Admin',
+    'nav.seller': 'Estudio Vendedor',
+    'nav.login': 'Iniciar Sesión',
+    'nav.logout': 'Cerrar Sesión',
+    'home.hero.title': 'La Próxima Generación de Estilo de Vida',
+    'home.hero.subtitle': 'Experimente productos artesanales, equipo profesional y electrónica de alto rendimiento diseñados para el hogar moderno.',
+    'home.hero.cta': 'Explorar Catálogo',
+    'home.trending': 'Productos Destacados',
+    'home.flash': 'Ofertas Relámpago',
+    'home.arrivals': 'Novedades',
+    'home.newsletter.title': 'Únete a la Comunidad',
+    'home.newsletter.subtitle': 'Reciba novedades, alertas de inventario y cupones exclusivos directamente en su correo.',
+    'home.newsletter.placeholder': 'Ingrese su correo electrónico',
+    'home.newsletter.button': 'Suscribirse',
+    'product.add_to_cart': 'Añadir al Carrito',
+    'product.buy_now': 'Comprar Ahora',
+    'product.variants': 'Seleccionar Variantes',
+    'product.specifications': 'Especificaciones',
+    'product.shipping': 'Envío y Devoluciones',
+    'product.in_stock': 'En Stock',
+    'product.out_of_stock': 'Agotado',
+    'product.verified': 'Compra Verificada',
+    'product.write_review': 'Escribir Reseña',
+    'cart.title': 'Carrito de Compras',
+    'cart.empty': 'Su carrito de compras está vacío actualmente.',
+    'cart.subtotal': 'Subtotal',
+    'cart.shipping': 'Envío',
+    'cart.tax': 'Impuestos Est.',
+    'cart.discount': 'Descuento',
+    'cart.total': 'Total',
+    'cart.coupon': 'Aplicar Código de Cupón',
+    'cart.coupon_btn': 'Aplicar',
+    'cart.save_later': 'Guardar para Después',
+    'cart.move_cart': 'Mover al Carrito',
+    'cart.checkout_btn': 'Proceder al Pago',
+    'checkout.title': 'Pago Seguro',
+    'checkout.shipping': 'Dirección de Envío',
+    'checkout.billing': 'Dirección de Facturación',
+    'checkout.payment': 'Método de Pago',
+    'checkout.pay_now': 'Autorizar Pago',
+    'checkout.success': '¡Gracias! Su pago ha sido autorizado con éxito.',
+    'checkout.order_id': 'Ref. de Pedido',
+    'checkout.tracking': 'Rastrear Envío'
   }
 };
 
@@ -237,6 +294,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+
+  // Toast System State & Handlers
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const cartPanelHandlerRef = useRef<((tab?: 'cart' | 'wishlist') => void) | null>(null);
+
+  const registerCartPanelHandler = useCallback((handler: (tab?: 'cart' | 'wishlist') => void) => {
+    cartPanelHandlerRef.current = handler;
+  }, []);
+
+  const openCartPanel = useCallback((tab: 'cart' | 'wishlist' = 'cart') => {
+    if (cartPanelHandlerRef.current) {
+      cartPanelHandlerRef.current(tab);
+    }
+  }, []);
+
+  const showToast = useCallback((toastData: Omit<ToastItem, 'id'>) => {
+    const id = `toast_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const newToast: ToastItem = {
+      ...toastData,
+      id,
+      timestamp: Date.now()
+    };
+    setToasts((prev) => [newToast, ...prev].slice(0, 5));
+  }, []);
+
+  const removeToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Helper to fetch product details for rich toasts
+  const fetchProductInfo = async (productId: string): Promise<Product | null> => {
+    try {
+      const res = await fetch(`/api/products/${productId}`);
+      if (res.ok) {
+        const data = await res.json();
+        return data;
+      }
+    } catch {
+      // Ignore errors for optional toast enrichment
+    }
+    return null;
+  };
 
   // Live Stream Shared States
   const [isSellerLive, setIsSellerLive] = useState<boolean>(false);
@@ -482,6 +581,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
     localStorage.setItem('eco_lang', lang);
+    const langNames: Record<Language, string> = {
+      en: 'English',
+      es: 'Spanish (Español)',
+      hi: 'Hindi (हिंदी)',
+      ar: 'Arabic (العربية)'
+    };
+    showToast({
+      type: 'info',
+      title: 'Language Switch',
+      message: `Interface language updated to ${langNames[lang] || lang.toUpperCase()}.`
+    });
   };
 
   const setTheme = (t: 'light' | 'dark') => {
@@ -496,7 +606,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Cart operations
-  const addToCart = (productId: string, variant: Record<string, string>, quantity: number = 1, customPrice?: number) => {
+  const addToCart = async (
+    productId: string, 
+    variant: Record<string, string> = {}, 
+    quantity: number = 1, 
+    customPrice?: number,
+    productObj?: Product
+  ) => {
     const nextCart = [...cart];
     const existingIndex = nextCart.findIndex(
       (item) =>
@@ -515,6 +631,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setCart(nextCart);
     localStorage.setItem('eco_cart', JSON.stringify(nextCart));
+
+    // Show real-time feedback toast
+    let prod = productObj;
+    if (!prod) {
+      prod = await fetchProductInfo(productId);
+    }
+
+    const variantText = Object.entries(variant || {})
+      .filter(([_, v]) => v)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join(', ');
+
+    const title = 'Added to Cart';
+    const message = prod?.name
+      ? `${prod.name}${variantText ? ` (${variantText})` : ''} • Qty: ${quantity}`
+      : `Item added to your shopping cart (${quantity}x).`;
+
+    showToast({
+      type: 'cart',
+      title,
+      message,
+      image: prod?.images?.[0],
+      actionLabel: 'View Cart',
+      onAction: () => openCartPanel('cart')
+    });
   };
 
   const removeFromCart = (productId: string, variant: Record<string, string>) => {
@@ -524,6 +665,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     setCart(nextCart);
     localStorage.setItem('eco_cart', JSON.stringify(nextCart));
+
+    showToast({
+      type: 'info',
+      title: 'Item Removed',
+      message: 'Item removed from your cart.'
+    });
   };
 
   const updateCartQuantity = (productId: string, variant: Record<string, string>, quantity: number) => {
@@ -544,7 +691,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const saveForLaterItem = (productId: string, variant: Record<string, string>) => {
-    // Remove from cart
     const activeItem = cart.find(
       (item) => item.productId === productId && JSON.stringify(item.variant) === JSON.stringify(variant)
     );
@@ -556,10 +702,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCart(nextCart);
     localStorage.setItem('eco_cart', JSON.stringify(nextCart));
 
-    // Add to saved
     const nextLater = [...savedForLater, activeItem];
     setSavedForLater(nextLater);
     localStorage.setItem('eco_saved_later', JSON.stringify(nextLater));
+
+    showToast({
+      type: 'info',
+      title: 'Saved for Later',
+      message: 'Item moved to your Saved Items list.',
+      actionLabel: 'View Saved',
+      onAction: () => openCartPanel('cart')
+    });
   };
 
   const moveToCartFromLater = (productId: string, variant: Record<string, string>) => {
@@ -568,32 +721,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     if (!activeItem) return;
 
-    // Remove from saved
     const nextLater = savedForLater.filter(
       (item) => !(item.productId === productId && JSON.stringify(item.variant) === JSON.stringify(variant))
     );
     setSavedForLater(nextLater);
     localStorage.setItem('eco_saved_later', JSON.stringify(nextLater));
 
-    // Add to cart
     addToCart(productId, variant, activeItem.quantity);
   };
 
   const clearCart = () => {
     setCart([]);
     localStorage.removeItem('eco_cart');
+    showToast({
+      type: 'info',
+      title: 'Cart Cleared',
+      message: 'All items have been removed from your shopping cart.'
+    });
   };
 
   // Wishlist operations
-  const toggleWishlist = (productId: string) => {
+  const toggleWishlist = async (productId: string, productObj?: Product) => {
     let nextWish = [...wishlist];
-    if (nextWish.includes(productId)) {
+    const isAdding = !nextWish.includes(productId);
+
+    if (!isAdding) {
       nextWish = nextWish.filter((id) => id !== productId);
     } else {
       nextWish.push(productId);
     }
     setWishlist(nextWish);
     localStorage.setItem('eco_wishlist', JSON.stringify(nextWish));
+
+    let prod = productObj;
+    if (!prod) {
+      prod = await fetchProductInfo(productId);
+    }
+
+    if (isAdding) {
+      showToast({
+        type: 'wishlist',
+        title: 'Saved to Wishlist',
+        message: prod?.name ? `"${prod.name}" added to your wishlist.` : 'Product saved to your wishlist.',
+        image: prod?.images?.[0],
+        actionLabel: 'View Wishlist',
+        onAction: () => openCartPanel('wishlist')
+      });
+    } else {
+      showToast({
+        type: 'info',
+        title: 'Removed from Wishlist',
+        message: prod?.name ? `"${prod.name}" removed from wishlist.` : 'Item removed from wishlist.'
+      });
+    }
   };
 
   // Helper for translating
@@ -628,6 +808,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedProductId,
         searchQuery,
         selectedCategory,
+        toasts,
+        showToast,
+        removeToast,
+        registerCartPanelHandler,
+        openCartPanel,
         t,
         login,
         logout,

@@ -18,6 +18,7 @@ export const CheckoutModal: React.FC = () => {
     clearCart,
     addToCart,
     setView,
+    showToast,
     t
   } = useApp();
 
@@ -103,8 +104,8 @@ export const CheckoutModal: React.FC = () => {
 
     // Load products
     const ids = Array.from(new Set(cart.map(i => i.productId)));
-    Promise.all(ids.map(id => fetch(`/api/products/${id}`).then(res => res.json())))
-      .then((prods: Product[]) => {
+    Promise.all(ids.map(id => fetch(`/api/products/${id}`).then(res => res.ok ? res.json() : null).catch(() => null)))
+      .then((prods: (Product | null)[]) => {
         const prodMap: Record<string, Product> = {};
         prods.forEach(p => {
           if (p && p.id) prodMap[p.id] = p;
@@ -209,6 +210,7 @@ export const CheckoutModal: React.FC = () => {
     });
 
     let createdOrderId: string | null = null;
+    let stockAlreadyRestored = false;
     try {
       // 1. Create Order Draft on Server (reserves inventory stock)
       const createRes = await fetch('/api/payments/create', {
@@ -221,6 +223,7 @@ export const CheckoutModal: React.FC = () => {
           billingAddress: shippingAddress, // Simple billing address match
           userId: user?.id || null,
           guestEmail: user ? undefined : 'guest.buyer@gmail.com',
+          currency,
           couponCode: coupon?.code || null,
           subtotal,
           shippingCost,
@@ -239,12 +242,13 @@ export const CheckoutModal: React.FC = () => {
       createdOrderId = orderId;
 
       // 2. Check if payment failure was explicitly requested or simulated
-      const isRazorpayFail = paymentGateway === 'razorpay' && (simulateFailure || upiId.toLowerCase().includes('fail'));
+      const isRazorpayFail = paymentGateway === 'razorpay' && razorpayMethod === 'upi_id' && upiId.toLowerCase().includes('fail');
       const isGeneralFail = simulateFailure || isRazorpayFail;
 
-      // Launch Razorpay Checkout Popup ONLY if explicitly chosen as SDK method, live key exists, and not forced to fail
-      const rzpKey = process.env.VITE_RAZORPAY_KEY_ID;
-      if (paymentGateway === 'razorpay' && razorpayMethod === 'sdk' && rzpKey && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
+      // Launch Razorpay Checkout Popup ONLY if SDK method is chosen, server created a live Razorpay order (not sandbox mock), and not forced to fail
+      const rzpKey = (import.meta as any).env?.VITE_RAZORPAY_KEY_ID || paymentOrder?.publicKeyId;
+      const isLiveRazorpayOrder = paymentOrder?.mode === 'live' || (typeof paymentOrder?.id === 'string' && !paymentOrder.id.startsWith('order_mock_'));
+      if (paymentGateway === 'razorpay' && razorpayMethod === 'sdk' && rzpKey && isLiveRazorpayOrder && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
         const inrPaise = currency === 'INR' ? Math.round(finalTotal * 100) : Math.round(finalTotal * 83.50 * 100);
         await new Promise<void>((resolve, reject) => {
           const options = {
@@ -255,7 +259,7 @@ export const CheckoutModal: React.FC = () => {
             description: `Payment for Order #${orderId}`,
             order_id: paymentOrder.id,
             prefill: {
-              name: shippingAddress.fullName,
+              name: shippingAddress.name,
               email: user?.email || 'buyer@example.com',
               contact: shippingAddress.phone || '9999999999'
             },
@@ -275,6 +279,7 @@ export const CheckoutModal: React.FC = () => {
                 });
 
                 if (!verifyRes.ok) {
+                  stockAlreadyRestored = true;
                   const data = await verifyRes.json();
                   throw new Error(data.message || 'Razorpay payment signature verification failed');
                 }
@@ -292,6 +297,13 @@ export const CheckoutModal: React.FC = () => {
                   createdAt: new Date().toISOString()
                 };
                 setCompletedOrder(finalOrder);
+                showToast({
+                  type: 'checkout',
+                  title: 'Order Placed Successfully!',
+                  message: `Order #${orderId.slice(-6).toUpperCase()} placed (${formatPrice(finalTotal)}). Tracking #: ${verifyData.trackingNumber || 'Processing'}`,
+                  actionLabel: 'View Order',
+                  onAction: () => setView('orders')
+                });
                 clearCart();
                 localStorage.removeItem('eco_applied_coupon');
                 resolve();
@@ -328,14 +340,17 @@ export const CheckoutModal: React.FC = () => {
         body: JSON.stringify({
           orderId,
           paymentId: paymentOrder.id,
+          razorpayOrderId: paymentOrder.id,
           gateway: paymentGateway,
           signature
         })
       });
 
       if (!verifyRes.ok) {
+        stockAlreadyRestored = true;
         const data = await verifyRes.json();
-        throw new Error(data.message || 'Razorpay payment signature verification failed');
+        const gatewayLabel = paymentGateway.charAt(0).toUpperCase() + paymentGateway.slice(1);
+        throw new Error(data.message || `${gatewayLabel} payment signature verification failed`);
       }
 
       const verifyData = await verifyRes.json();
@@ -355,6 +370,13 @@ export const CheckoutModal: React.FC = () => {
       };
       
       setCompletedOrder(finalOrder);
+      showToast({
+        type: 'checkout',
+        title: 'Order Placed Successfully!',
+        message: `Order #${orderId.slice(-6).toUpperCase()} confirmed (${formatPrice(finalTotal)}). Carrier: ${verifyData.trackingCarrier || 'Express'}`,
+        actionLabel: 'View Orders',
+        onAction: () => setView('orders')
+      });
 
       // Attempt to save to Google Sheet automatically if connected
       if (isGoogleConnected) {
@@ -385,8 +407,8 @@ export const CheckoutModal: React.FC = () => {
       const errorMsg = err.message || 'Transaction authorization declined.';
       setError(errorMsg);
       
-      // Notify backend of payment failure to restore product stock item count
-      if (createdOrderId) {
+      // Notify backend of payment failure to restore product stock item count (unless /api/payments/verify already restored it)
+      if (createdOrderId && !stockAlreadyRestored) {
         try {
           await fetch('/api/payments/fail', {
             method: 'POST',
@@ -1054,17 +1076,24 @@ export const CheckoutModal: React.FC = () => {
                 )}
 
                 {/* Simulation Toggle for Payment Failure / Declined scenario */}
-                <div className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs font-semibold">
-                  <input
-                    type="checkbox"
-                    id="simulate-failure-toggle"
-                    checked={simulateFailure}
-                    onChange={(e) => setSimulateFailure(e.target.checked)}
-                    className="h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
-                  />
-                  <label htmlFor="simulate-failure-toggle" className="cursor-pointer select-none">
-                    Simulate Payment Failure / Card Decline (Tests item stock count restoration)
-                  </label>
+                <div className="space-y-1.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs font-semibold">
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      id="simulate-failure-toggle"
+                      checked={simulateFailure}
+                      onChange={(e) => setSimulateFailure(e.target.checked)}
+                      className="h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                    />
+                    <label htmlFor="simulate-failure-toggle" className="cursor-pointer select-none">
+                      Simulate Payment Failure / Card Decline (Tests item stock count restoration)
+                    </label>
+                  </div>
+                  {(simulateFailure || (paymentGateway === 'razorpay' && razorpayMethod === 'upi_id' && upiId.toLowerCase().includes('fail'))) && (
+                    <p className="text-[11px] font-normal text-amber-800 dark:text-amber-300 pl-6">
+                      Failure simulation is active — submitting payment will intentionally return &ldquo;Payment signature verification failed. Item stock restored.&rdquo;
+                    </p>
+                  )}
                 </div>
 
                 <div className="bg-neutral-50 dark:bg-neutral-800/40 rounded-xl p-3 border border-neutral-100 dark:border-neutral-800/60 flex items-center gap-2 text-[10px] text-neutral-500 font-semibold">

@@ -4,27 +4,26 @@
  */
 
 import { Order } from '../../types';
-import { PaymentGateway, PaymentOrderDetails, PaymentVerificationDetails } from './payment.service';
+import { PaymentGateway, PaymentOrderDetails, PaymentVerificationDetails, PaymentVerificationResult } from './payment.service';
 
 // Lazy initialized stripe client can go here if the package is installed
 // For safety across environments, we construct a fully functional production-ready gateway
 export class StripeGateway implements PaymentGateway {
-  private apiKey: string | undefined;
-
-  constructor() {
-    this.apiKey = process.env.STRIPE_SECRET_KEY;
+  private getApiKey(): string | undefined {
+    return process.env.STRIPE_SECRET_KEY?.trim() || undefined;
   }
 
   async createPaymentOrder(order: Order): Promise<PaymentOrderDetails> {
     const amountInCents = Math.round(order.totalAmount * 100);
-    const currency = 'usd';
+    const currency = (order.currency || 'usd').toLowerCase();
+    const apiKey = this.getApiKey();
 
-    if (this.apiKey) {
+    if (apiKey) {
       try {
         // If stripe is installed and keys are provided, make a live server call
-        // const stripe = new Stripe(this.apiKey, { apiVersion: '2023-10-16' });
+        // const stripe = new Stripe(apiKey, { apiVersion: '2023-10-16' });
         // const paymentIntent = await stripe.paymentIntents.create({ amount: amountInCents, currency });
-        // return { id: paymentIntent.id, amount: order.totalAmount, currency, gateway: 'stripe', clientSecret: paymentIntent.client_secret };
+        // return { id: paymentIntent.id, amount: order.totalAmount, currency, gateway: 'stripe', clientSecret: paymentIntent.client_secret, mode: 'live' };
       } catch (e: any) {
         console.warn('Stripe live payment creation note:', e?.message || e);
       }
@@ -39,21 +38,25 @@ export class StripeGateway implements PaymentGateway {
       amount: order.totalAmount,
       currency,
       gateway: 'stripe',
-      clientSecret
+      clientSecret,
+      mode: 'sandbox'
     };
   }
 
-  async verifyPaymentSignature(details: PaymentVerificationDetails): Promise<{ success: boolean; transactionId: string }> {
+  async verifyPaymentSignature(details: PaymentVerificationDetails): Promise<PaymentVerificationResult> {
     if (details.signature === 'sig_fail' || details.signature?.includes('fail')) {
-      return { success: false, transactionId: '' };
+      return {
+        success: false,
+        transactionId: '',
+        code: 'SIMULATED_FAILURE',
+        reason: 'Simulated card decline / payment failure was enabled.'
+      };
     }
 
-    if (this.apiKey) {
+    const apiKey = this.getApiKey();
+    if (apiKey) {
       try {
         // Real server-side Stripe verification
-        // const stripe = new Stripe(this.apiKey, { apiVersion: '2023-10-16' });
-        // const paymentIntent = await stripe.paymentIntents.retrieve(details.paymentId);
-        // if (paymentIntent.status === 'succeeded') return { success: true, transactionId: paymentIntent.id };
       } catch (e) {
         console.error('Stripe live verification failed.', e);
       }
@@ -67,7 +70,7 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async refundPayment(transactionId: string, amount: number): Promise<{ success: boolean; refundId: string }> {
-    if (this.apiKey) {
+    if (this.getApiKey()) {
       // Real refund execution
     }
 

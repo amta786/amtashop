@@ -11,6 +11,8 @@ export interface PaymentOrderDetails {
   currency: string;
   gateway: 'stripe' | 'razorpay' | 'paypal';
   clientSecret?: string;
+  mode?: 'live' | 'sandbox';
+  publicKeyId?: string;
 }
 
 export interface PaymentVerificationDetails {
@@ -20,9 +22,16 @@ export interface PaymentVerificationDetails {
   razorpayOrderId?: string;
 }
 
+export interface PaymentVerificationResult {
+  success: boolean;
+  transactionId: string;
+  reason?: string;
+  code?: 'SIMULATED_FAILURE' | 'SIGNATURE_MISMATCH' | 'MISSING_PARAMETERS' | 'GATEWAY_ERROR';
+}
+
 export interface PaymentGateway {
   createPaymentOrder(order: Order): Promise<PaymentOrderDetails>;
-  verifyPaymentSignature(details: PaymentVerificationDetails): Promise<{ success: boolean; transactionId: string }>;
+  verifyPaymentSignature(details: PaymentVerificationDetails): Promise<PaymentVerificationResult>;
   refundPayment(transactionId: string, amount: number): Promise<{ success: boolean; refundId: string }>;
 }
 
@@ -47,7 +56,7 @@ export class PaymentService {
   public static async verifyPayment(
     gatewayName: 'stripe' | 'razorpay' | 'paypal',
     details: PaymentVerificationDetails
-  ): Promise<{ success: boolean; transactionId: string }> {
+  ): Promise<PaymentVerificationResult> {
     const gateway = this.gateways[gatewayName];
     if (!gateway) {
       throw new Error(`Payment gateway ${gatewayName} is not registered`);

@@ -6,14 +6,15 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Coupon } from '../types';
-import { X, Trash2, ArrowRight, Tag, Heart, ShoppingBag, Percent, RefreshCw } from 'lucide-react';
+import { X, Trash2, ArrowRight, Tag, Heart, ShoppingBag, Percent, RefreshCw, Sparkles, ShoppingCart, Check } from 'lucide-react';
 
 interface CartWishlistPanelProps {
   isOpen: boolean;
   onClose: () => void;
+  initialTab?: 'cart' | 'wishlist';
 }
 
-export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, onClose }) => {
+export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, onClose, initialTab = 'cart' }) => {
   const {
     cart,
     savedForLater,
@@ -25,37 +26,44 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
     saveForLaterItem,
     moveToCartFromLater,
     toggleWishlist,
+    addToCart,
     formatPrice,
     t
   } = useApp();
 
+  const [activeTab, setActiveTab] = useState<'cart' | 'wishlist'>(initialTab);
   const [products, setProducts] = useState<Record<string, Product>>({});
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponSuccess, setCouponSuccess] = useState<string | null>(null);
   const [validatingCoupon, setValidatingCoupon] = useState(false);
+  const [addedToCartMap, setAddedToCartMap] = useState<Record<string, boolean>>({});
 
-  // Load product catalog metadata for cart items
   useEffect(() => {
-    if (cart.length === 0 && savedForLater.length === 0) return;
-    
-    // Fetch and cache product information
+    setActiveTab(initialTab);
+  }, [initialTab, isOpen]);
+
+  // Load product catalog metadata for cart, saved, and wishlist items
+  useEffect(() => {
     const ids = Array.from(new Set([
       ...cart.map(i => i.productId),
-      ...savedForLater.map(i => i.productId)
+      ...savedForLater.map(i => i.productId),
+      ...wishlist
     ]));
 
-    Promise.all(ids.map(id => fetch(`/api/products/${id}`).then(res => res.json())))
-      .then((prods: Product[]) => {
+    if (ids.length === 0) return;
+
+    Promise.all(ids.map(id => fetch(`/api/products/${id}`).then(res => res.ok ? res.json() : null).catch(() => null)))
+      .then((prods: (Product | null)[]) => {
         const prodMap: Record<string, Product> = {};
         prods.forEach(p => {
           if (p && p.id) prodMap[p.id] = p;
         });
         setProducts(prev => ({ ...prev, ...prodMap }));
       })
-      .catch(e => console.error('Error loading cart metadata:', e));
-  }, [cart, savedForLater]);
+      .catch(e => console.error('Error loading metadata:', e));
+  }, [cart, savedForLater, wishlist]);
 
   if (!isOpen) return null;
 
@@ -123,118 +131,292 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
       {/* Slide-out cart container */}
       <div className="w-full max-w-md bg-white dark:bg-neutral-900 shadow-2xl h-full flex flex-col justify-between border-l border-neutral-100 dark:border-neutral-800 transition-all">
         
-        {/* Header section */}
-        <div className="p-6 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ShoppingBag className="h-5 w-5 text-neutral-800 dark:text-neutral-100" />
-            <h2 className="text-lg font-bold text-neutral-900 dark:text-white font-sans">{t('cart.title')}</h2>
-            <span className="text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 font-mono font-bold px-2 py-0.5 rounded-full">
-              {cart.length}
-            </span>
+        {/* Header section with Tab selector */}
+        <div className="p-6 border-b border-neutral-100 dark:border-neutral-800 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              {activeTab === 'cart' ? (
+                <ShoppingBag className="h-5 w-5 text-neutral-800 dark:text-neutral-100" />
+              ) : (
+                <Heart className="h-5 w-5 text-rose-500 fill-rose-500/20" />
+              )}
+              <h2 className="text-lg font-bold text-neutral-900 dark:text-white font-sans">
+                {activeTab === 'cart' ? t('cart.title') : 'Saved Wishlist'}
+              </h2>
+            </div>
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-full hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-400 hover:text-neutral-700"
+              id="btn-cart-close"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-400 hover:text-neutral-700"
-            id="btn-cart-close"
-          >
-            <X className="h-5 w-5" />
-          </button>
+
+          {/* Tab Navigation Pill */}
+          <div className="grid grid-cols-2 p-1 bg-neutral-100 dark:bg-neutral-800/80 rounded-xl text-xs font-bold">
+            <button
+              onClick={() => setActiveTab('cart')}
+              className={`py-2 rounded-lg flex items-center justify-center gap-2 transition ${
+                activeTab === 'cart'
+                  ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                  : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+              }`}
+            >
+              <ShoppingBag className="h-3.5 w-3.5" />
+              <span>Cart ({cart.reduce((s, i) => s + i.quantity, 0)})</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('wishlist')}
+              className={`py-2 rounded-lg flex items-center justify-center gap-2 transition ${
+                activeTab === 'wishlist'
+                  ? 'bg-white dark:bg-neutral-900 text-rose-500 dark:text-rose-400 shadow-xs'
+                  : 'text-neutral-500 dark:text-neutral-400 hover:text-rose-500'
+              }`}
+            >
+              <Heart className="h-3.5 w-3.5" />
+              <span>Wishlist ({wishlist.length})</span>
+            </button>
+          </div>
         </div>
 
         {/* Scrollable list items container */}
         <div className="flex-1 overflow-y-auto p-6 space-y-8">
           
-          {/* Active Cart Listing */}
-          <div className="space-y-4">
-            {cart.length === 0 ? (
-              <div className="text-center py-12">
-                <p className="text-xs text-neutral-400 italic">{t('cart.empty')}</p>
-              </div>
-            ) : (
-              cart.map((item, idx) => {
-                const prod = products[item.productId];
-                if (!prod) {
-                  return (
-                    <div key={idx} className="h-16 rounded-xl bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
-                  );
-                }
-                const discountedPrice = item.customPrice !== undefined ? item.customPrice : (prod.price * (1 - prod.discount / 100));
-                return (
-                  <div
-                    key={`${item.productId}-${JSON.stringify(item.variant)}`}
-                    className="flex gap-4 p-3 rounded-xl hover:bg-neutral-50 dark:hover:bg-neutral-800/40 border border-transparent hover:border-neutral-100 dark:hover:border-neutral-800/60 transition duration-300"
+          {activeTab === 'cart' ? (
+            /* Active Cart Listing */
+            <div className="space-y-4">
+              {cart.length === 0 ? (
+                <div className="text-center py-12 px-4 space-y-5">
+                  <div className="relative w-16 h-16 mx-auto flex items-center justify-center rounded-2xl bg-neutral-100 dark:bg-neutral-800 text-neutral-400">
+                    <ShoppingBag className="h-8 w-8" />
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="text-sm font-bold text-neutral-900 dark:text-white">Your Shopping Cart is Empty</h4>
+                    <p className="text-xs text-neutral-400">{t('cart.empty')}</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      onClose();
+                      setView('products');
+                    }}
+                    className="w-full py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:hover:bg-neutral-100 dark:text-neutral-950 font-bold text-xs uppercase font-mono tracking-wider rounded-xl transition inline-flex items-center justify-center gap-2 cursor-pointer shadow-md hover:scale-[1.01] active:scale-95"
+                    id="btn-explore-products-cart-empty"
                   >
-                    <img
-                      src={prod.images[0]}
-                      alt={prod.name}
-                      className="h-16 w-16 rounded-lg object-cover bg-neutral-100 shrink-0"
-                    />
-                    
-                    <div className="flex-1 flex flex-col justify-between">
-                      <div>
-                        <div className="flex justify-between items-start gap-1">
-                          <div>
-                            <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{prod.name}</h4>
-                            {item.customPrice !== undefined && (
-                              <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 text-[8px] font-mono font-bold uppercase tracking-wider">
-                                🤝 Live Bargain Price
-                              </div>
-                            )}
+                    <ShoppingBag className="h-4 w-4" />
+                    <span>Explore Products</span>
+                  </button>
+                </div>
+              ) : (
+                cart.map((item, idx) => {
+                  const prod = products[item.productId];
+                  if (!prod) {
+                    return (
+                      <div key={idx} className="h-16 rounded-xl bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
+                    );
+                  }
+                  const discountedPrice = item.customPrice !== undefined ? item.customPrice : (prod.price * (1 - prod.discount / 100));
+                  return (
+                    <div
+                      key={`${item.productId}-${JSON.stringify(item.variant)}`}
+                      className="flex gap-4 p-3 rounded-xl hover:bg-neutral-50 dark:hover:bg-neutral-800/40 border border-transparent hover:border-neutral-100 dark:hover:border-neutral-800/60 transition duration-300"
+                    >
+                      <img
+                        src={prod.images[0]}
+                        alt={prod.name}
+                        className="h-16 w-16 rounded-lg object-cover bg-neutral-100 shrink-0"
+                      />
+                      
+                      <div className="flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="flex justify-between items-start gap-1">
+                            <div>
+                              <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{prod.name}</h4>
+                              {item.customPrice !== undefined && (
+                                <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 text-[8px] font-mono font-bold uppercase tracking-wider">
+                                  🤝 Live Bargain Price
+                                </div>
+                              )}
+                            </div>
+                            <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-100 shrink-0">
+                              {formatPrice(discountedPrice * item.quantity)}
+                            </span>
                           </div>
-                          <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-100 shrink-0">
-                            {formatPrice(discountedPrice * item.quantity)}
-                          </span>
+                          
+                          {/* Variants */}
+                          {Object.entries(item.variant).map(([k, v]) => (
+                            <span key={k} className="inline-block text-[10px] text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded-sm font-semibold uppercase mt-0.5 mr-1 font-mono">
+                              {k}: {v}
+                            </span>
+                          ))}
                         </div>
-                        
-                        {/* Variants */}
-                        {Object.entries(item.variant).map(([k, v]) => (
-                          <span key={k} className="inline-block text-[10px] text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded-sm font-semibold uppercase mt-0.5 mr-1 font-mono">
-                            {k}: {v}
-                          </span>
-                        ))}
+
+                        <div className="flex items-center justify-between mt-2">
+                          {/* Quantity controls */}
+                          <div className="flex items-center border border-neutral-200 dark:border-neutral-700 rounded-md overflow-hidden">
+                            <button
+                              onClick={() => updateCartQuantity(item.productId, item.variant, item.quantity - 1)}
+                              className="px-2 py-0.5 text-xs font-bold bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100"
+                            >
+                              -
+                            </button>
+                            <span className="px-2 text-xs font-mono font-bold text-neutral-800 dark:text-neutral-200">{item.quantity}</span>
+                            <button
+                              onClick={() => updateCartQuantity(item.productId, item.variant, item.quantity + 1)}
+                              className="px-2 py-0.5 text-xs font-bold bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100"
+                            >
+                              +
+                            </button>
+                          </div>
+
+                          {/* Actions */}
+                          <div className="flex gap-3 text-[11px] font-semibold">
+                            <button
+                              onClick={() => saveForLaterItem(item.productId, item.variant)}
+                              className="text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 transition underline cursor-pointer"
+                            >
+                              {t('cart.save_later')}
+                            </button>
+                            <button
+                              onClick={() => removeFromCart(item.productId, item.variant)}
+                              className="text-red-400 hover:text-red-600 transition"
+                              title="Remove item"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
                       </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          ) : (
+            /* Active Wishlist Panel View */
+            <div className="space-y-4">
+              {wishlist.length === 0 ? (
+                <div className="text-center py-12 px-4 space-y-6">
+                  <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
+                    <div className="absolute inset-0 bg-gradient-to-tr from-rose-500/20 via-pink-500/10 to-indigo-500/20 rounded-full blur-md animate-pulse" />
+                    <div className="relative w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 flex items-center justify-center text-rose-500 dark:text-rose-400 shadow-sm">
+                      <Heart className="h-8 w-8 text-rose-500 dark:text-rose-400 fill-rose-500/20" />
+                    </div>
+                  </div>
 
-                      <div className="flex items-center justify-between mt-2">
-                        {/* Quantity controls */}
-                        <div className="flex items-center border border-neutral-200 dark:border-neutral-700 rounded-md overflow-hidden">
-                          <button
-                            onClick={() => updateCartQuantity(item.productId, item.variant, item.quantity - 1)}
-                            className="px-2 py-0.5 text-xs font-bold bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100"
-                          >
-                            -
-                          </button>
-                          <span className="px-2 text-xs font-mono font-bold text-neutral-800 dark:text-neutral-200">{item.quantity}</span>
-                          <button
-                            onClick={() => updateCartQuantity(item.productId, item.variant, item.quantity + 1)}
-                            className="px-2 py-0.5 text-xs font-bold bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100"
-                          >
-                            +
-                          </button>
+                  <div className="space-y-2 max-w-xs mx-auto">
+                    <h3 className="text-lg font-bold font-sans text-neutral-900 dark:text-white tracking-tight">
+                      Your Wishlist is Empty
+                    </h3>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                      Explore our product catalog and tap the heart icon on items you love to save them for later, track price drops, and move them to cart anytime.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 text-left space-y-2 text-[11px]">
+                    <div className="flex items-center gap-2 text-neutral-800 dark:text-neutral-200 font-bold">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                      <span>Wishlist Features</span>
+                    </div>
+                    <ul className="space-y-1.5 text-neutral-500 dark:text-neutral-400 text-[10px]">
+                      <li className="flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                        1-Click transfer saved items into your cart
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                        Monitor price drops and special promotions
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                        Synchronized across your buyer account
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      onClose();
+                      setView('products');
+                    }}
+                    className="w-full py-3 bg-neutral-950 hover:bg-neutral-800 text-white dark:bg-white dark:hover:bg-neutral-100 dark:text-neutral-950 font-bold text-xs uppercase font-mono tracking-wider rounded-xl transition duration-300 flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-black/10 hover:scale-[1.01] active:scale-95"
+                    id="btn-explore-products-wishlist-panel"
+                  >
+                    <ShoppingBag className="h-4 w-4" />
+                    <span>Explore Products</span>
+                  </button>
+                </div>
+              ) : (
+                wishlist.map((id) => {
+                  const prod = products[id];
+                  if (!prod) {
+                    return (
+                      <div key={id} className="h-20 rounded-xl bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
+                    );
+                  }
+                  const isAdded = addedToCartMap[id];
+                  return (
+                    <div
+                      key={id}
+                      className="flex gap-4 p-3 rounded-xl hover:bg-neutral-50 dark:hover:bg-neutral-800/40 border border-neutral-100 dark:border-neutral-800 transition duration-300"
+                    >
+                      <img
+                        src={prod.images?.[0]}
+                        alt={prod.name}
+                        className="h-16 w-16 rounded-lg object-cover bg-neutral-100 shrink-0"
+                      />
+                      <div className="flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="flex justify-between items-start gap-1">
+                            <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{prod.name}</h4>
+                            <button
+                              onClick={() => toggleWishlist(id, prod)}
+                              className="text-neutral-400 hover:text-red-500 transition p-1"
+                              title="Remove from Wishlist"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-100 block mt-0.5">
+                            {formatPrice(prod.price * (1 - prod.discount / 100))}
+                          </span>
                         </div>
 
-                        {/* Actions */}
-                        <div className="flex gap-3 text-[11px] font-semibold">
+                        <div className="flex items-center gap-2 mt-2">
                           <button
-                            onClick={() => saveForLaterItem(item.productId, item.variant)}
-                            className="text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 transition underline cursor-pointer"
+                            onClick={() => {
+                              addToCart(prod.id, {}, 1, undefined, prod);
+                              setAddedToCartMap(prev => ({ ...prev, [id]: true }));
+                              setTimeout(() => {
+                                setAddedToCartMap(prev => ({ ...prev, [id]: false }));
+                              }, 1800);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold font-mono flex items-center gap-1.5 transition cursor-pointer ${
+                              isAdded
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 hover:bg-neutral-800'
+                            }`}
                           >
-                            {t('cart.save_later')}
-                          </button>
-                          <button
-                            onClick={() => removeFromCart(item.productId, item.variant)}
-                            className="text-red-400 hover:text-red-600 transition"
-                            title="Remove item"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            {isAdded ? (
+                              <>
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Added to Cart</span>
+                              </>
+                            ) : (
+                              <>
+                                <ShoppingCart className="h-3.5 w-3.5" />
+                                <span>Add to Cart</span>
+                              </>
+                            )}
                           </button>
                         </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
+                  );
+                })
+              )}
+            </div>
+          )}
 
           {/* Section: Save For Later */}
           {savedForLater.length > 0 && (
@@ -275,7 +457,7 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
         </div>
 
         {/* Pricing & Checkout Summary panel */}
-        {cart.length > 0 && (
+        {cart.length > 0 && activeTab === 'cart' && (
           <div className="p-6 border-t border-neutral-100 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800/30 space-y-4">
             
             {/* Promo Codes form */}

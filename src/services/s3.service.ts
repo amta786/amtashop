@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
 
 const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1';
 const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
@@ -28,13 +28,21 @@ export const getS3ConfigInfo = () => {
   };
 };
 
+export const localMediaStore = new Map<string, { buffer: Buffer; contentType: string }>();
+
+export function getLocalMediaBuffer(mediaId: string): { buffer: Buffer; contentType: string } | undefined {
+  return localMediaStore.get(mediaId);
+}
+
 export async function uploadToS3(params: {
+  mediaId?: string;
   fileName: string;
   fileData: string; // Base64 string or Data URL
   fileType: string;
   productId?: string;
 }): Promise<{ mediaUrl: string; isS3: boolean; key: string; bucket: string; message: string }> {
   const { fileName, fileData, fileType, productId } = params;
+  const targetMediaId = params.mediaId || `med_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
   const cleanFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const pathPrefix = productId ? `products/${productId}` : 'products/uploads';
@@ -42,10 +50,16 @@ export async function uploadToS3(params: {
 
   let buffer: Buffer;
   if (fileData.startsWith('data:')) {
-    const base64Content = fileData.split(',')[1];
+    const base64Content = fileData.split(',')[1] || '';
     buffer = Buffer.from(base64Content, 'base64');
+  } else if (fileType === 'application/json' || fileData.trim().startsWith('{') || fileData.trim().startsWith('[')) {
+    buffer = Buffer.from(fileData, 'utf-8');
   } else {
-    buffer = Buffer.from(fileData, 'base64');
+    try {
+      buffer = Buffer.from(fileData, 'base64');
+    } catch {
+      buffer = Buffer.from(fileData, 'utf-8');
+    }
   }
 
   if (isS3Configured()) {
@@ -102,19 +116,49 @@ export async function uploadToS3(params: {
   }
 
   // Fallback mode when S3 credentials are missing or failing in sandbox environment
-  const fallbackUrl = fileData.startsWith('data:') 
-    ? fileData 
-    : `data:${fileType || 'image/jpeg'};base64,${fileData}`;
+  // Store media buffer locally in memory to serve via /api/media/file/:mediaId
+  // This prevents storing multi-megabyte base64 strings in JSON databases which causes "RangeError: Invalid string length"
+  if (fileType !== 'application/json') {
+    localMediaStore.set(targetMediaId, {
+      buffer,
+      contentType: fileType || 'image/jpeg'
+    });
+    return {
+      mediaUrl: `/api/media/file/${targetMediaId}`,
+      isS3: false,
+      key: objectKey,
+      bucket: bucketName || 'configured-aws-s3-bucket',
+      message: 'Stored in local preview database & served via local endpoint.'
+    };
+  }
 
+  const textData = fileData.startsWith('data:') ? buffer.toString('utf-8') : fileData;
   return {
-    mediaUrl: fallbackUrl,
+    mediaUrl: `data:${fileType || 'application/json'};charset=utf-8,${encodeURIComponent(textData.slice(0, 1000))}`,
     isS3: false,
     key: objectKey,
     bucket: bucketName || 'configured-aws-s3-bucket',
-    message: isS3Configured() 
-      ? 'AWS S3 credential error fallback applied' 
-      : 'Uploaded in local preview mode. (Configure AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY & AWS_S3_BUCKET_NAME in environment secrets for direct AWS S3 bucket uploads).'
+    message: 'JSON stored in local preview database.'
   };
+}
+
+export async function uploadProductJsonToS3(product: any): Promise<{
+  mediaUrl: string;
+  isS3: boolean;
+  key: string;
+  bucket: string;
+  message: string;
+}> {
+  const productId = product.id || `prod_${Date.now()}`;
+  const fileName = `product_${productId}.json`;
+  const fileData = JSON.stringify(product, null, 2);
+
+  return uploadToS3({
+    fileName,
+    fileData,
+    fileType: 'application/json',
+    productId
+  });
 }
 
 export async function deleteFromS3(objectKey: string): Promise<boolean> {
@@ -156,4 +200,144 @@ export async function deleteFromS3(objectKey: string): Promise<boolean> {
     console.warn('[AWS S3 Delete Note]:', err.message || err);
     return false;
   }
+}
+
+export async function listS3Objects(prefix: string = ''): Promise<{
+  isS3: boolean;
+  bucket: string;
+  region: string;
+  items: Array<{
+    key: string;
+    size: number;
+    lastModified?: string;
+    url: string;
+  }>;
+  message: string;
+}> {
+  if (isS3Configured()) {
+    let activeRegion = region;
+    try {
+      const createClient = (reg: string) => new S3Client({
+        region: reg,
+        credentials: {
+          accessKeyId: accessKeyId!,
+          secretAccessKey: secretAccessKey!,
+        },
+      });
+
+      let s3Client = createClient(activeRegion);
+      const command = new ListObjectsV2Command({
+        Bucket: bucketName,
+        Prefix: prefix || undefined,
+        MaxKeys: 100,
+      });
+
+      let response;
+      try {
+        response = await s3Client.send(command);
+      } catch (listErr: any) {
+        const targetRegion =
+          listErr?.$response?.headers?.['x-amz-bucket-region'] ||
+          listErr?.BucketRegion ||
+          listErr?.region;
+
+        if (targetRegion && targetRegion !== activeRegion) {
+          activeRegion = targetRegion;
+          s3Client = createClient(activeRegion);
+          response = await s3Client.send(command);
+        } else {
+          throw listErr;
+        }
+      }
+
+      const items = (response.Contents || []).map(obj => ({
+        key: obj.Key || '',
+        size: obj.Size || 0,
+        lastModified: obj.LastModified ? obj.LastModified.toISOString() : undefined,
+        url: `https://${bucketName}.s3.${activeRegion}.amazonaws.com/${obj.Key}`
+      }));
+
+      return {
+        isS3: true,
+        bucket: bucketName,
+        region: activeRegion,
+        items,
+        message: `Successfully listed ${items.length} objects from S3 bucket (${bucketName} in ${activeRegion}).`
+      };
+    } catch (err: any) {
+      console.warn('[AWS S3 List Objects Warning]:', err.message || err);
+    }
+  }
+
+  return {
+    isS3: false,
+    bucket: bucketName || 'configured-aws-s3-bucket',
+    region: region,
+    items: [],
+    message: isS3Configured()
+      ? 'Attempted S3 bucket list (AWS S3 connection note).'
+      : 'S3 bucket listing in local preview mode.'
+  };
+}
+
+export async function getS3Object(objectKey: string): Promise<{
+  isS3: boolean;
+  key: string;
+  content: string;
+  message: string;
+}> {
+  if (isS3Configured() && objectKey) {
+    let activeRegion = region;
+    try {
+      const createClient = (reg: string) => new S3Client({
+        region: reg,
+        credentials: {
+          accessKeyId: accessKeyId!,
+          secretAccessKey: secretAccessKey!,
+        },
+      });
+
+      let s3Client = createClient(activeRegion);
+      const command = new GetObjectCommand({
+        Bucket: bucketName,
+        Key: objectKey,
+      });
+
+      let response;
+      try {
+        response = await s3Client.send(command);
+      } catch (getErr: any) {
+        const targetRegion =
+          getErr?.$response?.headers?.['x-amz-bucket-region'] ||
+          getErr?.BucketRegion ||
+          getErr?.region;
+
+        if (targetRegion && targetRegion !== activeRegion) {
+          activeRegion = targetRegion;
+          s3Client = createClient(activeRegion);
+          response = await s3Client.send(command);
+        } else {
+          throw getErr;
+        }
+      }
+
+      const content = response.Body ? await response.Body.transformToString() : '';
+
+      return {
+        isS3: true,
+        key: objectKey,
+        content,
+        message: `Successfully fetched object ${objectKey} from S3 bucket (${bucketName}).`
+      };
+    } catch (err: any) {
+      console.warn('[AWS S3 Get Object Warning]:', err.message || err);
+    }
+  }
+
+  return {
+    isS3: false,
+    key: objectKey,
+    content: '',
+    message: 'Could not fetch object from S3.'
+  };
 }

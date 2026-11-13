@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Upload, Image as ImageIcon, CheckCircle, AlertCircle, Trash2, Star, CloudUpload, HardDrive, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
+import { Upload, Image as ImageIcon, CheckCircle, AlertCircle, Trash2, Star, CloudUpload, HardDrive, ExternalLink, Loader2, RefreshCw, Database, FileText, Check, Download } from 'lucide-react';
 import { ProductMedia } from '../types';
 
 interface S3ImageUploaderProps {
@@ -42,18 +42,141 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
+  // Catalog S3 Sync State
+  const [isSyncingCatalog, setIsSyncingCatalog] = useState(false);
+  const [isSyncingMediaTable, setIsSyncingMediaTable] = useState(false);
+  const [catalogSyncResult, setCatalogSyncResult] = useState<{
+    count: number;
+    message: string;
+    items?: Array<{ productId: string; name: string; key?: string; mediaUrl?: string }>;
+  } | null>(null);
+
+  // S3 Object Listing & Fetch/Import State
+  const [s3Objects, setS3Objects] = useState<Array<{ key: string; size: number; lastModified?: string; url: string }>>([]);
+  const [isFetchingS3Objects, setIsFetchingS3Objects] = useState(false);
+  const [isImportingFromS3, setIsImportingFromS3] = useState(false);
+  const [showObjectExplorer, setShowObjectExplorer] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFetchS3Objects = async () => {
+    setIsFetchingS3Objects(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch('/api/s3/objects?prefix=products/');
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Server returned ${res.status}`);
+      }
+      const data = await res.json();
+      setS3Objects(data.items || []);
+      setShowObjectExplorer(true);
+      if (data.items && data.items.length === 0) {
+        setSuccessMessage('Listed S3 objects under products/ prefix.');
+      } else {
+        setSuccessMessage(`Successfully fetched ${data.items.length} objects from AWS S3 bucket.`);
+      }
+    } catch (err: any) {
+      console.error('Fetch S3 Objects Error:', err);
+      setErrorMessage(`Failed to fetch objects from S3 bucket: ${err.message || 'Error occurred'}`);
+    } finally {
+      setIsFetchingS3Objects(false);
+    }
+  };
+
+  const handleImportFromS3 = async (objectKey?: string) => {
+    setIsImportingFromS3(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const res = await fetch('/api/s3/fetch-import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: objectKey })
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Server returned ${res.status}`);
+      }
+      const data = await res.json();
+      setSuccessMessage(data.message || `Imported ${data.count || 0} product items from S3 bucket.`);
+      if (productId) {
+        loadProductMedia();
+      }
+    } catch (err: any) {
+      console.error('S3 Fetch & Import Error:', err);
+      setErrorMessage(`Failed to fetch and import data from AWS S3: ${err.message || 'Error occurred'}`);
+    } finally {
+      setIsImportingFromS3(false);
+    }
+  };
+
+  const handleSyncMediaTable = async () => {
+    setIsSyncingMediaTable(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const res = await fetch('/api/products/sync-media', { method: 'POST' });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Server returned ${res.status}`);
+      }
+      const data = await res.json();
+      setSuccessMessage(data.message || `Successfully synced product images into product_media table.`);
+      if (productId) {
+        loadProductMedia();
+      }
+    } catch (err: any) {
+      console.error('product_media Table Sync Error:', err);
+      setErrorMessage(`Failed to insert images into product_media table: ${err.message || 'Error occurred'}`);
+    } finally {
+      setIsSyncingMediaTable(false);
+    }
+  };
+
+  const handleSyncProductCatalogToS3 = async () => {
+    setIsSyncingCatalog(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const endpoint = productId ? `/api/products/${productId}/sync-s3` : '/api/products/sync-s3';
+      const res = await fetch(endpoint, { method: 'POST' });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `Server returned ${res.status}`);
+      }
+      const data = await res.json();
+      if (productId) {
+        setSuccessMessage(`Product data inserted into AWS S3 bucket: products/${productId}/product_${productId}.json`);
+      } else {
+        setCatalogSyncResult({
+          count: data.count || 0,
+          message: data.message || `Successfully synced ${data.count || 0} product JSON records to AWS S3 bucket.`,
+          items: data.items || []
+        });
+        setSuccessMessage(`Catalog synced! Inserted ${data.count || 0} product JSON datasets into S3 bucket (${s3Config.bucketName || 'Amazon S3'}).`);
+      }
+    } catch (err: any) {
+      console.error('S3 Product Sync Error:', err);
+      setErrorMessage(`Failed to sync product data to Amazon S3: ${err.message || 'Error occurred'}`);
+    } finally {
+      setIsSyncingCatalog(false);
+    }
+  };
 
   // Fetch S3 Configuration
   const checkS3Config = async () => {
     try {
       const res = await fetch('/api/media/s3-config');
       if (res.ok) {
-        const data = await res.json();
-        setS3Config(data);
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          setS3Config(data);
+        }
       }
     } catch (err) {
-      console.error('Failed to fetch S3 config:', err);
+      console.warn('Could not fetch S3 config:', err);
     }
   };
 
@@ -64,11 +187,14 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
     try {
       const res = await fetch(`/api/products/${productId}/media`);
       if (res.ok) {
-        const data = await res.json();
-        setMediaList(data.items || []);
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          setMediaList(data.items || []);
+        }
       }
     } catch (err) {
-      console.error('Failed to fetch product media:', err);
+      console.warn('Could not fetch product media:', err);
     } finally {
       setLoadingMedia(false);
     }
@@ -99,10 +225,22 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
         continue;
       }
 
-      setUploadProgress(`Uploading "${file.name}" to AWS S3 bucket (${i + 1}/${files.length})...`);
+      // Pre-check file size (limit raw files/videos to 15MB to prevent HTTP payload buffer overflow)
+      const maxSizeBytes = 15 * 1024 * 1024;
+      if (!file.type.startsWith('image/') && file.size > maxSizeBytes) {
+        setErrorMessage(`File "${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)}MB) exceeds maximum allowable video/file size of 15MB. Please select a smaller file.`);
+        continue;
+      }
+
+      setUploadProgress(`Uploading "${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)}MB)...`);
 
       try {
         const base64Data = await readFileAsBase64(file);
+
+        // Safety check on generated base64 string
+        if (base64Data.length > 20 * 1024 * 1024) {
+          throw new Error(`File payload for "${file.name}" is too large to send (${(base64Data.length / (1024 * 1024)).toFixed(1)}MB encoded). Please select a smaller file under 15MB.`);
+        }
 
         const res = await fetch('/api/media/upload', {
           method: 'POST',
@@ -120,8 +258,11 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
         });
 
         if (!res.ok) {
-          const errData = await res.json();
-          throw new Error(errData.message || 'Failed to upload image');
+          const errData = await res.json().catch(() => ({}));
+          if (res.status === 413) {
+            throw new Error(errData.message || 'File payload exceeds the maximum server size limit. Please choose a smaller file.');
+          }
+          throw new Error(errData.message || errData.error || `Server returned ${res.status}`);
         }
 
         const data = await res.json();
@@ -166,10 +307,60 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
 
   const readFileAsBase64 = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = error => reject(error);
-      reader.readAsDataURL(file);
+      const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|tiff?)$/i.test(file.name);
+      const isSvg = file.type === 'image/svg+xml' || file.name.endsWith('.svg');
+
+      // For raster images (or files > 200KB), perform client-side canvas downscaling and JPEG compression
+      if (isImage && !isSvg) {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          const maxDim = 1600;
+          let width = img.width;
+          let height = img.height;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            // Draw on white background for transparency conversion
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            // Output as JPEG with 0.82 quality to dramatically compress payload
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+            resolve(dataUrl);
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = error => reject(error);
+          reader.readAsDataURL(file);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = error => reject(error);
+          reader.readAsDataURL(file);
+        };
+        img.src = objectUrl;
+      } else {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = error => reject(error);
+        reader.readAsDataURL(file);
+      }
     });
   };
 
@@ -265,6 +456,227 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
               To stream uploads live to your production S3 bucket, specify <code className="bg-amber-950/60 text-amber-200 px-1 py-0.5 rounded font-mono text-[11px]">AWS_ACCESS_KEY_ID</code>, <code className="bg-amber-950/60 text-amber-200 px-1 py-0.5 rounded font-mono text-[11px]">AWS_SECRET_ACCESS_KEY</code> & <code className="bg-amber-950/60 text-amber-200 px-1 py-0.5 rounded font-mono text-[11px]">AWS_S3_BUCKET_NAME</code> in system environment variables.
             </p>
           </div>
+        </div>
+      )}
+
+      {/* Product JSON Data, Media Table Insertion & Fetch/Import Controls for AWS S3 */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="bg-slate-950/70 border border-slate-800 p-4 rounded-xl flex flex-col justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-emerald-400" />
+              <h5 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                {productId ? 'Product JSON S3 Sync' : 'Catalog S3 Insertion'}
+              </h5>
+              <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-mono font-medium">
+                Upload to S3
+              </span>
+            </div>
+            <p className="text-xs text-slate-400">
+              {productId 
+                ? `Insert / update this product's JSON dataset directly into Amazon S3 (\`products/${productId}/product_${productId}.json\`)`
+                : `Upload all product JSON datasets into AWS S3 (\`products/<id>/product_<id>.json\` & \`catalog_all_products.json\`)`}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSyncProductCatalogToS3}
+            disabled={isSyncingCatalog}
+            className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-emerald-900/40 disabled:opacity-50"
+          >
+            {isSyncingCatalog ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Uploading to S3...</span>
+              </>
+            ) : (
+              <>
+                <CloudUpload className="w-4 h-4" />
+                <span>{productId ? 'Insert Product JSON to S3' : 'Sync Catalog to AWS S3'}</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="bg-slate-950/70 border border-slate-800 p-4 rounded-xl flex flex-col justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-amber-400" />
+              <h5 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                Media Table Sync
+              </h5>
+              <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full font-mono font-medium">
+                product_media
+              </span>
+            </div>
+            <p className="text-xs text-slate-400">
+              Insert image URLs and video URLs from product records into the <code className="bg-slate-900 text-slate-300 px-1 py-0.5 rounded font-mono text-[11px]">product_media</code> table.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSyncMediaTable}
+            disabled={isSyncingMediaTable}
+            className="w-full py-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-amber-950/50 disabled:opacity-50"
+          >
+            {isSyncingMediaTable ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Syncing Media Table...</span>
+              </>
+            ) : (
+              <>
+                <Database className="w-4 h-4" />
+                <span>Sync to product_media Table</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="bg-slate-950/70 border border-slate-800 p-4 rounded-xl flex flex-col justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Download className="w-4 h-4 text-sky-400" />
+              <h5 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                Fetch Data from S3
+              </h5>
+              <span className="text-[10px] bg-sky-500/20 text-sky-300 px-2 py-0.5 rounded-full font-mono font-medium">
+                Fetch & Import
+              </span>
+            </div>
+            <p className="text-xs text-slate-400">
+              List S3 objects and fetch product JSON datasets from AWS S3 bucket directly into your application store.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleFetchS3Objects}
+              disabled={isFetchingS3Objects}
+              className="flex-1 py-2.5 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1 transition cursor-pointer shadow-lg shadow-sky-950/50 disabled:opacity-50"
+            >
+              {isFetchingS3Objects ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Fetching...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>List Objects</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleImportFromS3()}
+              disabled={isImportingFromS3}
+              className="flex-1 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1 transition cursor-pointer shadow-lg shadow-indigo-950/50 disabled:opacity-50"
+            >
+              {isImportingFromS3 ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Importing...</span>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Import S3 Data</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* S3 Bucket Object Explorer */}
+      {showObjectExplorer && (
+        <div className="p-4 bg-slate-950/90 border border-sky-500/30 rounded-xl space-y-3 text-xs">
+          <div className="flex items-center justify-between text-sky-400 font-bold border-b border-slate-800/80 pb-2">
+            <span className="flex items-center gap-2">
+              <Database className="w-4 h-4" />
+              AWS S3 Bucket Object Explorer (`{s3Config.bucketName || 'Amazon S3'}`)
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] text-slate-400">{s3Objects.length} Objects</span>
+              <button
+                type="button"
+                onClick={() => setShowObjectExplorer(false)}
+                className="text-slate-500 hover:text-slate-300 text-xs px-1"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          {s3Objects.length === 0 ? (
+            <p className="text-slate-400 text-center py-3 font-mono text-[11px]">
+              No objects found under <code className="text-sky-300">products/</code> prefix in S3 bucket. Click "Sync Catalog to AWS S3" or upload media below to populate S3 objects!
+            </p>
+          ) : (
+            <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1 font-mono text-[11px]">
+              {s3Objects.map((obj) => (
+                <div key={obj.key} className="flex items-center justify-between p-2 bg-slate-900/80 border border-slate-800 rounded-lg hover:border-slate-700 transition">
+                  <div className="flex flex-col truncate max-w-[65%]">
+                    <span className="text-slate-200 font-semibold truncate" title={obj.key}>{obj.key}</span>
+                    <span className="text-[10px] text-slate-400 flex items-center gap-2 font-mono">
+                      <span>{(obj.size / 1024).toFixed(1)} KB</span>
+                      {obj.lastModified && <span>• {new Date(obj.lastModified).toLocaleTimeString()}</span>}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 font-sans">
+                    <a
+                      href={obj.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[10px] flex items-center gap-1 transition"
+                    >
+                      <ExternalLink className="w-3 h-3 text-sky-400" /> View
+                    </a>
+                    {obj.key.endsWith('.json') && (
+                      <button
+                        type="button"
+                        onClick={() => handleImportFromS3(obj.key)}
+                        disabled={isImportingFromS3}
+                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded text-[10px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3 h-3" /> Import
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Catalog Sync Results Details */}
+      {catalogSyncResult && (
+        <div className="p-3 bg-slate-950 border border-emerald-500/30 rounded-xl space-y-2 text-xs">
+          <div className="flex items-center justify-between text-emerald-400 font-semibold">
+            <span className="flex items-center gap-1.5">
+              <Check className="w-4 h-4" />
+              {catalogSyncResult.message}
+            </span>
+            <span className="font-mono text-[11px] text-slate-400">{catalogSyncResult.count} Products Processed</span>
+          </div>
+
+          {catalogSyncResult.items && catalogSyncResult.items.length > 0 && (
+            <div className="max-h-32 overflow-y-auto space-y-1 text-[11px] font-mono text-slate-400 divide-y divide-slate-800/60 pt-1">
+              {catalogSyncResult.items.map((item) => (
+                <div key={item.productId} className="flex items-center justify-between py-1">
+                  <span className="truncate max-w-[200px] text-slate-300">{item.name}</span>
+                  <span className="text-emerald-400/90 text-[10px]">
+                    {item.key || `products/${item.productId}/product_${item.productId}.json`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

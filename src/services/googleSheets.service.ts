@@ -358,11 +358,11 @@ export const updateOrderInSheet = async (order: any): Promise<boolean> => {
 
     console.log(`Successfully updated Order ${targetId} in Google Sheets row ${rowNumber}!`);
     // Sync product sales & inventory, and users in background
-    syncProductsToSheet(token, spreadsheetId).catch(err => console.error('Product sheet sync failed:', err));
-    syncUsersToSheet(token, spreadsheetId).catch(err => console.error('User sheet sync failed:', err));
+    syncProductsToSheet(token, spreadsheetId).catch(err => console.warn('Product sheet sync skipped or failed:', err?.message || err));
+    syncUsersToSheet(token, spreadsheetId).catch(err => console.warn('User sheet sync skipped or failed:', err?.message || err));
     return true;
-  } catch (err) {
-    console.error('Error updating order in Google Sheets:', err);
+  } catch (err: any) {
+    console.warn('Notice updating order in Google Sheets:', err?.message || err);
     return false;
   }
 };
@@ -493,8 +493,8 @@ export const syncProductsToSheet = async (token: string, spreadsheetId: string):
 
     console.log('Successfully synchronized all products, stock counts, and sales metrics to Google Sheets!');
     return true;
-  } catch (err) {
-    console.error('Error in syncProductsToSheet:', err);
+  } catch (err: any) {
+    console.warn('Sync products notice:', err?.message || err);
     return false;
   }
 };
@@ -602,8 +602,8 @@ export const syncUsersToSheet = async (token: string, spreadsheetId: string): Pr
 
     console.log('Successfully synchronized all users to Google Sheets!');
     return true;
-  } catch (err) {
-    console.error('Error in syncUsersToSheet:', err);
+  } catch (err: any) {
+    console.warn('Sync users notice:', err?.message || err);
     return false;
   }
 };

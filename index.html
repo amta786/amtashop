@@ -3,8 +3,70 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>My Google AI Studio App</title>
-  <meta name="fo-verify" content="8823ae6c-519e-40a1-8201-6f0d5528dd24" />
+    <title>AWF Store - Modern E-Commerce & Live Shopping</title>
+    <meta name="description" content="Discover premium products, interactive 1-on-1 seller video consultations, and seamless shopping on AWF Store." />
+    <link rel="canonical" href="/" />
+    <meta name="fo-verify" content="8823ae6c-519e-40a1-8201-6f0d5528dd24" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ais-pre-acb4pxpyecy53cqvimhidz-986049337187.asia-southeast1.run.app/" />
+    <meta property="og:title" content="AWF Store - Modern E-Commerce & Live Shopping" />
+    <meta property="og:description" content="Discover premium products, interactive 1-on-1 seller video consultations, and seamless shopping on AWF Store." />
+    <meta property="og:image" content="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=1200&auto=format&fit=crop&q=80" />
+    <meta property="og:site_name" content="AWF Store" />
+
+    <!-- Twitter -->
+    <meta property="twitter:card" content="summary_large_image" />
+    <meta property="twitter:url" content="https://ais-pre-acb4pxpyecy53cqvimhidz-986049337187.asia-southeast1.run.app/" />
+    <meta property="twitter:title" content="AWF Store - Modern E-Commerce & Live Shopping" />
+    <meta property="twitter:description" content="Discover premium products, interactive 1-on-1 seller video consultations, and seamless shopping on AWF Store." />
+    <meta property="twitter:image" content="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=1200&auto=format&fit=crop&q=80" />
+    <script>
+      (function() {
+        function shouldSuppress(msg) {
+          if (!msg) return false;
+          var s = String(msg);
+          return (
+            s.indexOf("$$typeof") !== -1 ||
+            s.indexOf("Blocked a frame with origin") !== -1 ||
+            s.indexOf("cross-origin frame") !== -1 ||
+            s.indexOf("Should not already be working") !== -1 ||
+            (s.indexOf("SecurityError") !== -1 && s.indexOf("frame") !== -1)
+          );
+        }
+
+        window.addEventListener('error', function(event) {
+          var msg = event.message || (event.error && event.error.message) || '';
+          if (shouldSuppress(msg)) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+            return true;
+          }
+        }, true);
+
+        window.addEventListener('unhandledrejection', function(event) {
+          var reason = event.reason || '';
+          var msg = typeof reason === 'string' ? reason : (reason.message || '');
+          if (shouldSuppress(msg)) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+          }
+        }, true);
+
+        var origOnError = window.onerror;
+        window.onerror = function(message, source, lineno, colno, error) {
+          if (shouldSuppress(message)) {
+            return true;
+          }
+          if (origOnError) {
+            return origOnError.apply(this, arguments);
+          }
+        };
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

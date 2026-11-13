@@ -235,4 +235,18 @@ export interface VideoCallSession {
   createdAt: string;
 }
 
+export type ToastType = 'cart' | 'wishlist' | 'checkout' | 'success' | 'info' | 'warning' | 'error';
+
+export interface ToastItem {
+  id: string;
+  type: ToastType;
+  title: string;
+  message?: string;
+  image?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  duration?: number;
+  timestamp?: number;
+}
+
 

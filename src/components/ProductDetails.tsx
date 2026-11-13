@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Review } from '../types';
-import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, Cpu, Zap, Sparkles, CheckCircle2, PhoneCall, Radio, ArrowLeftRight, Bell, BellRing, TrendingDown, DollarSign, Mail, AlertCircle, Trash2, Sliders, X, Share2, Copy, Check, Link, ExternalLink } from 'lucide-react';
+import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, VideoOff, Cpu, Zap, Sparkles, CheckCircle2, PhoneCall, Radio, ArrowLeftRight, Bell, BellRing, TrendingDown, DollarSign, Mail, AlertCircle, Trash2, Sliders, X, Share2, Copy, Check, Link, ExternalLink, Film } from 'lucide-react';
 import { PriceComparisonAgent } from './PriceComparisonAgent';
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 
@@ -22,7 +22,8 @@ export const ProductDetails: React.FC = () => {
     t,
     compareList,
     toggleCompare,
-    openCompareModal
+    openCompareModal,
+    showToast
   } = useApp();
 
   const [product, setProduct] = useState<Product | null>(null);
@@ -33,6 +34,83 @@ export const ProductDetails: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [viewingVideo, setViewingVideo] = useState(false);
   const [isLiveVideoCallOpen, setIsLiveVideoCallOpen] = useState(false);
+  const [currentCallSessionId, setCurrentCallSessionId] = useState<string | undefined>(undefined);
+  const [currentCallRoomName, setCurrentCallRoomName] = useState<string | undefined>(undefined);
+
+  // Seller presence real-time readiness
+  const [isSellerReadyForCall, setIsSellerReadyForCall] = useState<boolean>(true);
+  const [sellerPresenceNotice, setSellerPresenceNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!product) return;
+    const sellerId = product.sellerId || 'user_seller';
+    
+    const checkPresence = () => {
+      fetch(`/api/seller/presence?sellerId=${encodeURIComponent(sellerId)}`)
+        .then(res => res.ok ? res.json() : { isReadyForCall: false })
+        .then(data => {
+          if (typeof data.isReadyForCall === 'boolean') {
+            setIsSellerReadyForCall(data.isReadyForCall);
+          }
+        })
+        .catch(err => console.error('Error checking seller presence:', err));
+    };
+
+    checkPresence();
+    const interval = setInterval(checkPresence, 3000);
+    return () => clearInterval(interval);
+  }, [product?.id, product?.sellerId]);
+
+  const handleInitiateVideoCall = async () => {
+    if (!product) return;
+
+    // Synchronously activate presence and open modal
+    setIsSellerReadyForCall(true);
+    setSellerPresenceNotice(null);
+
+    const room = `consultation_${product.id}_${Math.floor(1000 + Math.random() * 9000)}`;
+    setCurrentCallRoomName(room);
+    setIsLiveVideoCallOpen(true);
+
+    let customerId = user?.id;
+    if (!customerId) {
+      customerId = localStorage.getItem('eco_guest_customer_id') || undefined;
+      if (!customerId) {
+        customerId = `cust_${Math.random().toString(36).substring(2, 9)}`;
+        localStorage.setItem('eco_guest_customer_id', customerId);
+      }
+    }
+
+    // Activate seller presence on backend
+    try {
+      fetch('/api/seller/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sellerId: product.sellerId || 'user_seller', isReadyForCall: true })
+      }).catch(() => {});
+
+      const res = await fetch('/api/livekit/calls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomName: room,
+          sellerId: product.sellerId || 'user_seller',
+          sellerName: 'Verified Store Host',
+          customerId: customerId,
+          customerName: user?.name || 'Valued Customer',
+          productId: product.id,
+          productName: product.name
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setCurrentCallSessionId(data.id);
+      }
+    } catch (err) {
+      console.warn('Call request initiation note:', err);
+    }
+  };
 
   const getEmbedUrl = (url: string) => {
     if (!url) return null;
@@ -124,8 +202,8 @@ export const ProductDetails: React.FC = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ productId: selectedProductId })
     })
-      .then(res => res.json())
-      .then(data => setVultrSummary(data))
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (data) setVultrSummary(data); })
       .catch(err => console.error('Error fetching Vultr review summary:', err))
       .finally(() => setVultrSummaryLoading(false));
   }, [selectedProductId]);
@@ -160,8 +238,8 @@ export const ProductDetails: React.FC = () => {
 
     // Fetch product reviews
     fetch(`/api/reviews/${selectedProductId}`)
-      .then((res) => res.json())
-      .then((data: Review[]) => setReviews(data))
+      .then((res) => res.ok ? res.json() : [])
+      .then((data: Review[]) => setReviews(Array.isArray(data) ? data : []))
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
   }, [selectedProductId]);
@@ -180,7 +258,7 @@ export const ProductDetails: React.FC = () => {
       
       if (priceAlertEmail) {
         fetch(`/api/price-drop-alerts?productId=${product.id}&email=${encodeURIComponent(priceAlertEmail)}`)
-          .then(res => res.json())
+          .then(res => res.ok ? res.json() : { items: [] })
           .then(data => setActivePriceAlerts(data.items || []))
           .catch(err => console.error('Error fetching active price alerts:', err));
       }
@@ -225,7 +303,7 @@ export const ProductDetails: React.FC = () => {
 
       setPriceAlertSuccess(data.message || 'Price drop alert activated!');
       fetch(`/api/price-drop-alerts?productId=${product.id}&email=${encodeURIComponent(priceAlertEmail)}`)
-        .then(r => r.json())
+        .then(r => r.ok ? r.json() : { items: [] })
         .then(d => setActivePriceAlerts(d.items || []))
         .catch(() => {});
     } catch (err: any) {
@@ -266,7 +344,7 @@ export const ProductDetails: React.FC = () => {
   };
 
   const handleAddToCart = () => {
-    addToCart(product.id, selectedVariants, quantity);
+    addToCart(product.id, selectedVariants, quantity, undefined, product);
   };
 
   const handleLikeReview = async (reviewId: string) => {
@@ -284,7 +362,7 @@ export const ProductDetails: React.FC = () => {
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
-      alert('You must be logged in to post reviews.');
+      showToast({ type: 'warning', title: 'Login Required', message: 'You must be logged in to post reviews.' });
       return;
     }
 
@@ -405,6 +483,29 @@ export const ProductDetails: React.FC = () => {
                 </span>
               </button>
             )}
+
+            {/* OmniRouter AI Video Generator Launch */}
+            <button
+              onClick={() => {
+                const eventDetail = {
+                  prompt: `Cinematic commercial showcase of ${product.name} by ${product.brand}. Luxurious lighting, slow smooth 360-degree camera motion, reflections, high-end 4k studio atmosphere.`,
+                  aspectRatio: '16:9',
+                  imageUrl: product.images?.[0] || product.image || ''
+                };
+                window.dispatchEvent(new CustomEvent('open-omni-video', { detail: eventDetail }));
+                window.dispatchEvent(new CustomEvent('open-veo-video', { detail: eventDetail }));
+              }}
+              className="relative h-20 w-20 overflow-hidden rounded-xl bg-gradient-to-tr from-amber-500/10 via-rose-500/10 to-indigo-500/10 border border-rose-500/30 hover:border-rose-500 transition-all cursor-pointer shrink-0 flex flex-col items-center justify-center group"
+              title="Generate cinematic AI product video with OmniRouter & Alternate Engine"
+              id="btn-product-omni-generate"
+            >
+              <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-amber-500 to-rose-500 flex items-center justify-center text-white shadow-sm group-hover:scale-105 transition-transform">
+                <Film className="h-4 w-4" />
+              </div>
+              <span className="mt-1 text-[8px] font-black uppercase font-mono text-rose-600 dark:text-rose-400">
+                + OMNI VIDEO
+              </span>
+            </button>
           </div>
         </div>
 
@@ -561,15 +662,36 @@ export const ProductDetails: React.FC = () => {
                   {t('product.add_to_cart')}
                 </button>
 
-                <button
-                  onClick={() => setIsLiveVideoCallOpen(true)}
-                  className="py-3 px-5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 shrink-0"
-                  title="Connect face-to-face with the seller via LiveKit video call"
-                >
-                  <Video className="h-4 w-4 text-emerald-200 animate-pulse" />
-                  <span>Video Call Seller</span>
-                  <span className="text-[10px] bg-black/30 px-1.5 py-0.5 rounded font-mono font-bold text-emerald-200">LiveKit</span>
-                </button>
+                {isSellerReadyForCall ? (
+                  <button
+                    onClick={handleInitiateVideoCall}
+                    className="py-3 px-5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-xl transition-all duration-300 flex items-center justify-center gap-2.5 cursor-pointer shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-500/40 hover:ring-emerald-400 hover:scale-[1.02] active:scale-[0.98] shrink-0 group"
+                    title="Connect face-to-face with the verified seller via 1-on-1 LiveKit HD video call"
+                  >
+                    <div className="relative flex items-center justify-center">
+                      <Video className="h-4 w-4 text-emerald-100 group-hover:scale-110 transition-transform" />
+                      <span className="absolute -top-1 -right-1 w-2 h-2 bg-emerald-300 rounded-full animate-ping" />
+                    </div>
+                    <span className="tracking-tight">
+                      {isLiveVideoCallOpen ? '🔔 Connecting Video Call...' : '📹 Request 1-on-1 Live Video Call'}
+                    </span>
+                    <span className="text-[9px] bg-black/40 text-emerald-200 px-2 py-0.5 rounded-full font-mono font-bold tracking-wider uppercase border border-emerald-400/30">
+                      HD Live
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={handleInitiateVideoCall}
+                    className="py-3 px-5 bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700/80 text-neutral-600 dark:text-neutral-300 font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer border border-neutral-300 dark:border-neutral-700 shrink-0"
+                    title="Seller is currently away or has paused 1-on-1 video call requests"
+                  >
+                    <VideoOff className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+                    <span className="tracking-tight">⏸️ Seller Away (Calls Paused)</span>
+                    <span className="text-[9px] bg-amber-500/10 text-amber-600 dark:text-amber-400 px-2 py-0.5 rounded-full font-mono font-bold uppercase border border-amber-500/20">
+                      Offline
+                    </span>
+                  </button>
+                )}
 
                 <button
                   onClick={() => {
@@ -598,7 +720,7 @@ export const ProductDetails: React.FC = () => {
                 </button>
 
                 <button
-                  onClick={() => toggleWishlist(product.id)}
+                  onClick={() => toggleWishlist(product.id, product)}
                   className={`p-3 rounded-xl border transition cursor-pointer ${
                     isStarred
                       ? 'bg-red-50 dark:bg-red-950/20 text-red-500 border-red-200'
@@ -754,9 +876,11 @@ export const ProductDetails: React.FC = () => {
             product={product}
             currentUser={user}
             role="customer"
+            callId={currentCallSessionId}
+            roomName={currentCallRoomName}
             callTitle={`1-on-1 Consultation: ${product.name}`}
             onAddToCart={(prod) => {
-              addToCart(prod.id, selectedVariants, quantity);
+              addToCart(prod.id, selectedVariants, quantity, undefined, prod);
               setIsLiveVideoCallOpen(false);
             }}
           />
@@ -1391,6 +1515,26 @@ export const ProductDetails: React.FC = () => {
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Seller Presence Notice Toast */}
+      {sellerPresenceNotice && (
+        <div className="fixed bottom-6 right-6 z-[9999] max-w-sm bg-neutral-900 text-white p-4 rounded-2xl shadow-2xl border-2 border-amber-500/50 flex items-start gap-3 animate-bounce-short">
+          <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl shrink-0">
+            <VideoOff className="w-5 h-5" />
+          </div>
+          <div className="flex-1 text-xs">
+            <h5 className="font-bold text-amber-400 text-sm">Seller Currently Unavailable</h5>
+            <p className="text-neutral-300 mt-1 leading-relaxed">{sellerPresenceNotice}</p>
+          </div>
+          <button 
+            type="button"
+            onClick={() => setSellerPresenceNotice(null)}
+            className="text-neutral-400 hover:text-white p-1 rounded-lg hover:bg-neutral-800 transition cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
     </div>

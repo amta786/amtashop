@@ -51,7 +51,7 @@ export const ProductComparisonModal: React.FC = () => {
 
     // Fetch all catalog for dropdown product swapping
     fetch('/api/products?limit=50')
-      .then(res => res.json())
+      .then(res => res.ok ? res.json() : { items: [] })
       .then(data => setAllCatalog(data.items || []))
       .catch(err => console.error('Error fetching catalog for compare:', err));
 

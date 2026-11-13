@@ -12,8 +12,9 @@ import {
   Heart, Share2, CheckCircle2, Activity, Info, Coins, Award, ShoppingBag, 
   Shuffle, Search, Lock, Plus, Minus, Check, ExternalLink, ChevronRight, 
   Clock, ShieldCheck, Eye, Gift, HeartHandshake, Box, Map, Copy,
-  Cpu, Zap, Server, Sliders
+  Cpu, Zap, Server, Sliders, Film
 } from 'lucide-react';
+import { OmniVideoGenerator } from './OmniVideoGenerator';
 
 export const InnovationHub: React.FC = () => {
   const { 
@@ -34,7 +35,8 @@ export const InnovationHub: React.FC = () => {
     setBargainOffers,
     addBargainOffer,
     addBargainComment,
-    updateBargainStatus
+    updateBargainStatus,
+    showToast
   } = useApp();
 
   // Catalog products
@@ -44,7 +46,7 @@ export const InnovationHub: React.FC = () => {
   // Load products for local dropdowns, recommendations, comparison
   useEffect(() => {
     fetch('/api/products?limit=50')
-      .then((res) => res.json())
+      .then((res) => res.ok ? res.json() : { items: [] })
       .then((data) => {
         setProducts(data.items || []);
         setLoadingProducts(false);
@@ -67,9 +69,10 @@ export const InnovationHub: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState('ai');
   const [activeSubTab, setActiveSubTab] = useState('assistant');
 
-  // Sub-tabs list corresponding to 20 features
+  // Sub-tabs list corresponding to features
   const subTabs: Record<string, { id: string; name: string; desc: string; icon: any }[]> = {
     ai: [
+      { id: 'veo-video', name: 'OmniRouter Video Studio', desc: 'Generate multi-model commercial videos via OmniRouter & Alternate Engine', icon: Film },
       { id: 'nvidia-vultr', name: 'NVIDIA Vultr AI Engine', desc: 'Llama 3.1 70B & Nemotron GPU inference shopping & bundle curator', icon: Cpu },
       { id: 'assistant', name: 'AI Shopping Copilot', desc: 'Find gifts & items with smart conversational AI', icon: Sparkles },
       { id: 'voice', name: 'Voice-Activated Shopping', desc: 'Search and checkout hands-free', icon: Mic },
@@ -123,8 +126,8 @@ export const InnovationHub: React.FC = () => {
 
   useEffect(() => {
     fetch('/api/vultr-inference/status')
-      .then(res => res.json())
-      .then(data => setVultrStatus(data))
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (data) setVultrStatus(data); })
       .catch(err => console.error('Error fetching Vultr status:', err));
   }, []);
 
@@ -431,7 +434,7 @@ export const InnovationHub: React.FC = () => {
     if (!activeProduct) return;
     const bid = Number(bargainPriceInput);
     if (isNaN(bid) || bid <= 0) {
-      alert("Please enter a valid bargaining price.");
+      showToast({ type: 'warning', title: 'Invalid Offer', message: 'Please enter a valid bargaining price.' });
       return;
     }
     addBargainOffer(activeProduct.id, activeProduct.name, activeProduct.price, bid);
@@ -551,6 +554,11 @@ export const InnovationHub: React.FC = () => {
 
   useEffect(() => {
     if (useWebcam) {
+      if (!navigator?.mediaDevices?.getUserMedia) {
+        setUseWebcam(false);
+        setWebcamActive(false);
+        return;
+      }
       navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
         .then((stream) => {
           if (videoRef.current) {
@@ -559,9 +567,9 @@ export const InnovationHub: React.FC = () => {
           }
         })
         .catch((err) => {
-          console.error("Webcam access error:", err);
+          console.warn("AR Camera access not available or permission denied:", err);
           setUseWebcam(false);
-          alert("Could not activate camera. Using luxurious workspace background simulator.");
+          setWebcamActive(false);
         });
     } else {
       if (videoRef.current && videoRef.current.srcObject) {
@@ -814,7 +822,7 @@ export const InnovationHub: React.FC = () => {
         addToCart(match.id, { 'Color': match.variants[0]?.options[0] || 'Default' });
       }
     });
-    alert(`Successfully added items of lookbook style straight to your Shopping Cart! Enjoy 5% extra bundle savings.`);
+    showToast({ type: 'cart', title: 'Lookbook Bundle Added', message: 'Successfully added items of lookbook style straight to your Shopping Cart! Enjoy 5% extra bundle savings.' });
   };
 
   // 14. Referral & Affiliate Marketplace
@@ -852,7 +860,7 @@ export const InnovationHub: React.FC = () => {
     setReorderedItem(name);
     setTimeout(() => {
       setReorderedItem(null);
-      alert(`One-Tap Order Placed! "${name}" has been processed using your pre-saved payment cards and primary shipping address. Reorder successful!`);
+      showToast({ type: 'success', title: 'One-Tap Order Placed', message: `Order for "${name}" has been processed successfully.` });
     }, 1500);
   };
 
@@ -864,7 +872,7 @@ export const InnovationHub: React.FC = () => {
     setSubscribingItem(name);
     setTimeout(() => {
       setSubscribingItem(null);
-      alert(`Subscription Activated! You will receive "${name}" every ${subInterval} days with automatic 10% discount and free carrier dispatch!`);
+      showToast({ type: 'success', title: 'Subscription Activated', message: `You will receive "${name}" every ${subInterval} days with 10% discount!` });
     }, 1500);
   };
 
@@ -992,6 +1000,11 @@ export const InnovationHub: React.FC = () => {
         {/* Workspace Display Stage */}
         <div className="lg:col-span-8 p-6 bg-white dark:bg-neutral-900 min-h-[500px]">
           
+          {/* OMNIROUTER VIDEO STUDIO */}
+          {activeSubTab === 'veo-video' && (
+            <OmniVideoGenerator />
+          )}
+
           {/* 0. NVIDIA & VULTR SERVERLESS GPU INFERENCE ENGINE */}
           {activeSubTab === 'nvidia-vultr' && (
             <div className="space-y-6">
@@ -1685,7 +1698,7 @@ export const InnovationHub: React.FC = () => {
                         <button 
                           onClick={() => {
                             addToCart(activeLiveShowcaseProduct.id, { 'Color': activeLiveShowcaseProduct.variants[0]?.options[0] || 'Default' });
-                            alert(`Excellent choice! "${activeLiveShowcaseProduct.name}" added to Cart directly from stream buy-box!`);
+                            showToast({ type: 'cart', title: 'Added to Cart', message: `"${activeLiveShowcaseProduct.name}" added to Cart directly from stream buy-box!` });
                           }}
                           className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-neutral-950 font-bold text-[10px] rounded-lg tracking-wide transition cursor-pointer"
                         >
@@ -1908,7 +1921,7 @@ export const InnovationHub: React.FC = () => {
                                 <button
                                   onClick={() => {
                                     addToCart(activeProductForBargain!.id, { 'Color': activeProductForBargain!.variants[0]?.options[0] || 'Default' }, 1, userOffer.offeredPrice);
-                                    alert(`Bargained item added! Enjoy "${activeProductForBargain!.name}" for only ${formatPrice(userOffer.offeredPrice)}.`);
+                                    showToast({ type: 'cart', title: 'Bargained Item Added', message: `Enjoy "${activeProductForBargain!.name}" for only ${formatPrice(userOffer.offeredPrice)}.` });
                                   }}
                                   className="w-full py-1 bg-emerald-500 hover:bg-emerald-600 text-neutral-950 text-[10px] font-bold font-mono uppercase rounded-lg shadow cursor-pointer transition"
                                 >
@@ -2440,7 +2453,7 @@ export const InnovationHub: React.FC = () => {
                   <button 
                     onClick={() => {
                       if (loyaltyPoints < 300) {
-                        alert("Insufficient points! Keep claiming daily check-ins.");
+                        showToast({ type: 'warning', title: 'Insufficient Points', message: 'Insufficient points! Keep claiming daily check-ins.' });
                         return;
                       }
                       setLoyaltyPoints(prev => prev - 300);
@@ -2451,7 +2464,7 @@ export const InnovationHub: React.FC = () => {
                         minPurchase: 30,
                         active: true
                       }));
-                      alert("Voucher REDEEM10 unlocked and applied directly to checkout cart!");
+                      showToast({ type: 'success', title: 'Voucher Unlocked', message: 'Voucher REDEEM10 unlocked and applied directly to checkout cart!' });
                     }}
                     className="px-3 py-1 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 font-bold rounded-lg hover:scale-105 transition"
                   >
@@ -2864,7 +2877,7 @@ export const InnovationHub: React.FC = () => {
                 <button 
                   onClick={() => {
                     setExpressChecked(true);
-                    alert("Fast checkout preferences captured successfully! Next checkout sessions will autoapply these coordinates in one single click.");
+                    showToast({ type: 'info', title: 'Express Settings Saved', message: 'Fast checkout preferences captured successfully!' });
                   }}
                   className="w-full py-2 bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:bg-neutral-800 transition font-bold text-xs rounded-xl cursor-pointer"
                 >

@@ -24,7 +24,8 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
     formatPrice,
     bargainOffers,
     addBargainComment,
-    updateBargainStatus
+    updateBargainStatus,
+    showToast
   } = useApp();
 
   const [useWebcam, setUseWebcam] = useState(false);
@@ -38,10 +39,94 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   const [isLiveKitModalOpen, setIsLiveKitModalOpen] = useState(false);
 
   // Seller Bargain negotiation states
-  const [sellerBargainTab, setSellerBargainTab] = useState<'comments' | 'bargains'>('comments');
+  const [sellerBargainTab, setSellerBargainTab] = useState<'comments' | 'bargains' | 'calls'>('comments');
   const [activeSellerBargainId, setActiveSellerBargainId] = useState<string | null>(null);
   const [counterPriceInput, setCounterPriceInput] = useState('');
   const [privateBargainMsgInput, setPrivateBargainMsgInput] = useState('');
+  
+  // Real-time Video Call Invitations
+  const [videoCallsList, setVideoCallsList] = useState<any[]>([]);
+  const [selectedCallRoom, setSelectedCallRoom] = useState<string | null>(null);
+
+  // Video Call Readiness Presence State
+  const [isReadyForCall, setIsReadyForCall] = useState<boolean>(true);
+  const [isUpdatingPresence, setIsUpdatingPresence] = useState<boolean>(false);
+
+  useEffect(() => {
+    fetch('/api/seller/presence?sellerId=user_seller')
+      .then(res => res.ok ? res.json() : { isReadyForCall: false })
+      .then(data => {
+        if (typeof data.isReadyForCall === 'boolean') {
+          setIsReadyForCall(data.isReadyForCall);
+        }
+      })
+      .catch(err => console.error('Failed to load seller presence:', err));
+  }, []);
+
+  const handleTogglePresence = async () => {
+    const nextState = !isReadyForCall;
+    setIsReadyForCall(nextState);
+    setIsUpdatingPresence(true);
+    try {
+      await fetch('/api/seller/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sellerId: 'user_seller', isReadyForCall: nextState })
+      });
+    } catch (err) {
+      console.error('Error updating seller presence:', err);
+    } finally {
+      setIsUpdatingPresence(false);
+    }
+  };
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchCalls = async () => {
+      try {
+        const res = await fetch('/api/livekit/calls');
+        if (res.ok) {
+          const data = await res.json();
+          if (isMounted) {
+            setVideoCallsList(prev => {
+              const prevJson = JSON.stringify(prev);
+              const newJson = JSON.stringify(data);
+              return prevJson === newJson ? prev : data;
+            });
+          }
+        }
+      } catch (e) {}
+    };
+    fetchCalls();
+    const interval = setInterval(fetchCalls, 3000);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, []);
+
+  const handleAcceptStudioCall = async (call: any) => {
+    try {
+      await fetch(`/api/livekit/calls/${call.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'active' })
+      });
+    } catch (e) {}
+    setSelectedCallRoom(call.roomName);
+    setIsLiveKitModalOpen(true);
+  };
+
+  const handleDeclineStudioCall = async (callId: string) => {
+    try {
+      await fetch(`/api/livekit/calls/${callId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'declined' })
+      });
+      setVideoCallsList(prev => prev.map(c => c.id === callId ? { ...c, status: 'declined' } : c));
+    } catch (e) {}
+  };
   
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
@@ -51,6 +136,13 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
     if (useWebcam && isSellerLive) {
       setWebcamError(null);
       
+      if (!navigator?.mediaDevices?.getUserMedia) {
+        setWebcamActive(false);
+        setUseWebcam(false);
+        setWebcamError("Camera access is not supported or permitted in this browser frame. Switched to virtual studio backdrop.");
+        return;
+      }
+
       navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true })
         .then((stream) => {
           if (videoRef.current) {
@@ -59,7 +151,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
           }
         })
         .catch((err) => {
-          console.warn("Initial webcam + audio stream error, retrying with video only:", err);
+          console.warn("Initial webcam + audio stream info, retrying with video only:", err);
           // Try video only as fallback
           navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } })
             .then((stream) => {
@@ -69,13 +161,13 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
               }
             })
             .catch((fallbackErr) => {
-              console.error("Webcam stream error:", fallbackErr);
+              console.warn("Webcam stream info:", fallbackErr?.message || fallbackErr?.name || fallbackErr);
               setWebcamActive(false);
               setUseWebcam(false);
               if (fallbackErr.name === 'NotAllowedError' || fallbackErr.name === 'PermissionDeniedError' || fallbackErr.message?.includes('Permission denied')) {
-                setWebcamError("Camera/Microphone permission was denied. Please allow camera and microphone access in your browser site settings, or try running the app in a new tab.");
+                setWebcamError("Camera/Microphone permission was denied. You can allow camera access in your browser settings, open in a new tab, or use the virtual studio backdrop.");
               } else {
-                setWebcamError(`Hardware error: ${fallbackErr.message || fallbackErr.name || 'Access failed'}. Using high-fidelity virtual studio backdrop.`);
+                setWebcamError(`Camera note: ${fallbackErr.message || fallbackErr.name || 'Access unavailable'}. Switched to virtual studio backdrop.`);
               }
             });
         });
@@ -217,7 +309,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   // Handle Starting the Stream
   const startStream = () => {
     if (products.length === 0) {
-      alert("Please list at least one catalog product to demonstrate before going live!");
+      showToast({ type: 'warning', title: 'Stream Initialization', message: 'Please list at least one catalog product to demonstrate before going live!' });
       return;
     }
     // Set first product as active showcase if none selected
@@ -244,7 +336,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
     setWebcamActive(false);
     setUseWebcam(false);
     setSimulatedSales(0);
-    alert("Broadcast has ended successfully. Performance metrics saved to seller analytics.");
+    showToast({ type: 'info', title: 'Broadcast Ended', message: 'Broadcast has ended successfully. Performance metrics saved to seller analytics.' });
   };
 
   // Send merchant response chat
@@ -289,14 +381,57 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsLiveKitModalOpen(true)}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 transition"
-          >
-            <Video className="h-4 w-4 text-emerald-200 animate-pulse" />
-            <span>Launch LiveKit Video Call</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Real-time Presence Toggle */}
+          <div className="flex items-center gap-2.5 bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700/80 p-2 px-3 rounded-xl shadow-xs">
+            <div className={`p-1.5 rounded-lg ${isReadyForCall ? 'bg-emerald-500/10 text-emerald-500' : 'bg-neutral-200 text-neutral-400 dark:bg-neutral-700 dark:text-neutral-500'}`}>
+              {isReadyForCall ? <Video className="h-3.5 w-3.5 animate-pulse" /> : <VideoOff className="h-3.5 w-3.5" />}
+            </div>
+            <div className="hidden sm:block">
+              <div className="flex items-center gap-1">
+                <span className={`w-1.5 h-1.5 rounded-full ${isReadyForCall ? 'bg-emerald-500 animate-ping' : 'bg-neutral-400'}`} />
+                <span className="text-[11px] font-bold text-neutral-900 dark:text-white">
+                  {isReadyForCall ? 'Ready for Calls' : 'Calls Offline'}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleTogglePresence}
+              disabled={isUpdatingPresence}
+              className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                isReadyForCall ? 'bg-emerald-600' : 'bg-neutral-300 dark:bg-neutral-600'
+              }`}
+              title="Toggle Ready for Video Call status"
+            >
+              <span
+                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                  isReadyForCall ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          {videoCallsList.filter(c => c.status === 'requested').length > 0 ? (
+            <button
+              onClick={() => {
+                const requestedCall = videoCallsList.find(c => c.status === 'requested');
+                if (requestedCall) handleAcceptStudioCall(requestedCall);
+              }}
+              className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-400 animate-pulse transition-all transform hover:scale-105"
+            >
+              <Video className="h-4 w-4 text-emerald-100" />
+              <span>📞 Answer Customer Call ({videoCallsList.filter(c => c.status === 'requested').length})</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => setIsLiveKitModalOpen(true)}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 transition"
+            >
+              <Video className="h-4 w-4 text-emerald-200" />
+              <span>Launch LiveKit Video Room</span>
+            </button>
+          )}
 
           {isSellerLive ? (
             <button
@@ -320,10 +455,14 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
 
       <LiveKitVideoCallModal
         isOpen={isLiveKitModalOpen}
-        onClose={() => setIsLiveKitModalOpen(false)}
+        onClose={() => {
+          setIsLiveKitModalOpen(false);
+          setSelectedCallRoom(null);
+        }}
         product={liveStreamProduct || products[0]}
         currentUser={null}
         role="seller"
+        roomName={selectedCallRoom || undefined}
         callTitle={`Seller Studio: Live Consultation Room`}
       />
 
@@ -506,6 +645,22 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
                 </span>
               )}
             </button>
+
+            <button
+              onClick={() => setSellerBargainTab('calls')}
+              className={`flex-1 py-2.5 text-[10px] font-black uppercase font-mono tracking-wider transition flex items-center justify-center gap-1.5 ${
+                sellerBargainTab === 'calls'
+                  ? 'bg-white dark:bg-neutral-950 text-emerald-600 dark:text-emerald-400 border-b-2 border-emerald-500'
+                  : 'text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'
+              }`}
+            >
+              📹 Call Invitations
+              {videoCallsList.filter(c => c.status === 'requested').length > 0 && (
+                <span className="px-1.5 py-0.5 bg-emerald-500 text-white font-mono font-bold text-[8px] rounded-full animate-pulse">
+                  {videoCallsList.filter(c => c.status === 'requested').length}
+                </span>
+              )}
+            </button>
           </div>
 
           {sellerBargainTab === 'comments' ? (
@@ -583,7 +738,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
                 </button>
               </form>
             </div>
-          ) : (
+          ) : sellerBargainTab === 'bargains' ? (
             <div className="flex-1 flex flex-col justify-between overflow-hidden bg-white dark:bg-neutral-900">
               {activeSellerBargainId === null ? (
                 /* List of incoming buyer bargain price offers */
@@ -657,7 +812,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
                     e.preventDefault();
                     const val = Number(counterPriceInput);
                     if (isNaN(val) || val <= 0) {
-                      alert("Please enter a valid counter price.");
+                      showToast({ type: 'warning', title: 'Invalid Counter Price', message: 'Please enter a valid counter price.' });
                       return;
                     }
                     updateBargainStatus(activeOffer.id, 'countered', val);
@@ -805,6 +960,96 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
                   );
                 })()
               )}
+            </div>
+          ) : (
+            /* Video Call Invitations Panel */
+            <div className="flex-1 flex flex-col justify-between overflow-hidden h-full p-3 space-y-3">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-100 dark:border-neutral-800">
+                <span className="text-[10px] font-black font-mono uppercase tracking-widest text-neutral-400">
+                  Incoming Live Video Call Requests ({videoCallsList.length})
+                </span>
+                <span className="flex items-center gap-1 text-[9px] font-mono font-bold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Live Polling
+                </span>
+              </div>
+
+              <div className="flex-1 overflow-y-auto space-y-2 max-h-[320px]">
+                {videoCallsList.length === 0 ? (
+                  <div className="text-center py-10 space-y-2 text-neutral-400">
+                    <Video className="w-8 h-8 mx-auto text-neutral-300 dark:text-neutral-700" />
+                    <p className="text-xs font-semibold">No active video call requests</p>
+                    <p className="text-[10px]">When a buyer requests a 1-on-1 consultation, it will pop up here in real time.</p>
+                  </div>
+                ) : (
+                  videoCallsList.map((call) => (
+                    <div
+                      key={call.id}
+                      className={`p-3 rounded-2xl border transition-all ${
+                        call.status === 'requested'
+                          ? 'bg-emerald-500/10 border-emerald-500/40 shadow-sm animate-pulse-subtle'
+                          : call.status === 'active'
+                          ? 'bg-blue-500/5 border-blue-500/20'
+                          : 'bg-neutral-100 dark:bg-neutral-900 border-neutral-200 dark:border-neutral-800 opacity-60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-xs text-neutral-900 dark:text-white">
+                              {call.customerName || 'Valued Customer'}
+                            </span>
+                            <span className={`text-[8px] font-mono font-bold uppercase px-1.5 py-0.5 rounded ${
+                              call.status === 'requested'
+                                ? 'bg-amber-500 text-neutral-950 animate-pulse'
+                                : call.status === 'active'
+                                ? 'bg-emerald-500 text-white'
+                                : 'bg-neutral-500 text-white'
+                            }`}>
+                              {call.status}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-neutral-500 mt-0.5">
+                            Item: <span className="font-semibold text-neutral-700 dark:text-neutral-300">{call.productName}</span>
+                          </p>
+                          <p className="text-[8px] font-mono text-neutral-400 mt-0.5">
+                            Requested: {new Date(call.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </p>
+                        </div>
+
+                        {call.status === 'requested' && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleAcceptStudioCall(call)}
+                              className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-xl shadow-md shadow-emerald-600/30 transition cursor-pointer ring-1 ring-emerald-400 flex items-center gap-1"
+                            >
+                              <span>📞 Answer Call</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeclineStudioCall(call.id)}
+                              className="px-2.5 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-500 font-bold text-[10px] rounded-xl border border-red-500/20 transition cursor-pointer"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        )}
+
+                        {call.status === 'active' && (
+                          <button
+                            type="button"
+                            onClick={() => handleAcceptStudioCall(call)}
+                            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-[10px] rounded-xl cursor-pointer"
+                          >
+                            Re-Join Call
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           )}
 

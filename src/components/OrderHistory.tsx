@@ -6,7 +6,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Order } from '../types';
-import { Package, Truck, Receipt, Calendar, CreditCard, ChevronRight, XCircle, Clock, Home, CheckCircle2, RotateCcw, Check, Bell, Sparkles, RefreshCw, Volume2, ArrowUpRight } from 'lucide-react';
+import { Package, Truck, Receipt, Calendar, CreditCard, ChevronRight, XCircle, Clock, Home, CheckCircle2, RotateCcw, Check, Bell, Sparkles, RefreshCw, Volume2, ArrowUpRight, ShoppingBag } from 'lucide-react';
 
 interface OrderProgressBarProps {
   order: Order;
@@ -211,7 +211,7 @@ export const OrderProgressBar: React.FC<OrderProgressBarProps> = ({ order }) => 
 };
 
 export const OrderHistory: React.FC = () => {
-  const { user, formatPrice } = useApp();
+  const { user, formatPrice, setView, showToast } = useApp();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
@@ -268,9 +268,9 @@ export const OrderHistory: React.FC = () => {
     if (!silent) setLoading(true);
     const url = user ? `/api/orders?userId=${user.id}` : '/api/orders';
     fetch(url)
-      .then(res => res.json())
+      .then(res => res.ok ? res.json() : { items: [] })
       .then(data => {
-        setOrders(data.items);
+        setOrders(data.items || []);
         if (!silent) setLoading(false);
       })
       .catch(e => {
@@ -284,8 +284,8 @@ export const OrderHistory: React.FC = () => {
     loadCustomerOrders();
     if (user) {
       fetch(`/api/users/${user.id}`)
-        .then(res => res.json())
-        .then(data => setUpdatedUser(data))
+        .then(res => res.ok ? res.json() : null)
+        .then(data => { if (data) setUpdatedUser(data); })
         .catch(err => console.error('Failed to load updated user profile details:', err));
     }
 
@@ -358,18 +358,18 @@ export const OrderHistory: React.FC = () => {
   }, [user]);
 
   const handleCancelOrderClick = async (orderId: string) => {
-    if (!confirm('Are you sure you want to cancel this order shipment?')) return;
-
     try {
       const res = await fetch(`/api/orders/${orderId}/cancel`, { method: 'POST' });
       if (res.ok) {
+        showToast({ type: 'info', title: 'Order Cancelled', message: 'Order shipment has been cancelled successfully.' });
         loadCustomerOrders(true);
       } else {
         const data = await res.json();
-        alert(data.message || 'Cannot cancel order');
+        showToast({ type: 'error', title: 'Cancellation Error', message: data.message || 'Cannot cancel order' });
       }
     } catch (e) {
       console.error(e);
+      showToast({ type: 'error', title: 'Error', message: 'Failed to cancel order.' });
     }
   };
 
@@ -381,10 +381,11 @@ export const OrderHistory: React.FC = () => {
         // Server will broadcast SSE event, triggering toast & refresh automatically!
       } else {
         const err = await res.json();
-        alert(err.message || 'Failed to simulate status update');
+        showToast({ type: 'warning', title: 'Status Simulation', message: err.message || 'Failed to simulate status update' });
       }
     } catch (e) {
       console.error(e);
+      showToast({ type: 'error', title: 'Error', message: 'Failed to simulate status update.' });
     } finally {
       setTimeout(() => setSimulatingId(null), 600);
     }
@@ -486,9 +487,64 @@ export const OrderHistory: React.FC = () => {
       )}
 
       {orders.length === 0 ? (
-        <div className="text-center py-16 bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl">
-          <Package className="h-12 w-12 text-neutral-300 mx-auto mb-4" />
-          <p className="text-xs text-neutral-400 italic">No historical orders found on your account.</p>
+        <div className="text-center py-12 px-6 bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 rounded-3xl shadow-sm space-y-6 max-w-xl mx-auto my-4">
+          <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
+            <div className="absolute inset-0 bg-gradient-to-tr from-amber-500/20 via-orange-500/10 to-indigo-500/20 rounded-full blur-md animate-pulse" />
+            <div className="relative w-16 h-16 rounded-2xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 flex items-center justify-center text-neutral-700 dark:text-neutral-300 shadow-sm">
+              <Package className="h-8 w-8 text-neutral-600 dark:text-neutral-300" />
+            </div>
+          </div>
+
+          <div className="space-y-2 max-w-md mx-auto">
+            <h3 className="text-xl font-bold font-sans text-neutral-900 dark:text-white tracking-tight">
+              No Order History Found
+            </h3>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+              You haven't placed any orders yet. Once you make a purchase, your shipment status, live tracking milestones, carrier details, and downloadable invoices will appear here in real time.
+            </p>
+          </div>
+
+          {/* Value props list */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-left">
+            <div className="p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 text-[11px] space-y-1">
+              <span className="font-bold text-neutral-900 dark:text-neutral-200 flex items-center gap-1">
+                <Truck className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+                Live Tracking
+              </span>
+              <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                Track carrier shipments and status updates step-by-step.
+              </p>
+            </div>
+            <div className="p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 text-[11px] space-y-1">
+              <span className="font-bold text-neutral-900 dark:text-neutral-200 flex items-center gap-1">
+                <Receipt className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                Digital Invoices
+              </span>
+              <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                Instant printable PDF invoices for every order transaction.
+              </p>
+            </div>
+            <div className="p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 text-[11px] space-y-1">
+              <span className="font-bold text-neutral-900 dark:text-neutral-200 flex items-center gap-1">
+                <Sparkles className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                Loyalty Rewards
+              </span>
+              <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                Earn tier cashback rewards and progress with every checkout.
+              </p>
+            </div>
+          </div>
+
+          <div className="pt-2">
+            <button
+              onClick={() => setView('products')}
+              className="px-6 py-3 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:hover:bg-neutral-100 dark:text-neutral-900 font-bold text-xs uppercase font-mono tracking-wider rounded-xl transition duration-300 inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-black/10 hover:scale-[1.02] active:scale-95"
+              id="btn-explore-products-orders"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              <span>Explore Products</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-6">

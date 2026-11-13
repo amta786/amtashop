@@ -20,7 +20,11 @@ import { OrderHistory } from './components/OrderHistory';
 import { InnovationHub } from './components/InnovationHub';
 import { ProductComparisonModal } from './components/ProductComparisonModal';
 import { CompareFloatingBar } from './components/CompareFloatingBar';
-import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldCheck, CreditCard, Lock } from 'lucide-react';
+import { IncomingCallNotification } from './components/IncomingCallNotification';
+import { ToastContainer } from './components/ToastContainer';
+import { OmniVideoModal } from './components/OmniVideoModal';
+import { DynamicMetaTagManager } from './components/DynamicMetaTagManager';
+import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldCheck, CreditCard, Lock, Heart, ShoppingCart, Tag } from 'lucide-react';
 
 export default function App() {
   const {
@@ -32,12 +36,46 @@ export default function App() {
     setSearchQuery,
     theme,
     wishlist,
-    t
+    t,
+    registerCartPanelHandler
   } = useApp();
 
   // Control Drawer & Modal states
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [cartPanelTab, setCartPanelTab] = useState<'cart' | 'wishlist'>('cart');
+  const [isVeoModalOpen, setIsVeoModalOpen] = useState(false);
+  const [veoModalPrompt, setVeoModalPrompt] = useState('');
+  const [veoModalAspectRatio, setVeoModalAspectRatio] = useState<'16:9' | '9:16'>('16:9');
+  const [veoModalImage, setVeoModalImage] = useState<string>('');
+
+  useEffect(() => {
+    const handleOpenVideo = (e: any) => {
+      if (e.detail?.prompt) setVeoModalPrompt(e.detail.prompt);
+      if (e.detail?.aspectRatio) setVeoModalAspectRatio(e.detail.aspectRatio);
+      if (e.detail?.imageUrl || e.detail?.image) {
+        setVeoModalImage(e.detail.imageUrl || e.detail.image);
+      } else {
+        setVeoModalImage('');
+      }
+      setIsVeoModalOpen(true);
+    };
+    window.addEventListener('open-omni-video', handleOpenVideo);
+    window.addEventListener('open-veo-video', handleOpenVideo);
+    return () => {
+      window.removeEventListener('open-omni-video', handleOpenVideo);
+      window.removeEventListener('open-veo-video', handleOpenVideo);
+    };
+  }, []);
+
+  const handleOpenCart = useCallback((tab: 'cart' | 'wishlist' = 'cart') => {
+    setCartPanelTab(tab);
+    setIsCartOpen(true);
+  }, []);
+
+  useEffect(() => {
+    registerCartPanelHandler(handleOpenCart);
+  }, [registerCartPanelHandler, handleOpenCart]);
 
   // Products catalogs list states
   const [products, setProducts] = useState<Product[]>([]);
@@ -54,16 +92,28 @@ export default function App() {
       url += `&q=${encodeURIComponent(searchQuery)}`;
     }
 
-    fetch(url)
-      .then((res) => res.json())
-      .then((data) => {
-        setProducts(data.items || []);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error('Error fetching catalog products:', err);
-        setLoading(false);
-      });
+    const fetchCatalogWithRetry = async (attempts = 3, delayMs = 600) => {
+      for (let i = 0; i < attempts; i++) {
+        try {
+          const res = await fetch(url);
+          if (res.ok) {
+            const data = await res.json();
+            setProducts(data.items || []);
+            setLoading(false);
+            return;
+          }
+        } catch (err) {
+          if (i === attempts - 1) {
+            console.warn('Could not fetch catalog products after retries:', err);
+            setLoading(false);
+          } else {
+            await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
+          }
+        }
+      }
+    };
+
+    fetchCatalogWithRetry();
   }, [sortOption, selectedCategory, searchQuery]);
 
   useEffect(() => {
@@ -108,6 +158,9 @@ export default function App() {
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-950 dark:text-neutral-50 transition-colors duration-300 font-sans flex flex-col justify-between">
       
+      {/* Dynamic SEO Meta Tag & Social Graph Manager */}
+      <DynamicMetaTagManager products={products} />
+
       {/* Upper system announcement bar */}
       <div className="bg-neutral-950 dark:bg-neutral-900 text-white text-[10px] sm:text-xs font-mono font-medium py-2 px-4 text-center tracking-widest flex items-center justify-center gap-2 border-b border-white/5 uppercase">
         <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -121,7 +174,7 @@ export default function App() {
       {/* Main Global Navigation bar */}
       <Navbar
         onOpenAuth={() => setIsAuthOpen(true)}
-        onOpenCart={() => setIsCartOpen(true)}
+        onOpenCart={handleOpenCart}
       />
 
       {/* Primary scrollable container stage */}
@@ -192,6 +245,65 @@ export default function App() {
                       <div className="h-4 w-1/3 bg-neutral-100 dark:bg-neutral-800 rounded mt-auto" />
                     </div>
                   ))}
+                </div>
+              ) : (sortOption === 'wishlist' || showOnlyWishlisted) && displayedProducts.length === 0 ? (
+                <div className="text-center py-12 px-6 bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 rounded-3xl shadow-xs space-y-6 max-w-lg mx-auto my-4">
+                  <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
+                    <div className="absolute inset-0 bg-gradient-to-tr from-rose-500/20 via-pink-500/10 to-indigo-500/20 rounded-full blur-md animate-pulse" />
+                    <div className="relative w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 flex items-center justify-center text-rose-500 dark:text-rose-400 shadow-xs">
+                      <Heart className="h-8 w-8 text-rose-500 dark:text-rose-400 fill-rose-500/20" />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 max-w-md mx-auto">
+                    <h3 className="text-xl font-bold font-sans text-neutral-900 dark:text-white tracking-tight">
+                      Your Saved Wishlist is Empty
+                    </h3>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                      You haven't saved any items yet. Browse our catalog and click the heart icon on any product to save it here for quick access later.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-left">
+                    <div className="p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 text-[11px] space-y-1">
+                      <span className="font-bold text-neutral-900 dark:text-neutral-200 flex items-center gap-1">
+                        <Heart className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                        Save Favorites
+                      </span>
+                      <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                        Bookmark items you like while browsing catalog.
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 text-[11px] space-y-1">
+                      <span className="font-bold text-neutral-900 dark:text-neutral-200 flex items-center gap-1">
+                        <Tag className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                        Price Tracking
+                      </span>
+                      <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                        Monitor price drops and special promotions easily.
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 text-[11px] space-y-1">
+                      <span className="font-bold text-neutral-900 dark:text-neutral-200 flex items-center gap-1">
+                        <ShoppingCart className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+                        Fast Checkout
+                      </span>
+                      <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                        Transfer saved items directly into your cart in 1-click.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-2">
+                    <button
+                      onClick={handleResetFilters}
+                      className="px-6 py-3 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:hover:bg-neutral-100 dark:text-neutral-950 font-bold text-xs uppercase font-mono tracking-wider rounded-xl transition duration-300 inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-black/10 hover:scale-[1.02] active:scale-95"
+                      id="btn-explore-products-wishlist-catalog"
+                    >
+                      <ShoppingBag className="h-4 w-4" />
+                      <span>Explore Products</span>
+                    </button>
+                  </div>
                 </div>
               ) : displayedProducts.length === 0 ? (
                 <div className="text-center py-16 bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl space-y-4 max-w-md mx-auto">
@@ -285,6 +397,7 @@ export default function App() {
       <CartWishlistPanel
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
+        initialTab={cartPanelTab}
       />
 
       {/* Global Product Comparison Modal */}
@@ -292,6 +405,21 @@ export default function App() {
 
       {/* Global Compare Floating Dock */}
       <CompareFloatingBar />
+
+      {/* Global Real-time Incoming Video Call Notification Listener */}
+      <IncomingCallNotification />
+
+      {/* Global OmniRouter Video Studio Modal */}
+      <OmniVideoModal
+        isOpen={isVeoModalOpen}
+        onClose={() => setIsVeoModalOpen(false)}
+        initialPrompt={veoModalPrompt}
+        initialAspectRatio={veoModalAspectRatio}
+        initialImageUrl={veoModalImage}
+      />
+
+      {/* Global Real-time Feedback Toast Overlay */}
+      <ToastContainer />
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { Shield, TrendingUp, ShoppingBag, Users, DollarSign, Package, BadgeCheck
 import { updateOrderInSheet, syncProductsToSheet, syncUsersToSheet, getAccessToken } from '../services/googleSheets.service';
 
 export const AdminDashboard: React.FC = () => {
-  const { formatPrice, user } = useApp();
+  const { formatPrice, user, showToast } = useApp();
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -42,16 +42,20 @@ export const AdminDashboard: React.FC = () => {
       }
 
       setSyncMessage('🔄 Synchronizing Users database to Google Sheets Users tab...');
-      await syncUsersToSheet(token, spreadsheetId);
+      const userOk = await syncUsersToSheet(token, spreadsheetId);
 
       setSyncMessage('🔄 Synchronizing Products & Inventory database to Products tab...');
-      await syncProductsToSheet(token, spreadsheetId);
+      const prodOk = await syncProductsToSheet(token, spreadsheetId);
 
-      setSyncMessage('✨ Success! Both Users and Products tabs synced in your active spreadsheet.');
-      setTimeout(() => setSyncMessage(''), 5000);
+      if (userOk && prodOk) {
+        setSyncMessage('✨ Success! Both Users and Products tabs synced in your active spreadsheet.');
+      } else {
+        setSyncMessage('⚠️ Google connection expired or unauthorized. Please reconnect to Google Sheets via Express Checkout.');
+      }
+      setTimeout(() => setSyncMessage(''), 8000);
     } catch (err: any) {
-      console.error(err);
-      setSyncMessage(`❌ Error syncing: ${err.message || err}`);
+      console.warn('Admin sync notice:', err);
+      setSyncMessage(`⚠️ Notice syncing: ${err.message || err}`);
       setTimeout(() => setSyncMessage(''), 8000);
     }
   };
@@ -70,13 +74,13 @@ export const AdminDashboard: React.FC = () => {
     setLoading(true);
     // Fetch analytics summary
     fetch('/api/admin/analytics')
-      .then(res => res.json())
-      .then(data => setAnalytics(data))
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (data) setAnalytics(data); })
       .catch(e => console.error(e));
 
     // Fetch all user accounts
     fetch('/api/users')
-      .then(res => res.json())
+      .then(res => res.ok ? res.json() : { items: [] })
       .then(data => {
         setUsers(data.items || []);
         setLoading(false);
@@ -183,7 +187,7 @@ export const AdminDashboard: React.FC = () => {
           {/* CSV Export Button */}
           <button
             onClick={() => {
-              alert('Exporting system transactional logs as a secure spreadsheet CSV...');
+              showToast({ type: 'info', title: 'Export CSV', message: 'Exporting system transactional logs as a secure spreadsheet CSV...' });
             }}
             className="px-4 py-2 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded-lg flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer"
           >

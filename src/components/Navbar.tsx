@@ -5,11 +5,11 @@
 
 import React, { useState } from 'react';
 import { useApp, Currency, Language } from '../context/AppContext';
-import { Search, ShoppingCart, Heart, LogIn, LogOut, Sun, Moon, Globe, Grid, Award, User, ShoppingBag, Package, Sparkles, ArrowLeftRight } from 'lucide-react';
+import { Search, ShoppingCart, Heart, LogIn, LogOut, Sun, Moon, Globe, Grid, Award, User, ShoppingBag, Package, Sparkles, ArrowLeftRight, Film } from 'lucide-react';
 
 interface NavbarProps {
   onOpenAuth: () => void;
-  onOpenCart: () => void;
+  onOpenCart: (tab?: 'cart' | 'wishlist') => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
@@ -119,31 +119,50 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
               </div>
             </div>
 
-            {/* Language Dropdown */}
+            {/* Language Dropdown & Toggle */}
             <div className="relative group">
-              <button className="p-2 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-full transition-colors flex items-center gap-1 text-xs">
-                <Globe className="h-4 w-4" />
-                <span className="uppercase font-medium font-mono text-[11px]">{language}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const langs: Language[] = ['en', 'es', 'hi', 'ar'];
+                  const currentIndex = langs.indexOf(language);
+                  const nextLang = langs[(currentIndex + 1) % langs.length];
+                  setLanguage(nextLang);
+                }}
+                className="p-1.5 px-2.5 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-full transition-all flex items-center gap-1.5 text-xs font-medium cursor-pointer border border-transparent hover:border-neutral-200 dark:hover:border-neutral-700"
+                id="btn-language-toggle"
+                title={`Active Language: ${language.toUpperCase()} (Click to switch)`}
+              >
+                <Globe className="h-4 w-4 text-amber-500" />
+                <span className="uppercase font-bold font-mono text-[11px] text-neutral-800 dark:text-neutral-200">{language}</span>
               </button>
-              <div className="absolute right-0 mt-1 w-32 hidden group-hover:block bg-white dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700 rounded-lg shadow-lg py-1">
-                <button
-                  onClick={() => setLanguage('en')}
-                  className="w-full px-4 py-1.5 text-left text-xs hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300"
-                >
-                  English (EN)
-                </button>
-                <button
-                  onClick={() => setLanguage('hi')}
-                  className="w-full px-4 py-1.5 text-left text-xs hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300"
-                >
-                  हिंदी (HI)
-                </button>
-                <button
-                  onClick={() => setLanguage('ar')}
-                  className="w-full px-4 py-1.5 text-left text-xs hover:bg-neutral-50 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300"
-                >
-                  العربية (AR)
-                </button>
+
+              <div className="absolute right-0 mt-1 w-36 hidden group-hover:block bg-white dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700 rounded-xl shadow-xl py-1.5 z-50">
+                <div className="px-3 py-1 border-b border-neutral-100 dark:border-neutral-700/60 mb-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Language</span>
+                </div>
+                {[
+                  { code: 'en' as Language, name: 'English', flag: '🇺🇸' },
+                  { code: 'es' as Language, name: 'Español', flag: '🇪🇸' },
+                  { code: 'hi' as Language, name: 'हिंदी', flag: '🇮🇳' },
+                  { code: 'ar' as Language, name: 'العربية', flag: '🇦🇪' }
+                ].map((lang) => (
+                  <button
+                    key={lang.code}
+                    onClick={() => setLanguage(lang.code)}
+                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-neutral-50 dark:hover:bg-neutral-700/60 transition cursor-pointer ${
+                      language === lang.code
+                        ? 'text-amber-600 dark:text-amber-400 font-bold bg-amber-50/60 dark:bg-amber-950/20'
+                        : 'text-neutral-700 dark:text-neutral-300'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className="text-xs">{lang.flag}</span>
+                      <span>{lang.name}</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-neutral-400 uppercase">{lang.code}</span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -154,6 +173,24 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
               id="btn-theme-toggle"
             >
               {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </button>
+
+            {/* OmniRouter Video Studio Button */}
+            <button
+              onClick={() => {
+                const eventDetail = {
+                  prompt: 'Cinematic commercial of sleek artisan tech gear with ambient neon lighting and studio reflections',
+                  aspectRatio: '16:9'
+                };
+                window.dispatchEvent(new CustomEvent('open-omni-video', { detail: eventDetail }));
+                window.dispatchEvent(new CustomEvent('open-veo-video', { detail: eventDetail }));
+              }}
+              className="px-2.5 py-1 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-full transition-all relative flex items-center gap-1.5 text-xs font-mono font-bold cursor-pointer border border-neutral-200 dark:border-neutral-700 hover:border-rose-500 shadow-xs"
+              title="OmniRouter AI Video Studio (Multi-Model & Alternate Engine)"
+              id="btn-nav-omni-video"
+            >
+              <Film className="h-3.5 w-3.5 text-rose-500" />
+              <span className="hidden sm:inline text-[11px] font-sans font-bold bg-gradient-to-r from-amber-500 via-rose-500 to-indigo-500 bg-clip-text text-transparent">Omni Video</span>
             </button>
 
             {/* AI Copilot & Innovation Hub */}
@@ -185,9 +222,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
 
             {/* Wishlist Button */}
             <button
-              onClick={() => setView('products')}
-              className="p-2 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-full transition-colors relative"
+              onClick={() => onOpenCart('wishlist')}
+              className="p-2 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-full transition-colors relative cursor-pointer"
               title={t('nav.wishlist')}
+              id="btn-wishlist-toggle"
             >
               <Heart className="h-4 w-4" />
               {wishlist.length > 0 && (

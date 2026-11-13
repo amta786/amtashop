@@ -13,7 +13,7 @@
       "category": "Home & Living",
       "brand": "Clay & Co",
       "sku": "CC-MUG-SPEC",
-      "stock": 22,
+      "stock": 21,
       "rating": 4.5,
       "reviewsCount": 1,
       "tags": [
@@ -45,96 +45,6 @@
         "estimatedDays": "2-4 Business Days",
         "returnPolicy": "Damaged on arrival items replaced immediately.",
         "cost": 4.99
-      },
-      "sellerId": "user_seller"
-    },
-    {
-      "id": "prod_wn3gzj5sa",
-      "name": "Urban Commuter Hybrid Bicycle",
-      "description": "Experience a smooth and effortless ride with this versatile urban commuter hybrid bicycle. Designed for both daily city commuting and weekend recreational rides, it features a durable lightweight frame, reliable multi-speed gearing, and responsive brakes for ultimate control and safety on any road surface.",
-      "images": [
-        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 299.99,
-      "discount": 0,
-      "category": "Home & Living",
-      "brand": "Generic",
-      "sku": "GEN-203",
-      "stock": 8,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [
-        "home & living",
-        "generic"
-      ],
-      "specifications": {
-        "Origin": "Imported",
-        "Model SKU": "GEN-203",
-        "Brand Manufacturer": "Generic"
-      },
-      "variants": [
-        {
-          "name": "Model Options",
-          "options": [
-            "Standard Edition"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.5,
-        "dimensions": "15 x 15 x 15 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day default seller warranty.",
-        "cost": 0
-      },
-      "sellerId": "user_seller"
-    },
-    {
-      "id": "prod_mech_keyboard",
-      "name": "AWFType Pro Mechanical Keyboard",
-      "description": "Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.",
-      "images": [
-        "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80",
-        "https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 129.99,
-      "discount": 10,
-      "category": "Electronics",
-      "brand": "AWFType",
-      "sku": "AT-MECH-TKL",
-      "stock": 10,
-      "rating": 4.6,
-      "reviewsCount": 2,
-      "tags": [
-        "keyboard",
-        "mechanical",
-        "rgb",
-        "gaming",
-        "office"
-      ],
-      "specifications": {
-        "Layout": "Tenkeyless (80%)",
-        "Switch Type": "Linear Red (Pre-lubed)",
-        "Keycaps": "Double-shot PBT OEM Profile",
-        "Connection": "Detachable USB-C",
-        "Compatibility": "Windows, macOS, Linux"
-      },
-      "variants": [
-        {
-          "name": "Switch",
-          "options": [
-            "Linear Red",
-            "Tactile Brown",
-            "Clicky Blue"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.95,
-        "dimensions": "36 x 14 x 4 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day returns accepted in original packaging.",
-        "cost": 5.99
       },
       "sellerId": "user_seller"
     },
@@ -279,6 +189,55 @@
       "sellerId": "user_seller"
     },
     {
+      "id": "prod_mech_keyboard",
+      "name": "AWFType Pro Mechanical Keyboard",
+      "description": "Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.",
+      "images": [
+        "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 129.99,
+      "discount": 10,
+      "category": "Electronics",
+      "brand": "AWFType",
+      "sku": "AT-MECH-TKL",
+      "stock": 10,
+      "rating": 4.6,
+      "reviewsCount": 2,
+      "tags": [
+        "keyboard",
+        "mechanical",
+        "rgb",
+        "gaming",
+        "office"
+      ],
+      "specifications": {
+        "Layout": "Tenkeyless (80%)",
+        "Switch Type": "Linear Red (Pre-lubed)",
+        "Keycaps": "Double-shot PBT OEM Profile",
+        "Connection": "Detachable USB-C",
+        "Compatibility": "Windows, macOS, Linux"
+      },
+      "variants": [
+        {
+          "name": "Switch",
+          "options": [
+            "Linear Red",
+            "Tactile Brown",
+            "Clicky Blue"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.95,
+        "dimensions": "36 x 14 x 4 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day returns accepted in original packaging.",
+        "cost": 5.99
+      },
+      "sellerId": "user_seller"
+    },
+    {
       "id": "prod_face_serum",
       "name": "GlowRadiance Hydrating Vitamin C Serum",
       "description": "Revitalize dull skin with our award-winning, organic 15% Vitamin C serum. Enhanced with botanical Hyaluronic Acid and Vitamin E to brighten skin tone, reduce fine lines, and hydrate deeply.",
@@ -291,7 +250,7 @@
       "category": "Beauty & Wellness",
       "brand": "GlowRadiance",
       "sku": "GR-VITC-30",
-      "stock": 80,
+      "stock": 79,
       "rating": 4.7,
       "reviewsCount": 2,
       "tags": [
@@ -313,6 +272,47 @@
         "dimensions": "10 x 4 x 4 cm",
         "estimatedDays": "3-6 Business Days",
         "returnPolicy": "30-day money-back guarantee, even if opened.",
+        "cost": 0
+      },
+      "sellerId": "user_seller"
+    },
+    {
+      "id": "prod_wn3gzj5sa",
+      "name": "Urban Commuter Hybrid Bicycle",
+      "description": "Experience a smooth and effortless ride with this versatile urban commuter hybrid bicycle. Designed for both daily city commuting and weekend recreational rides, it features a durable lightweight frame, reliable multi-speed gearing, and responsive brakes for ultimate control and safety on any road surface.",
+      "images": [
+        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 299.99,
+      "discount": 0,
+      "category": "Home & Living",
+      "brand": "Generic",
+      "sku": "GEN-203",
+      "stock": 8,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "home & living",
+        "generic"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "GEN-203",
+        "Brand Manufacturer": "Generic"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
         "cost": 0
       },
       "sellerId": "user_seller"
@@ -353,7 +353,7 @@
       "id": "user_admin",
       "name": "Admin User",
       "email": "admin@ecommerce.com",
-      "password": "pg_pass_user_admin",
+      "password": "admin123",
       "role": "admin",
       "avatar": "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60",
       "phone": "+1 (555) 019-2831",
@@ -405,7 +405,7 @@
       "id": "user_610sazvi5",
       "name": "User +918499014851",
       "email": "user_918499014851@otp-login.com",
-      "password": "pg_pass_user_610sazvi5",
+      "password": "customer123",
       "role": "customer",
       "avatar": "https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=60",
       "phone": "+918499014851",
@@ -419,7 +419,7 @@
       "id": "user_a9tj7a7pu",
       "name": "User 12345",
       "email": "user_12345@otp-login.com",
-      "password": "pg_pass_user_a9tj7a7pu",
+      "password": "customer123",
       "role": "customer",
       "avatar": "https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=60",
       "phone": "12345",
@@ -433,7 +433,7 @@
       "id": "user_seller",
       "name": "AWF Merchant Co.",
       "email": "seller@ecommerce.com",
-      "password": "pg_pass_user_seller",
+      "password": "seller123",
       "role": "seller",
       "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
       "phone": "+1 (555) 041-9988",
@@ -452,14 +452,14 @@
       ],
       "createdAt": "2026-07-11T05:43:15.721Z",
       "totalSpent": 0,
-      "totalEarned": 1498.7099999999998,
+      "totalEarned": 1591.71,
       "loyaltyTier": "Bronze"
     },
     {
       "id": "user_0vspwj7oy",
       "name": "basha ali",
       "email": "basha.ayth@gmail.com",
-      "password": "pg_pass_user_0vspwj7oy",
+      "password": "customer123",
       "role": "customer",
       "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=60",
       "addresses": [],
@@ -3040,6 +3040,7 @@
       "createdAt": "2026-08-06T21:23:33.700Z"
     },
     {
+      "id": "orde_45owzbr2s",
       "userId": null,
       "guestEmail": "guest.buyer@gmail.com",
       "items": [
@@ -3084,7 +3085,6 @@
       "taxAmount": 9.944235000000003,
       "shippingCost": 0,
       "totalAmount": 126.93523500000002,
-      "stockDeducted": true,
       "trackingNumber": "TRK-DH-736118Y",
       "trackingCarrier": "DHL",
       "trackingHistory": [
@@ -3099,10 +3099,10 @@
           "description": "Order created, item stock deducted and awaiting payment verification."
         }
       ],
-      "id": "orde_45owzbr2s",
       "createdAt": "2026-08-07T20:16:51.756Z"
     },
     {
+      "id": "orde_r5uvpcqzt",
       "userId": null,
       "guestEmail": "guest.buyer@gmail.com",
       "items": [
@@ -3147,7 +3147,6 @@
       "taxAmount": 9.944235000000003,
       "shippingCost": 0,
       "totalAmount": 126.93523500000002,
-      "stockDeducted": true,
       "trackingNumber": "TRK-FE-601075Y",
       "trackingCarrier": "FedEx",
       "trackingHistory": [
@@ -3162,8 +3161,502 @@
           "description": "Order created, item stock deducted and awaiting payment verification."
         }
       ],
-      "id": "orde_r5uvpcqzt",
       "createdAt": "2026-08-07T20:25:21.610Z"
+    },
+    {
+      "id": "orde_6kohxg5fc",
+      "userId": "user_customer",
+      "items": [
+        {
+          "productId": "prod_ceramic_mug",
+          "name": "Artisanal Speckled Ceramic Mug",
+          "price": 23.740499999999997,
+          "quantity": 1,
+          "variant": {
+            "Glaze Pattern": "Speckled Sand"
+          },
+          "image": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80"
+        },
+        {
+          "productId": "prod_face_serum",
+          "name": "GlowRadiance Hydrating Vitamin C Serum",
+          "price": 27.992000000000004,
+          "quantity": 1,
+          "variant": {},
+          "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 4.3972625,
+      "shippingCost": 0,
+      "totalAmount": 56.1297625,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-08-12T01:02:30.688Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-08-12T01:02:30.688Z"
+    },
+    {
+      "id": "orde_p0wp3zz7f",
+      "userId": "user_customer",
+      "items": [
+        {
+          "productId": "prod_wn3gzj5sa",
+          "name": "Urban Commuter Hybrid Bicycle",
+          "price": 299.99,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+        },
+        {
+          "productId": "prod_mech_keyboard",
+          "name": "AWFType Pro Mechanical Keyboard",
+          "price": 116.99100000000001,
+          "quantity": 1,
+          "variant": {
+            "Switch": "Linear Red"
+          },
+          "image": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "paymentMethod": "Stripe Credit Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 35.443385,
+      "shippingCost": 5.19,
+      "totalAmount": 457.61438499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-10-07T02:21:25.409Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-10-07T02:21:25.338Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-10-07T02:21:25.259Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-10-07T02:21:25.259Z"
+    },
+    {
+      "id": "orde_mf8kdvjxl",
+      "userId": "user_customer",
+      "items": [
+        {
+          "productId": "prod_wn3gzj5sa",
+          "name": "Urban Commuter Hybrid Bicycle",
+          "price": 299.99,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+        },
+        {
+          "productId": "prod_mech_keyboard",
+          "name": "AWFType Pro Mechanical Keyboard",
+          "price": 116.99100000000001,
+          "quantity": 1,
+          "variant": {
+            "Switch": "Linear Red"
+          },
+          "image": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "paymentMethod": "Stripe Credit Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 35.443385,
+      "shippingCost": 5.19,
+      "totalAmount": 457.61438499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-10-07T02:21:39.321Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-10-07T02:21:39.251Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-10-07T02:21:39.178Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-10-07T02:21:39.178Z"
+    },
+    {
+      "id": "orde_vp9sz7esk",
+      "userId": "user_customer",
+      "items": [
+        {
+          "productId": "prod_wn3gzj5sa",
+          "name": "Urban Commuter Hybrid Bicycle",
+          "price": 299.99,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+        },
+        {
+          "productId": "prod_mech_keyboard",
+          "name": "AWFType Pro Mechanical Keyboard",
+          "price": 116.99100000000001,
+          "quantity": 1,
+          "variant": {
+            "Switch": "Linear Red"
+          },
+          "image": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 35.443385,
+      "shippingCost": 5.19,
+      "totalAmount": 457.61438499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-10-07T02:21:53.202Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-10-07T02:21:53.134Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-10-07T02:21:53.035Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-10-07T02:21:53.036Z"
+    },
+    {
+      "id": "orde_4kqyev08f",
+      "userId": "user_customer",
+      "items": [
+        {
+          "productId": "prod_wn3gzj5sa",
+          "name": "Urban Commuter Hybrid Bicycle",
+          "price": 299.99,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+        },
+        {
+          "productId": "prod_mech_keyboard",
+          "name": "AWFType Pro Mechanical Keyboard",
+          "price": 116.99100000000001,
+          "quantity": 1,
+          "variant": {
+            "Switch": "Linear Red"
+          },
+          "image": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "742 Evergreen Terrace",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "+1 (555) 123-4567",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 35.443385,
+      "shippingCost": 5.19,
+      "totalAmount": 457.61438499999997,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-10-07T02:21:56.495Z",
+          "description": "Payment signature verification failed. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-10-07T02:21:56.425Z",
+          "description": "Transaction declined by issuer. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-10-07T02:21:56.348Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-10-07T02:21:56.348Z"
+    },
+    {
+      "userId": null,
+      "currency": "INR",
+      "items": [
+        {
+          "productId": "__test_verify_nonexistent__",
+          "name": "Test",
+          "price": 100,
+          "quantity": 1,
+          "variant": {},
+          "image": ""
+        }
+      ],
+      "shippingAddress": {
+        "id": "a1",
+        "name": "Test User",
+        "street": "123 St",
+        "city": "LA",
+        "state": "CA",
+        "postalCode": "90001",
+        "country": "US",
+        "phone": "9999999999",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "a1",
+        "name": "Test User",
+        "street": "123 St",
+        "city": "LA",
+        "state": "CA",
+        "postalCode": "90001",
+        "country": "US",
+        "phone": "9999999999",
+        "type": "billing"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 100,
+      "stockDeducted": true,
+      "trackingNumber": "TRK-UP-698781Y",
+      "trackingCarrier": "UPS",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-11-13T02:30:50.050Z",
+          "description": "Payment successfully captured."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-11-13T02:30:50.029Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_8tb1dqa4a",
+      "createdAt": "2026-11-13T02:30:50.029Z"
+    },
+    {
+      "userId": null,
+      "currency": "USD",
+      "items": [
+        {
+          "productId": "__test_verify_nonexistent__",
+          "name": "Test",
+          "price": 10,
+          "quantity": 1,
+          "variant": {},
+          "image": ""
+        }
+      ],
+      "shippingAddress": {
+        "id": "a1",
+        "name": "Test User",
+        "street": "123 St",
+        "city": "LA",
+        "state": "CA",
+        "postalCode": "90001",
+        "country": "US",
+        "phone": "9999999999",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "a1",
+        "name": "Test User",
+        "street": "123 St",
+        "city": "LA",
+        "state": "CA",
+        "postalCode": "90001",
+        "country": "US",
+        "phone": "9999999999",
+        "type": "billing"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "failed",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 10,
+      "stockDeducted": false,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Payment Failed",
+          "date": "2026-11-13T02:30:50.076Z",
+          "description": "RAZORPAY_KEY_SECRET is not configured on the server to verify the live Razorpay signature. Item stock restored."
+        },
+        {
+          "status": "Payment Failed",
+          "date": "2026-11-13T02:30:50.067Z",
+          "description": "Simulated payment decline or test failure VPA (e.g. fail@razorpay) was triggered. Item stock restored."
+        },
+        {
+          "status": "Processing",
+          "date": "2026-11-13T02:30:50.059Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_ky35y65ll",
+      "createdAt": "2026-11-13T02:30:50.059Z"
     }
   ],
   "coupons": [
@@ -3250,15 +3743,191 @@
   ],
   "product_media": [
     {
-      "id": "med_1786134616283_1vyem",
-      "productId": "prod_1",
+      "id": "test_media_1791630327944",
+      "productId": "prod_test",
       "mediaType": "image",
-      "fileName": "test_camera.jpg",
-      "mediaUrl": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP...",
-      "thumbnailUrl": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP...",
+      "fileName": "test.jpg",
+      "mediaUrl": "https://example.com/test.jpg",
+      "thumbnailUrl": "https://example.com/test_thumb.jpg",
+      "displayOrder": 0,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:05:28.039Z"
+    },
+    {
+      "id": "med_1791630732479_jfwzb",
+      "productId": "prod_mech_keyboard",
+      "mediaType": "image",
+      "fileName": "product_img_2.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 1,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:12:12.479Z"
+    },
+    {
+      "id": "med_v_1791630732475_irke5",
+      "productId": "prod_anc_headphones",
+      "mediaType": "video",
+      "fileName": "product_video.mp4",
+      "mediaUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "thumbnailUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "displayOrder": 4,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:12:12.475Z"
+    },
+    {
+      "id": "med_1791630732473_nv6cg",
+      "productId": "prod_anc_headphones",
+      "mediaType": "image",
+      "fileName": "product_img_2.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1484704849700-f032a568e944?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1484704849700-f032a568e944?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 1,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:12:12.473Z"
+    },
+    {
+      "id": "med_1791630732474_fqwxa",
+      "productId": "prod_anc_headphones",
+      "mediaType": "image",
+      "fileName": "product_img_3.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 2,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:12:12.474Z"
+    },
+    {
+      "id": "med_1791630732481_78wha",
+      "productId": "prod_wn3gzj5sa",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80",
       "displayOrder": 0,
       "isPrimary": true,
-      "createdAt": "2026-08-07T20:30:16.283Z"
+      "createdAt": "2026-10-10T11:12:12.481Z"
+    },
+    {
+      "id": "med_1791630732468_z9kae",
+      "productId": "prod_ceramic_mug",
+      "mediaType": "image",
+      "fileName": "product_img_2.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 1,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:12:12.468Z"
+    },
+    {
+      "id": "med_1791630732480_pvpi0",
+      "productId": "prod_face_serum",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-10-10T11:12:12.480Z"
+    },
+    {
+      "id": "med_1791630732476_3d5ra",
+      "productId": "prod_v8ajmq1vm",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-10-10T11:12:12.476Z"
+    },
+    {
+      "id": "med_1791630732470_olnf5",
+      "productId": "prod_leather_wallet",
+      "mediaType": "image",
+      "fileName": "product_img_2.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1588444839799-aea08566ad26?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1588444839799-aea08566ad26?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 1,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:12:12.470Z"
+    },
+    {
+      "id": "med_1791630732480_329ie",
+      "productId": "prod_face_serum",
+      "mediaType": "image",
+      "fileName": "product_img_2.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1608248597481-496100c8c836?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1608248597481-496100c8c836?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 1,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:12:12.480Z"
+    },
+    {
+      "id": "med_1791630732469_qhc7b",
+      "productId": "prod_leather_wallet",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1627123424574-724758594e93?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1627123424574-724758594e93?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-10-10T11:12:12.469Z"
+    },
+    {
+      "id": "med_1791630732472_w6f8a",
+      "productId": "prod_anc_headphones",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-10-10T11:12:12.472Z"
+    },
+    {
+      "id": "med_1791630732465_9v94q",
+      "productId": "prod_ceramic_mug",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-10-10T11:12:12.465Z"
+    },
+    {
+      "id": "med_1791630732478_q940b",
+      "productId": "prod_mech_keyboard",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-10-10T11:12:12.478Z"
+    },
+    {
+      "id": "med_1791630766780_y0qjx",
+      "productId": "prod_ceramic_mug",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 0,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:12:46.780Z"
+    },
+    {
+      "id": "med_1791630766781_0gq4w",
+      "productId": "prod_mech_keyboard",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80",
+      "thumbnailUrl": "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80",
+      "displayOrder": 0,
+      "isPrimary": false,
+      "createdAt": "2026-10-10T11:12:46.781Z"
     }
   ]
 }

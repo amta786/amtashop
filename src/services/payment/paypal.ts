@@ -4,21 +4,23 @@
  */
 
 import { Order } from '../../types';
-import { PaymentGateway, PaymentOrderDetails, PaymentVerificationDetails } from './payment.service';
+import { PaymentGateway, PaymentOrderDetails, PaymentVerificationDetails, PaymentVerificationResult } from './payment.service';
 
 export class PaypalGateway implements PaymentGateway {
-  private clientId: string | undefined;
-  private clientSecret: string | undefined;
+  private getClientId(): string | undefined {
+    return process.env.PAYPAL_CLIENT_ID?.trim() || undefined;
+  }
 
-  constructor() {
-    this.clientId = process.env.PAYPAL_CLIENT_ID;
-    this.clientSecret = process.env.PAYPAL_CLIENT_SECRET;
+  private getClientSecret(): string | undefined {
+    return process.env.PAYPAL_CLIENT_SECRET?.trim() || undefined;
   }
 
   async createPaymentOrder(order: Order): Promise<PaymentOrderDetails> {
-    const currency = 'USD';
+    const currency = order.currency || 'USD';
+    const clientId = this.getClientId();
+    const clientSecret = this.getClientSecret();
 
-    if (this.clientId && this.clientSecret) {
+    if (clientId && clientSecret) {
       try {
         // Real PayPal orders API integration
       } catch (e: any) {
@@ -31,13 +33,19 @@ export class PaypalGateway implements PaymentGateway {
       id: mockPaypalOrderId,
       amount: order.totalAmount,
       currency,
-      gateway: 'paypal'
+      gateway: 'paypal',
+      mode: 'sandbox'
     };
   }
 
-  async verifyPaymentSignature(details: PaymentVerificationDetails): Promise<{ success: boolean; transactionId: string }> {
+  async verifyPaymentSignature(details: PaymentVerificationDetails): Promise<PaymentVerificationResult> {
     if (details.signature === 'sig_fail' || details.signature?.includes('fail')) {
-      return { success: false, transactionId: '' };
+      return {
+        success: false,
+        transactionId: '',
+        code: 'SIMULATED_FAILURE',
+        reason: 'Simulated PayPal payment failure was enabled.'
+      };
     }
 
     return {
