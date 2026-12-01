@@ -48,34 +48,45 @@ export const ProductComparisonModal: React.FC = () => {
   // Fetch product details for all IDs in compareList
   useEffect(() => {
     if (!isCompareOpen) return;
+    const controller = new AbortController();
 
     // Fetch all catalog for dropdown product swapping
-    fetch('/api/products?limit=50')
+    fetch('/api/products?limit=50', { signal: controller.signal })
       .then(res => res.ok ? res.json() : { items: [] })
-      .then(data => setAllCatalog(data.items || []))
-      .catch(err => console.error('Error fetching catalog for compare:', err));
+      .then(data => {
+        if (!controller.signal.aborted) setAllCatalog(data.items || []);
+      })
+      .catch(err => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        console.warn('Compare catalog fetch notice:', err?.message || err);
+      });
 
     if (compareList.length === 0) {
       setProducts([]);
-      return;
+      return () => controller.abort();
     }
 
     setLoading(true);
     Promise.all(
       compareList.map(id =>
-        fetch(`/api/products/${id}`)
+        fetch(`/api/products/${encodeURIComponent(id)}`, { signal: controller.signal })
           .then(res => (res.ok ? res.json() : null))
           .catch(() => null)
       )
     )
       .then(results => {
-        setProducts(results.filter((p): p is Product => p !== null));
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setProducts(results.filter((p): p is Product => p !== null));
+          setLoading(false);
+        }
       })
       .catch(err => {
-        console.error('Failed loading compare products:', err);
-        setLoading(false);
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        console.warn('Compare products fetch notice:', err?.message || err);
+        if (!controller.signal.aborted) setLoading(false);
       });
+
+    return () => controller.abort();
   }, [isCompareOpen, compareList]);
 
   if (!isCompareOpen) return null;

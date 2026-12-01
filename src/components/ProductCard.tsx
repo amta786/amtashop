@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { Heart, ShoppingBag, Star, Percent, ArrowLeftRight } from 'lucide-react';
+
+const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
 
 interface ProductCardProps {
   product: Product;
@@ -14,6 +16,12 @@ interface ProductCardProps {
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
   const { wishlist, toggleWishlist, addToCart, formatPrice, setView, compareList, toggleCompare } = useApp();
+
+  const [imgSrc, setImgSrc] = useState<string>(product.images?.[0] || FALLBACK_PRODUCT_IMAGE);
+
+  useEffect(() => {
+    setImgSrc(product.images?.[0] || FALLBACK_PRODUCT_IMAGE);
+  }, [product.images]);
 
   const isStarred = wishlist.includes(product.id);
   const isCompared = compareList.includes(product.id);
@@ -52,8 +60,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
       {/* Visual Image container */}
       <div className="relative aspect-square w-full overflow-hidden bg-neutral-100 dark:bg-neutral-800">
         <img
-          src={product.images[0]}
+          src={imgSrc}
           alt={product.name}
+          onError={() => {
+            if (imgSrc !== FALLBACK_PRODUCT_IMAGE) {
+              setImgSrc(FALLBACK_PRODUCT_IMAGE);
+            }
+          }}
           className="h-full w-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
         />

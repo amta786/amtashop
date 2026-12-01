@@ -219,6 +219,8 @@ export const OrderHistory: React.FC = () => {
   const [toasts, setToasts] = useState<OrderStatusToastNotification[]>([]);
   const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
+  const [trackingLookupId, setTrackingLookupId] = useState<string | null>(null);
+  const [enviaTrackingByOrder, setEnviaTrackingByOrder] = useState<Record<string, any>>({});
   const lastEventTimeRef = useRef<number>(Date.now());
 
   // Web Audio Chime for live notifications
@@ -266,7 +268,7 @@ export const OrderHistory: React.FC = () => {
 
   const loadCustomerOrders = (silent = false) => {
     if (!silent) setLoading(true);
-    const url = user ? `/api/orders?userId=${user.id}` : '/api/orders';
+    const url = user ? `/api/orders?userId=${encodeURIComponent(user.id)}` : '/api/orders';
     fetch(url)
       .then(res => res.ok ? res.json() : { items: [] })
       .then(data => {
@@ -274,19 +276,25 @@ export const OrderHistory: React.FC = () => {
         if (!silent) setLoading(false);
       })
       .catch(e => {
-        console.error(e);
+        console.warn('Order list fetch notice:', e?.message || e);
         if (!silent) setLoading(false);
       });
   };
 
   // Setup Real-time SSE Stream & Fallback Polling
   useEffect(() => {
+    const controller = new AbortController();
     loadCustomerOrders();
     if (user) {
-      fetch(`/api/users/${user.id}`)
+      fetch(`/api/users/${encodeURIComponent(user.id)}`, { signal: controller.signal })
         .then(res => res.ok ? res.json() : null)
-        .then(data => { if (data) setUpdatedUser(data); })
-        .catch(err => console.error('Failed to load updated user profile details:', err));
+        .then(data => {
+          if (!controller.signal.aborted && data) setUpdatedUser(data);
+        })
+        .catch(err => {
+          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          console.warn('User profile fetch notice:', err?.message || err);
+        });
     }
 
     // 1. SSE Real-Time Connection
@@ -352,6 +360,7 @@ export const OrderHistory: React.FC = () => {
     }, 4000);
 
     return () => {
+      controller.abort();
       if (evtSource) evtSource.close();
       clearInterval(pollInterval);
     };
@@ -388,6 +397,31 @@ export const OrderHistory: React.FC = () => {
       showToast({ type: 'error', title: 'Error', message: 'Failed to simulate status update.' });
     } finally {
       setTimeout(() => setSimulatingId(null), 600);
+    }
+  };
+
+  const handleTrackViaEnvia = async (order: Order) => {
+    if (!order.trackingNumber) {
+      showToast({ type: 'info', title: 'Tracking Unavailable', message: 'A tracking number has not been assigned yet.' });
+      return;
+    }
+    setTrackingLookupId(order.id);
+    try {
+      const res = await fetch('/api/shipping/envia/track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: order.id, trackingNumber: order.trackingNumber }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.tracking) {
+        setEnviaTrackingByOrder(prev => ({ ...prev, [order.id]: data.tracking }));
+      } else {
+        showToast({ type: 'warning', title: 'Envia Tracking', message: data?.message || 'Unable to fetch Envia tracking details' });
+      }
+    } catch {
+      showToast({ type: 'error', title: 'Envia Tracking', message: 'Failed to contact Envia tracking service.' });
+    } finally {
+      setTrackingLookupId(null);
     }
   };
 
@@ -582,6 +616,17 @@ export const OrderHistory: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                    {ord.trackingNumber && (
+                      <button
+                        onClick={() => handleTrackViaEnvia(ord)}
+                        disabled={trackingLookupId === ord.id}
+                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer disabled:opacity-50"
+                      >
+                        <Truck className={`h-3.5 w-3.5 ${trackingLookupId === ord.id ? 'animate-pulse' : ''}`} />
+                        <span>{trackingLookupId === ord.id ? 'Tracking...' : 'Track via Envia'}</span>
+                      </button>
+                    )}
+
                     <button
                       onClick={() => handleSimulateBackendUpdate(ord.id)}
                       disabled={simulatingId === ord.id}
@@ -614,6 +659,50 @@ export const OrderHistory: React.FC = () => {
 
                 {/* Visual Order Progress Bar */}
                 <OrderProgressBar order={ord} />
+
+                {/* Envia Live Tracking Panel */}
+                {enviaTrackingByOrder[ord.id] && (
+                  <div className="bg-indigo-50/70 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/60 rounded-2xl p-4 text-xs space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                        <span className="font-bold text-indigo-950 dark:text-indigo-100">
+                          Envia Tracking: {enviaTrackingByOrder[ord.id].status}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-mono text-[10px] uppercase">
+                          {enviaTrackingByOrder[ord.id].carrier}
+                        </span>
+                      </div>
+                      {enviaTrackingByOrder[ord.id].trackUrl && /^https?:\/\//i.test(enviaTrackingByOrder[ord.id].trackUrl) && (
+                        <a
+                          href={enviaTrackingByOrder[ord.id].trackUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                        >
+                          Open on Envia
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-indigo-900/80 dark:text-indigo-200/80">
+                      {enviaTrackingByOrder[ord.id].statusDescription}
+                    </p>
+                    <div className="space-y-1.5 pt-1">
+                      {(enviaTrackingByOrder[ord.id].events || []).map((ev: any, idx: number) => (
+                        <div key={idx} className="flex items-start justify-between gap-3 text-[11px] border-t border-indigo-200/50 dark:border-indigo-800/40 pt-1.5">
+                          <div>
+                            <span className="font-bold text-neutral-800 dark:text-neutral-200">{ev.status}</span>
+                            <span className="text-neutral-500 dark:text-neutral-400"> — {ev.description}</span>
+                          </div>
+                          <span className="text-[10px] font-mono text-neutral-400 shrink-0">
+                            {ev.location} • {new Date(ev.timestamp).toLocaleDateString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Items detail list */}
                 <div className="space-y-3 pt-2">

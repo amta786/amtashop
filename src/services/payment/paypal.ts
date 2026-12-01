@@ -5,26 +5,18 @@
 
 import { Order } from '../../types';
 import { PaymentGateway, PaymentOrderDetails, PaymentVerificationDetails, PaymentVerificationResult } from './payment.service';
+import { loadPaymentEnvConfig } from './payment-config';
 
 export class PaypalGateway implements PaymentGateway {
-  private getClientId(): string | undefined {
-    return process.env.PAYPAL_CLIENT_ID?.trim() || undefined;
-  }
-
-  private getClientSecret(): string | undefined {
-    return process.env.PAYPAL_CLIENT_SECRET?.trim() || undefined;
-  }
-
   async createPaymentOrder(order: Order): Promise<PaymentOrderDetails> {
     const currency = order.currency || 'USD';
-    const clientId = this.getClientId();
-    const clientSecret = this.getClientSecret();
+    const { paypal: paypalConfig } = loadPaymentEnvConfig();
 
-    if (clientId && clientSecret) {
+    if (paypalConfig.clientId && paypalConfig.clientSecret) {
       try {
         // Real PayPal orders API integration
       } catch (e: any) {
-        console.warn('PayPal live integration note:', e?.message || e);
+        console.warn('[PaypalCreateOrder] Live integration note:', e?.message || e);
       }
     }
 
@@ -39,7 +31,17 @@ export class PaypalGateway implements PaymentGateway {
   }
 
   async verifyPaymentSignature(details: PaymentVerificationDetails): Promise<PaymentVerificationResult> {
+    const { paypal: paypalConfig } = loadPaymentEnvConfig();
+
     if (details.signature === 'sig_fail' || details.signature?.includes('fail')) {
+      console.warn('[PaypalVerify] Pre-failure signature payload snapshot (SIMULATED_FAILURE):', {
+        attempt: details.attempt || 1,
+        orderId: details.orderId,
+        paymentId: details.paymentId || null,
+        gatewayOrderId: details.gatewayOrderId || null,
+        providedSignature: details.signature || null,
+        secretConfigured: Boolean(paypalConfig.clientSecret),
+      });
       return {
         success: false,
         transactionId: '',

@@ -21,6 +21,8 @@ export const AdminDashboard: React.FC = () => {
   const [trackingCarrier, setTrackingCarrier] = useState<string>('');
   const [trackingNumber, setTrackingNumber] = useState<string>('');
   const [statusDescription, setStatusDescription] = useState<string>('');
+  const [enviaCarrierSlug, setEnviaCarrierSlug] = useState<'fedex' | 'ups' | 'dhl' | 'usps'>('fedex');
+  const [generatingEnviaLabel, setGeneratingEnviaLabel] = useState<boolean>(false);
   const [isSyncingSheet, setIsSyncingSheet] = useState<boolean>(false);
   const [syncMessage, setSyncMessage] = useState<string>('');
 
@@ -71,24 +73,36 @@ export const AdminDashboard: React.FC = () => {
 
   // Load Admin Data
   useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
-    // Fetch analytics summary
-    fetch('/api/admin/analytics')
-      .then(res => res.ok ? res.json() : null)
-      .then(data => { if (data) setAnalytics(data); })
-      .catch(e => console.error(e));
 
-    // Fetch all user accounts
-    fetch('/api/users')
-      .then(res => res.ok ? res.json() : { items: [] })
+    // Fetch analytics summary
+    fetch('/api/admin/analytics', { signal: controller.signal })
+      .then(res => res.ok ? res.json() : null)
       .then(data => {
-        setUsers(data.items || []);
-        setLoading(false);
+        if (!controller.signal.aborted && data) setAnalytics(data);
       })
       .catch(e => {
-        console.error(e);
-        setLoading(false);
+        if (controller.signal.aborted || e?.name === 'AbortError') return;
+        console.warn('Admin analytics fetch notice:', e?.message || e);
       });
+
+    // Fetch all user accounts
+    fetch('/api/users', { signal: controller.signal })
+      .then(res => res.ok ? res.json() : { items: [] })
+      .then(data => {
+        if (!controller.signal.aborted) {
+          setUsers(data.items || []);
+          setLoading(false);
+        }
+      })
+      .catch(e => {
+        if (controller.signal.aborted || e?.name === 'AbortError') return;
+        console.warn('Admin users fetch notice:', e?.message || e);
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
   }, []);
 
   if (loading || !analytics) {
@@ -99,6 +113,39 @@ export const AdminDashboard: React.FC = () => {
       </div>
     );
   }
+
+  const handleGenerateEnviaLabel = async (orderId: string) => {
+    setGeneratingEnviaLabel(true);
+    try {
+      const res = await fetch('/api/shipping/envia/label', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, carrier: enviaCarrierSlug, markAsShipped: true }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.order) {
+        const updatedOrder: Order = data.order;
+        setAnalytics(prev => prev ? {
+          ...prev,
+          recentOrders: prev.recentOrders.map(o => o.id === orderId ? updatedOrder : o),
+        } : prev);
+        setSelectedOrder(updatedOrder);
+        setTrackingCarrier(updatedOrder.trackingCarrier || '');
+        setTrackingNumber(updatedOrder.trackingNumber || '');
+        showToast({
+          type: 'success',
+          title: 'Envia Label Generated',
+          message: `Tracking #${updatedOrder.trackingNumber} assigned (${updatedOrder.trackingCarrier})`,
+        });
+      } else {
+        showToast({ type: 'error', title: 'Envia Label Failed', message: data?.message || 'Unable to generate Envia label' });
+      }
+    } catch {
+      showToast({ type: 'error', title: 'Envia Error', message: 'Failed to connect to Envia label endpoint' });
+    } finally {
+      setGeneratingEnviaLabel(false);
+    }
+  };
 
   const handleUpdateOrderStatus = async (orderId: string, status: string) => {
     try {
@@ -442,6 +489,45 @@ export const AdminDashboard: React.FC = () => {
               <p className="font-bold text-neutral-800 dark:text-neutral-200">Customer: {selectedOrder.shippingAddress.name}</p>
               <p className="text-neutral-500">{selectedOrder.shippingAddress.street}, {selectedOrder.shippingAddress.city}</p>
               <p className="text-neutral-500">Tracking Code: <span className="font-mono font-bold text-neutral-950 dark:text-white">{selectedOrder.trackingNumber || 'Unassigned'}</span></p>
+            </div>
+
+            {/* One-Click Envia Shipping Label Dispatch */}
+            <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/60 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider font-mono text-indigo-700 dark:text-indigo-300">
+                  Envia Shipping Dispatch
+                </span>
+                {selectedOrder.shippingLabelUrl && /^https?:\/\//i.test(selectedOrder.shippingLabelUrl) && (
+                  <a
+                    href={selectedOrder.shippingLabelUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 underline"
+                  >
+                    Download PDF Label
+                  </a>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <select
+                  value={enviaCarrierSlug}
+                  onChange={(e) => setEnviaCarrierSlug(e.target.value as any)}
+                  className="px-2.5 py-1.5 text-xs bg-white dark:bg-neutral-800 border border-indigo-200 dark:border-indigo-800 rounded-lg focus:outline-hidden"
+                >
+                  <option value="fedex">FedEx (Envia)</option>
+                  <option value="ups">UPS (Envia)</option>
+                  <option value="dhl">DHL (Envia)</option>
+                  <option value="usps">USPS (Envia)</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={generatingEnviaLabel}
+                  onClick={() => handleGenerateEnviaLabel(selectedOrder.id)}
+                  className="flex-1 py-1.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg cursor-pointer disabled:opacity-50 transition"
+                >
+                  {generatingEnviaLabel ? 'Generating Envia Label...' : 'Generate Envia Label'}
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3 pt-2">

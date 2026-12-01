@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { User, CartItem, Product, Coupon, Order, BargainOffer, BargainComment, ToastItem, ToastType } from '../types';
 
 export type Currency = 'USD' | 'EUR' | 'INR';
@@ -91,6 +91,7 @@ const translations = {
     'home.hero.title': 'The Next Generation of Curated Living',
     'home.hero.subtitle': 'Experience artisanal craft, professional gear, and high-performance electronics seamlessly engineered for the modern home.',
     'home.hero.cta': 'Explore Catalog',
+    'home.featured': 'Featured Collection',
     'home.trending': 'Trending Products',
     'home.flash': 'Flash Sale',
     'home.arrivals': 'New Arrivals',
@@ -141,6 +142,7 @@ const translations = {
     'home.hero.title': 'क्यूरेटेड लिविंग की अगली पीढ़ी',
     'home.hero.subtitle': 'आधुनिक घरों के लिए विशेष रूप से तैयार किए गए शानदार टेक, हस्तशिल्प और प्रीमियम कपड़ों का अनुभव करें।',
     'home.hero.cta': 'कैटलॉग देखें',
+    'home.featured': 'विशेष संग्रह',
     'home.trending': 'लोकप्रिय उत्पाद',
     'home.flash': 'फ्लैश सेल',
     'home.arrivals': 'नए आगमन',
@@ -191,6 +193,7 @@ const translations = {
     'home.hero.title': 'الجيل القادم من العيش الراقي',
     'home.hero.subtitle': 'اختبر الأجهزة المصنوعة يدويًا، والأدوات المهنية، والإلكترونيات عالية الأداء المصممة للمنازل العصرية.',
     'home.hero.cta': 'تصفح الدليل',
+    'home.featured': 'المجموعة المميزة',
     'home.trending': 'المنتجات الرائجة',
     'home.flash': 'عروض خاطفة',
     'home.arrivals': 'وصل حديثاً',
@@ -241,6 +244,7 @@ const translations = {
     'home.hero.title': 'La Próxima Generación de Estilo de Vida',
     'home.hero.subtitle': 'Experimente productos artesanales, equipo profesional y electrónica de alto rendimiento diseñados para el hogar moderno.',
     'home.hero.cta': 'Explorar Catálogo',
+    'home.featured': 'Colección Destacada',
     'home.trending': 'Productos Destacados',
     'home.flash': 'Ofertas Relámpago',
     'home.arrivals': 'Novedades',
@@ -324,7 +328,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   // Helper to fetch product details for rich toasts
-  const fetchProductInfo = async (productId: string): Promise<Product | null> => {
+  const fetchProductInfo = useCallback(async (productId: string): Promise<Product | null> => {
     try {
       const res = await fetch(`/api/products/${productId}`);
       if (res.ok) {
@@ -335,7 +339,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Ignore errors for optional toast enrichment
     }
     return null;
-  };
+  }, []);
+
+  // Helper for translating
+  const t = useCallback((key: string): string => {
+    const langSet = translations[language] || translations['en'];
+    return (langSet as any)[key] || (translations['en'] as any)[key] || key;
+  }, [language]);
+
+  // Price conversion rates
+  const formatPrice = useCallback((usdAmount: number): string => {
+    if (currency === 'EUR') {
+      const amt = usdAmount * 0.92;
+      return `€${amt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    } else if (currency === 'INR') {
+      const amt = usdAmount * 83.50;
+      return `₹${amt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+    return `$${usdAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }, [currency]);
 
   // Live Stream Shared States
   const [isSellerLive, setIsSellerLive] = useState<boolean>(false);
@@ -345,9 +367,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     { id: 2, name: 'Suhana Sen', text: 'This looks amazing! Does it come in beige color?', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&fit=crop' }
   ]);
 
-  const addLiveComment = (comment: any) => {
+  const addLiveComment = useCallback((comment: any) => {
     setLiveStreamComments(prev => [...prev, comment]);
-  };
+  }, []);
 
   // Bargain Channel Live States
   const [bargainOffers, setBargainOffers] = useState<BargainOffer[]>([
@@ -482,7 +504,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [compareList, setCompareList] = useState<string[]>([]);
   const [isCompareOpen, setIsCompareOpen] = useState<boolean>(false);
 
-  const toggleCompare = (productId: string) => {
+  const toggleCompare = useCallback((productId: string) => {
     setCompareList(prev => {
       if (prev.includes(productId)) {
         return prev.filter(id => id !== productId);
@@ -493,13 +515,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return [...prev, productId];
       }
     });
-  };
+  }, []);
 
-  const clearCompare = () => {
+  const clearCompare = useCallback(() => {
     setCompareList([]);
-  };
+  }, []);
 
-  const openCompareModal = (prodId1?: string, prodId2?: string) => {
+  const openCompareModal = useCallback((prodId1?: string, prodId2?: string) => {
     if (prodId1 || prodId2) {
       setCompareList(prev => {
         const next = [...prev];
@@ -509,7 +531,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
     setIsCompareOpen(true);
-  };
+  }, []);
 
   // Initialize state from localstorage
   useEffect(() => {
@@ -552,33 +574,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [theme]);
 
-  const login = (newUser: User) => {
+  const login = useCallback((newUser: User) => {
     setUser(newUser);
     localStorage.setItem('eco_user', JSON.stringify(newUser));
-  };
+    setSelectedCategory(null);
+    setSearchQuery('');
+    if (newUser.role === 'customer') {
+      setView((prev) => (prev === 'seller' || prev === 'admin' ? 'home' : prev));
+    }
+    setTimeout(() => {
+      window.dispatchEvent(new Event('refresh-products'));
+    }, 0);
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     setUser(null);
     localStorage.removeItem('eco_user');
+    setSelectedCategory(null);
+    setSearchQuery('');
     setView('home');
-  };
+    setTimeout(() => {
+      window.dispatchEvent(new Event('refresh-products'));
+    }, 0);
+  }, []);
 
-  const updateUserAddress = (address: any) => {
-    if (!user) return;
-    const updatedUser = {
-      ...user,
-      addresses: [...(user.addresses || []), address]
-    };
-    setUser(updatedUser);
-    localStorage.setItem('eco_user', JSON.stringify(updatedUser));
-  };
+  const updateUserAddress = useCallback((address: any) => {
+    setUser((prevUser) => {
+      if (!prevUser) return prevUser;
+      const updatedUser = {
+        ...prevUser,
+        addresses: [...(prevUser.addresses || []), address]
+      };
+      localStorage.setItem('eco_user', JSON.stringify(updatedUser));
+      return updatedUser;
+    });
+  }, []);
 
-  const setCurrency = (curr: Currency) => {
+  const setCurrency = useCallback((curr: Currency) => {
     setCurrencyState(curr);
     localStorage.setItem('eco_currency', curr);
-  };
+  }, []);
 
-  const setLanguage = (lang: Language) => {
+  const setLanguage = useCallback((lang: Language) => {
     setLanguageState(lang);
     localStorage.setItem('eco_lang', lang);
     const langNames: Record<Language, string> = {
@@ -592,18 +629,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       title: 'Language Switch',
       message: `Interface language updated to ${langNames[lang] || lang.toUpperCase()}.`
     });
-  };
+  }, [showToast]);
 
-  const setTheme = (t: 'light' | 'dark') => {
+  const setTheme = useCallback((t: 'light' | 'dark') => {
     setThemeState(t);
     localStorage.setItem('eco_theme', t);
-  };
+  }, []);
 
-  const navigateToView = (view: AppView, productId: string | null = null) => {
+  const navigateToView = useCallback((view: AppView, productId: string | null = null) => {
     setView(view);
     setSelectedProductId(productId);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
   // Cart operations
   const addToCart = async (
@@ -730,7 +767,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToCart(productId, variant, activeItem.quantity);
   };
 
-  const clearCart = () => {
+  const clearCart = useCallback(() => {
     setCart([]);
     localStorage.removeItem('eco_cart');
     showToast({
@@ -738,7 +775,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       title: 'Cart Cleared',
       message: 'All items have been removed from your shopping cart.'
     });
-  };
+  }, [showToast]);
 
   // Wishlist operations
   const toggleWishlist = async (productId: string, productObj?: Product) => {
@@ -776,81 +813,100 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Helper for translating
-  const t = (key: string): string => {
-    const langSet = translations[language] || translations['en'];
-    return (langSet as any)[key] || (translations['en'] as any)[key] || key;
-  };
-
-  // Price conversion rates (using standard constant mock values)
-  const formatPrice = (usdAmount: number): string => {
-    if (currency === 'EUR') {
-      const amt = usdAmount * 0.92;
-      return `€${amt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    } else if (currency === 'INR') {
-      const amt = usdAmount * 83.50;
-      return `₹${amt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    }
-    return `$${usdAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  };
+  const contextValue = useMemo<AppContextType>(() => ({
+    user,
+    cart,
+    wishlist,
+    savedForLater,
+    currency,
+    language,
+    theme,
+    currentView,
+    selectedProductId,
+    searchQuery,
+    selectedCategory,
+    toasts,
+    showToast,
+    removeToast,
+    registerCartPanelHandler,
+    openCartPanel,
+    t,
+    login,
+    logout,
+    updateUserAddress,
+    addToCart,
+    removeFromCart,
+    updateCartQuantity,
+    saveForLaterItem,
+    moveToCartFromLater,
+    clearCart,
+    toggleWishlist,
+    setCurrency,
+    setLanguage,
+    setTheme,
+    setView: navigateToView,
+    setSearchQuery,
+    setSelectedCategory,
+    formatPrice,
+    isSellerLive,
+    setIsSellerLive,
+    liveStreamProduct,
+    setLiveStreamProduct,
+    liveStreamComments,
+    setLiveStreamComments,
+    addLiveComment,
+    bargainOffers,
+    setBargainOffers,
+    addBargainOffer,
+    addBargainComment,
+    updateBargainStatus,
+    compareList,
+    toggleCompare,
+    clearCompare,
+    isCompareOpen,
+    setIsCompareOpen,
+    openCompareModal
+  }), [
+    user,
+    cart,
+    wishlist,
+    savedForLater,
+    currency,
+    language,
+    theme,
+    currentView,
+    selectedProductId,
+    searchQuery,
+    selectedCategory,
+    toasts,
+    showToast,
+    removeToast,
+    registerCartPanelHandler,
+    openCartPanel,
+    t,
+    login,
+    logout,
+    updateUserAddress,
+    clearCart,
+    setCurrency,
+    setLanguage,
+    setTheme,
+    navigateToView,
+    formatPrice,
+    isSellerLive,
+    liveStreamProduct,
+    liveStreamComments,
+    addLiveComment,
+    bargainOffers,
+    compareList,
+    toggleCompare,
+    clearCompare,
+    isCompareOpen,
+    openCompareModal
+  ]);
 
   return (
-    <AppContext.Provider
-      value={{
-        user,
-        cart,
-        wishlist,
-        savedForLater,
-        currency,
-        language,
-        theme,
-        currentView,
-        selectedProductId,
-        searchQuery,
-        selectedCategory,
-        toasts,
-        showToast,
-        removeToast,
-        registerCartPanelHandler,
-        openCartPanel,
-        t,
-        login,
-        logout,
-        updateUserAddress,
-        addToCart,
-        removeFromCart,
-        updateCartQuantity,
-        saveForLaterItem,
-        moveToCartFromLater,
-        clearCart,
-        toggleWishlist,
-        setCurrency,
-        setLanguage,
-        setTheme,
-        setView: navigateToView,
-        setSearchQuery,
-        setSelectedCategory,
-        formatPrice,
-        isSellerLive,
-        setIsSellerLive,
-        liveStreamProduct,
-        setLiveStreamProduct,
-        liveStreamComments,
-        setLiveStreamComments,
-        addLiveComment,
-        bargainOffers,
-        setBargainOffers,
-        addBargainOffer,
-        addBargainComment,
-        updateBargainStatus,
-        compareList,
-        toggleCompare,
-        clearCompare,
-        isCompareOpen,
-        setIsCompareOpen,
-        openCompareModal
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

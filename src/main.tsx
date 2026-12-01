@@ -4,16 +4,33 @@ import App from './App.tsx';
 import { AppProvider } from './context/AppContext.tsx';
 import './index.css';
 
-// Guard against cross-origin iframe security errors and React scheduler re-entrancy conflicts
+// Guard against cross-origin iframe security errors, extension script errors, and React scheduler re-entrancy conflicts
 if (typeof window !== 'undefined') {
-  window.addEventListener('error', (event) => {
-    const msg = String(event.message || event.error?.message || '');
+  const isIgnorableExternalError = (msg: string, source?: string, stack?: string) => {
+    const src = source || '';
+    const stk = stack || '';
     if (
+      src.includes('chrome-extension://') ||
+      src.includes('moz-extension://') ||
+      src.includes('safari-extension://') ||
+      stk.includes('chrome-extension://') ||
+      stk.includes('moz-extension://') ||
+      stk.includes('safari-extension://')
+    ) {
+      return true;
+    }
+    return (
       msg.includes("Failed to read a named property '$$typeof' from 'Window'") ||
       msg.includes('Blocked a frame with origin') ||
       msg.includes('cross-origin frame') ||
-      msg.includes('Should not already be working')
-    ) {
+      msg.includes('Should not already be working') ||
+      (msg.includes('Cannot set property fetch of') && msg.includes('only a getter'))
+    );
+  };
+
+  window.addEventListener('error', (event) => {
+    const msg = String(event.message || event.error?.message || '');
+    if (isIgnorableExternalError(msg, event.filename, event.error?.stack)) {
       event.preventDefault();
       event.stopPropagation();
       return true;
@@ -22,12 +39,7 @@ if (typeof window !== 'undefined') {
 
   window.addEventListener('unhandledrejection', (event) => {
     const reasonMsg = String(event.reason?.message || event.reason || '');
-    if (
-      reasonMsg.includes("Failed to read a named property '$$typeof' from 'Window'") ||
-      reasonMsg.includes('Blocked a frame with origin') ||
-      reasonMsg.includes('cross-origin frame') ||
-      reasonMsg.includes('Should not already be working')
-    ) {
+    if (isIgnorableExternalError(reasonMsg, '', event.reason?.stack)) {
       event.preventDefault();
       event.stopPropagation();
     }

@@ -20,6 +20,7 @@ export const IncomingCallNotification: React.FC = () => {
   const { user, currentView } = useApp();
   const [pendingCalls, setPendingCalls] = useState<VideoCallSession[]>([]);
   const [activeCallToAnswer, setActiveCallToAnswer] = useState<VideoCallSession | null>(null);
+  const [activeCallProduct, setActiveCallProduct] = useState<any | null>(null);
   const [isLiveKitModalOpen, setIsLiveKitModalOpen] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [dismissedCallIds, setDismissedCallIds] = useState<string[]>([]);
@@ -126,15 +127,36 @@ export const IncomingCallNotification: React.FC = () => {
     fetchPendingCalls();
     const interval = setInterval(fetchPendingCalls, 3000);
 
+    const handleCallHandledElsewhere = (e: Event) => {
+      const handledId = (e as CustomEvent)?.detail?.callId;
+      if (!handledId) return;
+      stopRingtone();
+      setDismissedCallIds(prev => prev.includes(handledId) ? prev : [...prev, handledId]);
+      setPendingCalls(prev => prev.filter(c => c.id !== handledId));
+    };
+
+    window.addEventListener('video-call-handled', handleCallHandledElsewhere);
+
     return () => {
       isMounted = false;
       clearInterval(interval);
+      window.removeEventListener('video-call-handled', handleCallHandledElsewhere);
       stopRingtone();
     };
   }, [dismissedCallIds, activeCallToAnswer, isMuted, user, currentView]);
 
   const handleAcceptCall = async (call: VideoCallSession) => {
     stopRingtone();
+    setActiveCallProduct(null);
+    if (call.productId) {
+      fetch(`/api/products/${encodeURIComponent(call.productId)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(prod => {
+          if (prod && prod.id) setActiveCallProduct(prod);
+        })
+        .catch(() => {});
+    }
+
     try {
       await fetch(`/api/livekit/calls/${call.id}`, {
         method: 'PUT',
@@ -230,18 +252,35 @@ export const IncomingCallNotification: React.FC = () => {
         </div>
       )}
 
-      {/* Seller LiveKit Call Modal when answering */}
+      {/* Seller Video Call Modal when answering */}
       <LiveKitVideoCallModal
         isOpen={isLiveKitModalOpen}
         onClose={() => {
           setIsLiveKitModalOpen(false);
           setActiveCallToAnswer(null);
+          setActiveCallProduct(null);
         }}
-        product={activeCallToAnswer ? { id: activeCallToAnswer.productId || '', name: activeCallToAnswer.productName || 'Store Item', price: 0, images: [], category: '', description: '', rating: 5, reviewsCount: 0, stock: 10 } as any : null}
+        product={
+          activeCallProduct ||
+          (activeCallToAnswer
+            ? ({
+                id: activeCallToAnswer.productId || '',
+                name: activeCallToAnswer.productName || 'Store Item',
+                price: 0,
+                images: [],
+                category: '',
+                description: '',
+                rating: 5,
+                reviewsCount: 0,
+                stock: 10
+              } as any)
+            : null)
+        }
         currentUser={user}
         role="seller"
+        callId={activeCallToAnswer?.id}
         roomName={activeCallToAnswer?.roomName}
-        callTitle={`Live Consultation: ${activeCallToAnswer?.productName || 'Product Store'}`}
+        callTitle={`Live Consultation: ${activeCallToAnswer?.customerName || 'Customer'} • ${activeCallToAnswer?.productName || 'Product Store'}`}
       />
     </>
   );

@@ -71,6 +71,7 @@ export interface Product {
   shippingInfo: ShippingInfo;
   sellerId?: string;
   videoUrl?: string;
+  createdAt?: string;
 }
 
 export interface Category {
@@ -138,6 +139,8 @@ export interface OrderTrackingStep {
   status: string;
   date: string;
   description: string;
+  labelUrl?: string;
+  trackUrl?: string;
 }
 
 export interface Order {
@@ -157,6 +160,13 @@ export interface Order {
   shippingCost: number;
   totalAmount: number;
   stockDeducted?: boolean;
+  gatewayOrderId?: string;
+  paymentMode?: 'live' | 'sandbox';
+  shippingCarrier?: string;
+  shippingService?: string;
+  shippingLabelUrl?: string | null;
+  shippingTrackUrl?: string | null;
+  enviaShipmentId?: string | null;
   trackingNumber: string | null;
   trackingCarrier: string | null;
   trackingHistory: OrderTrackingStep[];

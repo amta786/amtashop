@@ -28,6 +28,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
     setView,
     searchQuery,
     setSearchQuery,
+    setSelectedCategory,
     t,
     compareList,
     openCompareModal
@@ -47,6 +48,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
   const handleLogoClick = () => {
     setLocalSearch('');
     setSearchQuery('');
+    setSelectedCategory(null);
     setView('home');
   };
 
@@ -98,6 +100,17 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
 
           {/* Quick Menu Controls */}
           <div className="flex items-center gap-3">
+            {(currentView === 'seller' || currentView === 'admin') && (
+              <button
+                type="button"
+                onClick={handleLogoClick}
+                className="px-3 py-1.5 rounded-full bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-900 dark:text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                id="btn-nav-storefront"
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Storefront</span>
+              </button>
+            )}
             
             {/* Currency Dropdown */}
             <div className="relative group">

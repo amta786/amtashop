@@ -24,21 +24,48 @@
     <meta property="twitter:image" content="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=1200&auto=format&fit=crop&q=80" />
     <script>
       (function() {
-        function shouldSuppress(msg) {
-          if (!msg) return false;
-          var s = String(msg);
+        try {
+          var fetchDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+          if (fetchDesc && fetchDesc.configurable && typeof fetchDesc.get === 'function' && !fetchDesc.set) {
+            Object.defineProperty(window, 'fetch', {
+              get: fetchDesc.get,
+              set: function() {},
+              configurable: true,
+              enumerable: !!fetchDesc.enumerable
+            });
+          }
+        } catch (e) {}
+
+        function shouldSuppress(msg, source, errorObj) {
+          var s = msg ? String(msg) : '';
+          var src = source ? String(source) : '';
+          var stack = (errorObj && errorObj.stack) ? String(errorObj.stack) : '';
+          var isExtensionSource =
+            src.indexOf('chrome-extension://') !== -1 ||
+            src.indexOf('moz-extension://') !== -1 ||
+            src.indexOf('safari-extension://') !== -1 ||
+            stack.indexOf('chrome-extension://') !== -1 ||
+            stack.indexOf('moz-extension://') !== -1 ||
+            stack.indexOf('safari-extension://') !== -1;
+
+          if (isExtensionSource) {
+            return true;
+          }
+
+          if (!s) return false;
           return (
             s.indexOf("$$typeof") !== -1 ||
             s.indexOf("Blocked a frame with origin") !== -1 ||
             s.indexOf("cross-origin frame") !== -1 ||
             s.indexOf("Should not already be working") !== -1 ||
+            (s.indexOf("Cannot set property fetch of") !== -1 && s.indexOf("only a getter") !== -1) ||
             (s.indexOf("SecurityError") !== -1 && s.indexOf("frame") !== -1)
           );
         }
 
         window.addEventListener('error', function(event) {
           var msg = event.message || (event.error && event.error.message) || '';
-          if (shouldSuppress(msg)) {
+          if (shouldSuppress(msg, event.filename, event.error)) {
             event.preventDefault();
             event.stopPropagation();
             if (event.stopImmediatePropagation) event.stopImmediatePropagation();
@@ -49,7 +76,7 @@
         window.addEventListener('unhandledrejection', function(event) {
           var reason = event.reason || '';
           var msg = typeof reason === 'string' ? reason : (reason.message || '');
-          if (shouldSuppress(msg)) {
+          if (shouldSuppress(msg, '', reason)) {
             event.preventDefault();
             event.stopPropagation();
             if (event.stopImmediatePropagation) event.stopImmediatePropagation();
@@ -58,7 +85,7 @@
 
         var origOnError = window.onerror;
         window.onerror = function(message, source, lineno, colno, error) {
-          if (shouldSuppress(message)) {
+          if (shouldSuppress(message, source, error)) {
             return true;
           }
           if (origOnError) {

@@ -15,6 +15,7 @@ interface SellerLiveStudioProps {
 
 export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) => {
   const { 
+    user,
     isSellerLive, 
     setIsSellerLive, 
     liveStreamProduct, 
@@ -27,6 +28,8 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
     updateBargainStatus,
     showToast
   } = useApp();
+
+  const activeSellerId = user?.id || 'user_seller';
 
   const [useWebcam, setUseWebcam] = useState(false);
   const [webcamActive, setWebcamActive] = useState(false);
@@ -46,6 +49,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   
   // Real-time Video Call Invitations
   const [videoCallsList, setVideoCallsList] = useState<any[]>([]);
+  const [selectedCall, setSelectedCall] = useState<any | null>(null);
   const [selectedCallRoom, setSelectedCallRoom] = useState<string | null>(null);
 
   // Video Call Readiness Presence State
@@ -53,15 +57,20 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   const [isUpdatingPresence, setIsUpdatingPresence] = useState<boolean>(false);
 
   useEffect(() => {
-    fetch('/api/seller/presence?sellerId=user_seller')
+    const controller = new AbortController();
+    fetch(`/api/seller/presence?sellerId=${encodeURIComponent(activeSellerId)}`, { signal: controller.signal })
       .then(res => res.ok ? res.json() : { isReadyForCall: false })
       .then(data => {
-        if (typeof data.isReadyForCall === 'boolean') {
+        if (!controller.signal.aborted && typeof data.isReadyForCall === 'boolean') {
           setIsReadyForCall(data.isReadyForCall);
         }
       })
-      .catch(err => console.error('Failed to load seller presence:', err));
-  }, []);
+      .catch(err => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        console.warn('Seller presence fetch notice:', err?.message || err);
+      });
+    return () => controller.abort();
+  }, [activeSellerId]);
 
   const handleTogglePresence = async () => {
     const nextState = !isReadyForCall;
@@ -71,7 +80,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
       await fetch('/api/seller/presence', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sellerId: 'user_seller', isReadyForCall: nextState })
+        body: JSON.stringify({ sellerId: activeSellerId, isReadyForCall: nextState })
       });
     } catch (err) {
       console.error('Error updating seller presence:', err);
@@ -105,7 +114,20 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
     };
   }, []);
 
+  const releaseStudioPreviewWebcam = () => {
+    if (videoRef.current && videoRef.current.srcObject) {
+      const stream = videoRef.current.srcObject as MediaStream;
+      stream.getTracks().forEach(track => track.stop());
+      videoRef.current.srcObject = null;
+    }
+    setWebcamActive(false);
+    setUseWebcam(false);
+  };
+
   const handleAcceptStudioCall = async (call: any) => {
+    releaseStudioPreviewWebcam();
+    window.dispatchEvent(new CustomEvent('video-call-handled', { detail: { callId: call.id } }));
+
     try {
       await fetch(`/api/livekit/calls/${call.id}`, {
         method: 'PUT',
@@ -113,6 +135,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
         body: JSON.stringify({ status: 'active' })
       });
     } catch (e) {}
+    setSelectedCall(call);
     setSelectedCallRoom(call.roomName);
     setIsLiveKitModalOpen(true);
   };
@@ -425,11 +448,22 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
             </button>
           ) : (
             <button
-              onClick={() => setIsLiveKitModalOpen(true)}
+              onClick={() => {
+                releaseStudioPreviewWebcam();
+                const latestActive = videoCallsList.find(c => c.status === 'active');
+                if (latestActive) {
+                  setSelectedCall(latestActive);
+                  setSelectedCallRoom(latestActive.roomName);
+                } else {
+                  setSelectedCall(null);
+                  setSelectedCallRoom(null);
+                }
+                setIsLiveKitModalOpen(true);
+              }}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 transition"
             >
               <Video className="h-4 w-4 text-emerald-200" />
-              <span>Launch LiveKit Video Room</span>
+              <span>Launch Video Consultation Room</span>
             </button>
           )}
 
@@ -458,12 +492,22 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
         onClose={() => {
           setIsLiveKitModalOpen(false);
           setSelectedCallRoom(null);
+          setSelectedCall(null);
         }}
-        product={liveStreamProduct || products[0]}
-        currentUser={null}
+        product={
+          (selectedCall?.productId ? products.find(p => p.id === selectedCall.productId) : null) ||
+          liveStreamProduct ||
+          products[0]
+        }
+        currentUser={user}
         role="seller"
-        roomName={selectedCallRoom || undefined}
-        callTitle={`Seller Studio: Live Consultation Room`}
+        callId={selectedCall?.id}
+        roomName={selectedCallRoom || selectedCall?.roomName || undefined}
+        callTitle={
+          selectedCall
+            ? `1-on-1 Consultation: ${selectedCall.customerName || 'Customer'} (${selectedCall.productName || 'Item'})`
+            : `Seller Studio: Live Consultation Room`
+        }
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[460px]">

@@ -6,13 +6,16 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package, Sparkles, Facebook, Linkedin, Loader2, ChevronDown, ChevronUp, Download, CloudUpload, Video, VideoOff, Youtube, Instagram, Film, Share2, Link as LinkIcon } from 'lucide-react';
+import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package, Sparkles, Facebook, Linkedin, Loader2, ChevronDown, ChevronUp, Download, CloudUpload, Video, VideoOff, Youtube, Instagram, Film, Share2, Link as LinkIcon, ExternalLink } from 'lucide-react';
 import { SellerLocationMarketing } from './SellerLocationMarketing';
 import { SellerLiveStudio } from './SellerLiveStudio';
 import { S3ImageUploader } from './S3ImageUploader';
 
+const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+
 export const SellerDashboard: React.FC = () => {
-  const { formatPrice, showToast } = useApp();
+  const { formatPrice, showToast, user, setView, setSelectedCategory, setSearchQuery } = useApp();
+  const activeSellerId = user?.id || 'user_seller';
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'inventory' | 'live' | 's3_media'>('inventory');
@@ -25,7 +28,7 @@ export const SellerDashboard: React.FC = () => {
 
   useEffect(() => {
     // Sync seller presence status from server
-    fetch('/api/seller/presence?sellerId=user_seller')
+    fetch(`/api/seller/presence?sellerId=${encodeURIComponent(activeSellerId)}`)
       .then(res => res.ok ? res.json() : { isReadyForCall: false })
       .then(data => {
         if (typeof data.isReadyForCall === 'boolean') {
@@ -33,7 +36,7 @@ export const SellerDashboard: React.FC = () => {
         }
       })
       .catch(err => console.error('Failed to load seller presence:', err));
-  }, []);
+  }, [activeSellerId]);
 
   const handleTogglePresence = async () => {
     const nextState = !isReadyForCall;
@@ -43,7 +46,7 @@ export const SellerDashboard: React.FC = () => {
       await fetch('/api/seller/presence', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sellerId: 'user_seller', isReadyForCall: nextState })
+        body: JSON.stringify({ sellerId: activeSellerId, isReadyForCall: nextState })
       });
     } catch (err) {
       console.error('Error updating seller presence:', err);
@@ -142,8 +145,7 @@ export const SellerDashboard: React.FC = () => {
 
   const loadSellerProducts = () => {
     setLoading(true);
-    // Fetch products owned by user_seller
-    fetch('/api/products?sellerId=user_seller')
+    fetch(`/api/products?sellerId=${encodeURIComponent(activeSellerId)}&limit=100`, { cache: 'no-store' })
       .then(res => res.ok ? res.json() : { items: [] })
       .then(data => {
         setProducts(data.items || []);
@@ -158,7 +160,7 @@ export const SellerDashboard: React.FC = () => {
   const [sellerProfile, setSellerProfile] = useState<any>(null);
 
   const loadSellerProfile = () => {
-    fetch('/api/users/user_seller')
+    fetch(`/api/users/${encodeURIComponent(activeSellerId)}`)
       .then(res => res.ok ? res.json() : null)
       .then(data => { if (data) setSellerProfile(data); })
       .catch(err => console.error('Failed to load seller profile:', err));
@@ -167,7 +169,18 @@ export const SellerDashboard: React.FC = () => {
   useEffect(() => {
     loadSellerProducts();
     loadSellerProfile();
-  }, []);
+  }, [activeSellerId]);
+
+  const handleViewCustomerStore = (productId?: string) => {
+    setSelectedCategory(null);
+    setSearchQuery('');
+    window.dispatchEvent(new Event('refresh-products'));
+    if (productId) {
+      setView('product-details', productId);
+    } else {
+      setView('products');
+    }
+  };
 
   const handleOpenCreateModal = () => {
     setEditingProduct(null);
@@ -271,7 +284,7 @@ export const SellerDashboard: React.FC = () => {
         returnPolicy: '30-day default seller warranty.',
         cost: 0
       },
-      sellerId: 'user_seller',
+      sellerId: editingProduct?.sellerId || activeSellerId,
       videoUrl: videoUrl.trim() || undefined
     };
 
@@ -288,10 +301,10 @@ export const SellerDashboard: React.FC = () => {
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
           setSubmitSuccess('Product updated successfully!');
+          loadSellerProducts();
+          window.dispatchEvent(new Event('refresh-products'));
           setTimeout(() => {
             setIsModalOpen(false);
-            loadSellerProducts();
-            window.dispatchEvent(new Event('refresh-products'));
           }, 600);
         } else {
           setSubmitError(data.message || 'Failed to update product details. Please check your inputs.');
@@ -305,11 +318,16 @@ export const SellerDashboard: React.FC = () => {
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
-          setSubmitSuccess('Product listing registered successfully!');
+          setSubmitSuccess('Product listing registered and published to Customer Storefront!');
+          loadSellerProducts();
+          window.dispatchEvent(new Event('refresh-products'));
+          showToast({
+            type: 'success',
+            title: 'Product Published',
+            message: `"${payload.name}" is now live in the customer catalog.`
+          });
           setTimeout(() => {
             setIsModalOpen(false);
-            loadSellerProducts();
-            window.dispatchEvent(new Event('refresh-products'));
           }, 600);
         } else {
           setSubmitError(data.message || 'Failed to register product listing. Please check your inputs.');
@@ -331,6 +349,7 @@ export const SellerDashboard: React.FC = () => {
       if (res.ok) {
         showToast({ type: 'info', title: 'Product Removed', message: 'Product item was deleted from catalog.' });
         loadSellerProducts();
+        window.dispatchEvent(new Event('refresh-products'));
       }
     } catch (e) {
       console.error(e);
@@ -398,6 +417,16 @@ export const SellerDashboard: React.FC = () => {
               />
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => handleViewCustomerStore()}
+            className="px-4 py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 dark:bg-neutral-800 dark:hover:bg-neutral-700 dark:text-white font-bold text-xs rounded-xl flex items-center gap-2 transition cursor-pointer shrink-0"
+            id="btn-seller-view-storefront"
+          >
+            <ShoppingBag className="h-4 w-4" />
+            View Customer Store
+          </button>
 
           <button
             onClick={handleOpenCreateModal}
@@ -522,7 +551,17 @@ export const SellerDashboard: React.FC = () => {
                     {products.map((prod) => (
                       <tr key={prod.id} className="border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50/50">
                         <td className="py-3 px-4">
-                          <img src={prod.images[0]} alt={prod.name} className="h-10 w-10 rounded object-cover" />
+                          <img
+                            src={prod.images?.[0] || FALLBACK_PRODUCT_IMAGE}
+                            alt={prod.name}
+                            onError={(e) => {
+                              const target = e.currentTarget;
+                              if (target.src !== FALLBACK_PRODUCT_IMAGE) {
+                                target.src = FALLBACK_PRODUCT_IMAGE;
+                              }
+                            }}
+                            className="h-10 w-10 rounded object-cover bg-neutral-100 dark:bg-neutral-800"
+                          />
                         </td>
                         <td className="py-3 px-4 font-bold text-neutral-800 dark:text-neutral-200">{prod.name}</td>
                         <td className="py-3 px-4 capitalize text-neutral-500">{prod.category}</td>
@@ -534,7 +573,15 @@ export const SellerDashboard: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4 font-mono uppercase text-neutral-500">{prod.sku}</td>
-                        <td className="py-3 px-4 text-right space-x-2">
+                        <td className="py-3 px-4 text-right space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => handleViewCustomerStore(prod.id)}
+                            className="p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 rounded transition cursor-pointer"
+                            title="View in Customer Storefront"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </button>
                           <button
                             onClick={() => handleOpenEditModal(prod)}
                             className="p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 rounded transition cursor-pointer"

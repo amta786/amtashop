@@ -449,6 +449,9 @@ interface DatasheetDb {
 export class DatasheetService {
   private static db: DatasheetDb | null = null;
   private static hasProductMediaTable: boolean | null = null;
+  private static lastProductsSyncAt = 0;
+  private static inFlightProductsSync: Promise<void> | null = null;
+  private static pendingProductWrites: Set<Promise<any>> = new Set();
 
   private static async checkProductMediaTableExists(): Promise<boolean> {
     if (this.hasProductMediaTable !== null) return this.hasProductMediaTable;
@@ -580,6 +583,7 @@ export class DatasheetService {
           shippingInfo: p.shippingInfo ? JSON.parse(p.shippingInfo) : {},
           sellerId: p.sellerId || undefined,
           videoUrl: p.videoUrl || undefined,
+          createdAt: p.createdAt ? p.createdAt.toISOString() : undefined,
         })) as any[];
       }
 
@@ -637,11 +641,116 @@ export class DatasheetService {
         await this.seedPostgreSQL();
       }
 
+      this.lastProductsSyncAt = Date.now();
       this.save();
       console.log('[PostgreSQL] Load and sync completed successfully!');
     } catch (err) {
       console.error('[PostgreSQL] Sync failed. Operating in cache-only mode:', err);
     }
+  }
+
+  private static trackProductWrite<T>(promise: Promise<T>): Promise<T> {
+    this.pendingProductWrites.add(promise);
+    return promise.finally(() => {
+      this.pendingProductWrites.delete(promise);
+    });
+  }
+
+  public static async syncProductsFromPostgreSQLIfNeeded(maxAgeMs: number = 2000, force: boolean = false): Promise<void> {
+    this.init();
+    const age = Date.now() - this.lastProductsSyncAt;
+    if (!force && age < maxAgeMs) {
+      return;
+    }
+    if (this.inFlightProductsSync) {
+      return this.inFlightProductsSync;
+    }
+
+    this.inFlightProductsSync = (async () => {
+      try {
+        if (this.pendingProductWrites.size > 0) {
+          await Promise.allSettled(Array.from(this.pendingProductWrites));
+        }
+
+        if (!this.schemaInitialized) {
+          await ensureDatabaseSchema();
+          this.schemaInitialized = true;
+        }
+
+        const pgProducts = await db.select().from(products);
+        if (pgProducts.length > 0) {
+          this.db!.products = pgProducts.map(p => ({
+            id: p.id,
+            name: p.name,
+            description: p.description,
+            images: JSON.parse(p.images),
+            price: p.price,
+            discount: p.discount,
+            category: p.category,
+            brand: p.brand,
+            sku: p.sku,
+            stock: p.stock,
+            rating: p.rating,
+            reviewsCount: p.reviewsCount,
+            tags: p.tags ? JSON.parse(p.tags) : [],
+            specifications: p.specifications ? JSON.parse(p.specifications) : {},
+            variants: p.variants ? JSON.parse(p.variants) : [],
+            shippingInfo: p.shippingInfo ? JSON.parse(p.shippingInfo) : {},
+            sellerId: p.sellerId || undefined,
+            videoUrl: p.videoUrl || undefined,
+            createdAt: p.createdAt ? p.createdAt.toISOString() : undefined,
+          })) as any[];
+          this.save();
+        }
+        this.lastProductsSyncAt = Date.now();
+      } catch (err: any) {
+        console.warn('[PostgreSQL] On-demand product sync notice:', err?.message || err);
+      } finally {
+        this.inFlightProductsSync = null;
+      }
+    })();
+
+    return this.inFlightProductsSync;
+  }
+
+  public static async getProductMediaFromPostgreSQL(mediaId: string): Promise<ProductMedia | null> {
+    this.init();
+    const localRecord = this.getRecord('product_media', mediaId);
+    if (localRecord && (localRecord.thumbnailUrl?.startsWith('data:') || localRecord.mediaUrl?.startsWith('data:'))) {
+      return localRecord;
+    }
+
+    try {
+      const hasMedia = await this.checkProductMediaTableExists();
+      if (!hasMedia) return localRecord;
+
+      const rows = await db.select().from(productMedia).where(eq(productMedia.id, mediaId)).limit(1);
+      if (rows.length > 0) {
+        const m = rows[0];
+        const hydrated: ProductMedia = {
+          id: m.id,
+          productId: m.productId,
+          mediaType: m.mediaType as any,
+          fileName: m.fileName,
+          mediaUrl: m.mediaUrl,
+          thumbnailUrl: m.thumbnailUrl || undefined,
+          displayOrder: m.displayOrder,
+          isPrimary: m.isPrimary,
+          createdAt: m.createdAt ? m.createdAt.toISOString() : undefined,
+        };
+        const idx = this.db!.product_media.findIndex(item => item.id === hydrated.id);
+        if (idx === -1) {
+          this.db!.product_media.push(hydrated);
+        } else {
+          this.db!.product_media[idx] = hydrated;
+        }
+        this.save();
+        return hydrated;
+      }
+    } catch (err: any) {
+      console.warn('[PostgreSQL] Media lookup notice:', err?.message || err);
+    }
+    return localRecord;
   }
 
   private static async seedPostgreSQL() {
@@ -1141,16 +1250,54 @@ export class DatasheetService {
     const record: any = {
       ...data,
       id,
-      ...(collection === 'users' || collection === 'orders' ? { createdAt: timestamp } : {})
+      ...(collection === 'users' || collection === 'orders' || collection === 'products'
+        ? { createdAt: data.createdAt || timestamp }
+        : {})
     };
 
     (this.db[collection] as any[]).push(record);
     this.save();
 
     // Asynchronously synchronize to PostgreSQL
-    this.syncRecordToPostgreSQL(collection, 'insert', record).catch(err => {
+    const syncPromise = this.syncRecordToPostgreSQL(collection, 'insert', record).catch(err => {
       console.error('Failed to sync insert to PostgreSQL:', err);
     });
+    if (collection === 'products' || collection === 'product_media') {
+      this.trackProductWrite(syncPromise);
+    }
+
+    return record;
+  }
+
+  public static async createRecordAsync<K extends keyof DatasheetDb>(
+    collection: K,
+    data: Omit<DatasheetDb[K][number], 'id' | 'createdAt'> & { id?: string; createdAt?: string }
+  ): Promise<DatasheetDb[K][number]> {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+
+    const id = data.id || `${collection.slice(0, 4)}_${Math.random().toString(36).substr(2, 9)}`;
+    const timestamp = new Date().toISOString();
+
+    const record: any = {
+      ...data,
+      id,
+      ...(collection === 'users' || collection === 'orders' || collection === 'products'
+        ? { createdAt: data.createdAt || timestamp }
+        : {})
+    };
+
+    (this.db[collection] as any[]).push(record);
+    this.save();
+
+    await this.trackProductWrite(
+      this.syncRecordToPostgreSQL(collection, 'insert', record).catch(err => {
+        console.error('Failed to sync insert to PostgreSQL:', err);
+      })
+    );
+    if (collection === 'products') {
+      this.lastProductsSyncAt = Date.now();
+    }
 
     return record;
   }
@@ -1192,9 +1339,45 @@ export class DatasheetService {
     this.save();
 
     // Asynchronously synchronize to PostgreSQL
-    this.syncRecordToPostgreSQL(collection, 'update', updated).catch(err => {
+    const syncPromise = this.syncRecordToPostgreSQL(collection, 'update', updated).catch(err => {
       console.error('Failed to sync update to PostgreSQL:', err);
     });
+    if (collection === 'products' || collection === 'product_media') {
+      this.trackProductWrite(syncPromise);
+    }
+
+    return updated;
+  }
+
+  public static async updateRecordAsync<K extends keyof DatasheetDb>(
+    collection: K,
+    id: string,
+    data: Partial<DatasheetDb[K][number]>
+  ): Promise<DatasheetDb[K][number] | null> {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+
+    const index = (this.db[collection] as any[]).findIndex((r) => r.id === id);
+    if (index === -1) return null;
+
+    const existing = this.db[collection][index];
+    const updated = {
+      ...existing,
+      ...data,
+      id
+    };
+
+    (this.db[collection] as any[])[index] = updated;
+    this.save();
+
+    await this.trackProductWrite(
+      this.syncRecordToPostgreSQL(collection, 'update', updated).catch(err => {
+        console.error('Failed to sync update to PostgreSQL:', err);
+      })
+    );
+    if (collection === 'products') {
+      this.lastProductsSyncAt = Date.now();
+    }
 
     return updated;
   }
@@ -1214,9 +1397,38 @@ export class DatasheetService {
     this.save();
 
     // Asynchronously synchronize to PostgreSQL
-    this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord).catch(err => {
+    const syncPromise = this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord).catch(err => {
       console.error('Failed to sync delete to PostgreSQL:', err);
     });
+    if (collection === 'products' || collection === 'product_media') {
+      this.trackProductWrite(syncPromise);
+    }
+
+    return true;
+  }
+
+  public static async deleteRecordAsync<K extends keyof DatasheetDb>(
+    collection: K,
+    id: string
+  ): Promise<boolean> {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+
+    const index = (this.db[collection] as any[]).findIndex((r) => r.id === id);
+    if (index === -1) return false;
+
+    const deletedRecord = (this.db[collection] as any[])[index];
+    (this.db[collection] as any[]).splice(index, 1);
+    this.save();
+
+    await this.trackProductWrite(
+      this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord).catch(err => {
+        console.error('Failed to sync delete to PostgreSQL:', err);
+      })
+    );
+    if (collection === 'products') {
+      this.lastProductsSyncAt = Date.now();
+    }
 
     return true;
   }

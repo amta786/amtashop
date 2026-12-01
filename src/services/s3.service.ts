@@ -4,11 +4,15 @@
  */
 
 import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
+import fs from 'fs';
+import path from 'path';
 
 const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1';
 const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
 const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
 const bucketName = process.env.AWS_S3_BUCKET_NAME || process.env.AWS_BUCKET_NAME || 'my-product-media-bucket';
+
+const LOCAL_MEDIA_DIR = path.join(process.cwd(), 'datasheet', 'media');
 
 export const isS3Configured = (): boolean => {
   return Boolean(
@@ -30,8 +34,69 @@ export const getS3ConfigInfo = () => {
 
 export const localMediaStore = new Map<string, { buffer: Buffer; contentType: string }>();
 
+function ensureLocalMediaDir() {
+  if (!fs.existsSync(LOCAL_MEDIA_DIR)) {
+    fs.mkdirSync(LOCAL_MEDIA_DIR, { recursive: true });
+  }
+}
+
+export function saveLocalMediaBuffer(mediaId: string, buffer: Buffer, contentType: string): void {
+  const safeId = path.basename(mediaId);
+  localMediaStore.set(safeId, { buffer, contentType });
+  try {
+    ensureLocalMediaDir();
+    fs.writeFileSync(path.join(LOCAL_MEDIA_DIR, safeId), buffer);
+    fs.writeFileSync(
+      path.join(LOCAL_MEDIA_DIR, `${safeId}.meta.json`),
+      JSON.stringify({ contentType, savedAt: new Date().toISOString() }),
+      'utf-8'
+    );
+  } catch (err) {
+    console.warn(`[Local Media] Could not persist ${safeId} to disk:`, err);
+  }
+}
+
 export function getLocalMediaBuffer(mediaId: string): { buffer: Buffer; contentType: string } | undefined {
-  return localMediaStore.get(mediaId);
+  const safeId = path.basename(mediaId);
+  const cached = localMediaStore.get(safeId);
+  if (cached) return cached;
+
+  try {
+    const filePath = path.join(LOCAL_MEDIA_DIR, safeId);
+    if (fs.existsSync(filePath)) {
+      const buffer = fs.readFileSync(filePath);
+      let contentType = 'image/jpeg';
+      const metaPath = path.join(LOCAL_MEDIA_DIR, `${safeId}.meta.json`);
+      if (fs.existsSync(metaPath)) {
+        try {
+          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'));
+          if (meta?.contentType) contentType = meta.contentType;
+        } catch {
+          // Ignore malformed meta file
+        }
+      }
+      const entry = { buffer, contentType };
+      localMediaStore.set(safeId, entry);
+      return entry;
+    }
+  } catch (err) {
+    console.warn(`[Local Media] Could not read ${safeId} from disk:`, err);
+  }
+
+  return undefined;
+}
+
+export function deleteLocalMediaBuffer(mediaId: string): void {
+  const safeId = path.basename(mediaId);
+  localMediaStore.delete(safeId);
+  try {
+    const filePath = path.join(LOCAL_MEDIA_DIR, safeId);
+    const metaPath = path.join(LOCAL_MEDIA_DIR, `${safeId}.meta.json`);
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
+  } catch (err) {
+    console.warn(`[Local Media] Could not delete ${safeId} from disk:`, err);
+  }
 }
 
 export async function uploadToS3(params: {
@@ -116,19 +181,15 @@ export async function uploadToS3(params: {
   }
 
   // Fallback mode when S3 credentials are missing or failing in sandbox environment
-  // Store media buffer locally in memory to serve via /api/media/file/:mediaId
-  // This prevents storing multi-megabyte base64 strings in JSON databases which causes "RangeError: Invalid string length"
+  // Persist media buffer to disk + memory cache to serve via /api/media/file/:mediaId
   if (fileType !== 'application/json') {
-    localMediaStore.set(targetMediaId, {
-      buffer,
-      contentType: fileType || 'image/jpeg'
-    });
+    saveLocalMediaBuffer(targetMediaId, buffer, fileType || 'image/jpeg');
     return {
       mediaUrl: `/api/media/file/${targetMediaId}`,
       isS3: false,
       key: objectKey,
       bucket: bucketName || 'configured-aws-s3-bucket',
-      message: 'Stored in local preview database & served via local endpoint.'
+      message: 'Stored in persistent local media storage & served via local endpoint.'
     };
   }
 

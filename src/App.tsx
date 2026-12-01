@@ -28,6 +28,7 @@ import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldChe
 
 export default function App() {
   const {
+    user,
     currentView,
     setView,
     selectedCategory,
@@ -83,8 +84,9 @@ export default function App() {
   const [sortOption, setSortOption] = useState('featured'); // 'featured' | 'price-low-high' | 'price-high-low' | 'rating'
 
   // Load products based on query, department category, and sort parameters
-  const loadProducts = useCallback(() => {
-    let url = `/api/products?limit=24&sortBy=${sortOption}`;
+  const loadProducts = useCallback((signal?: AbortSignal, options?: { silent?: boolean }) => {
+    const effectiveSort = sortOption === 'wishlist' ? 'featured' : sortOption;
+    let url = `/api/products?limit=100&sortBy=${encodeURIComponent(effectiveSort)}`;
     if (selectedCategory) {
       url += `&category=${encodeURIComponent(selectedCategory)}`;
     }
@@ -94,41 +96,126 @@ export default function App() {
 
     const fetchCatalogWithRetry = async (attempts = 3, delayMs = 600) => {
       for (let i = 0; i < attempts; i++) {
+        if (signal?.aborted) return;
         try {
-          const res = await fetch(url);
+          const res = await fetch(url, { signal, cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
-            setProducts(data.items || []);
-            setLoading(false);
+            if (!signal?.aborted) {
+              setProducts(data.items || []);
+              if (!options?.silent) setLoading(false);
+            }
             return;
           }
-        } catch (err) {
+        } catch (err: any) {
+          if (signal?.aborted || err?.name === 'AbortError') return;
           if (i === attempts - 1) {
             console.warn('Could not fetch catalog products after retries:', err);
-            setLoading(false);
+            if (!signal?.aborted && !options?.silent) setLoading(false);
           } else {
             await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
           }
         }
       }
+      if (!signal?.aborted && !options?.silent) setLoading(false);
     };
 
     fetchCatalogWithRetry();
   }, [sortOption, selectedCategory, searchQuery]);
 
+  // Reset wishlist-only view when switching user accounts so all seller products remain visible
+  useEffect(() => {
+    setSortOption((prev) => (prev === 'wishlist' ? 'featured' : prev));
+  }, [user?.id]);
+
   useEffect(() => {
     // Only query on active catalogs view stages
     if (currentView !== 'home' && currentView !== 'products') return;
 
+    const controller = new AbortController();
     setLoading(true);
-    loadProducts();
-  }, [currentView, loadProducts]);
+    loadProducts(controller.signal);
+    return () => controller.abort();
+  }, [currentView, loadProducts, user?.id]);
 
   useEffect(() => {
-    const handleRefresh = () => loadProducts();
+    const handleRefresh = () => loadProducts(undefined, { silent: true });
     window.addEventListener('refresh-products', handleRefresh);
     return () => window.removeEventListener('refresh-products', handleRefresh);
   }, [loadProducts]);
+
+  // Real-time multi-user catalog synchronization via WebSocket + visibility/focus/interval fallback
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
+    let reconnectAttempt = 0;
+
+    const connectCatalogSocket = () => {
+      if (disposed) return;
+      try {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/ws/catalog`;
+        ws = new WebSocket(wsUrl);
+
+        ws.onopen = () => {
+          const isReconnect = reconnectAttempt > 0;
+          reconnectAttempt = 0;
+          if (isReconnect) {
+            window.dispatchEvent(new Event('refresh-products'));
+          }
+        };
+
+        ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (data?.type === 'catalog-updated') {
+              window.dispatchEvent(new Event('refresh-products'));
+            }
+          } catch {}
+        };
+
+        ws.onclose = () => {
+          if (disposed) return;
+          reconnectAttempt += 1;
+          const delay = Math.min(10000, 1000 * Math.pow(1.5, Math.min(reconnectAttempt, 5)));
+          reconnectTimer = setTimeout(connectCatalogSocket, delay);
+        };
+
+        ws.onerror = () => {
+          try { ws?.close(); } catch {}
+        };
+      } catch {}
+    };
+
+    connectCatalogSocket();
+
+    const handleVisibleRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        window.dispatchEvent(new Event('refresh-products'));
+      }
+    };
+
+    window.addEventListener('focus', handleVisibleRefresh);
+    document.addEventListener('visibilitychange', handleVisibleRefresh);
+
+    const pollInterval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        window.dispatchEvent(new Event('refresh-products'));
+      }
+    }, 15000);
+
+    return () => {
+      disposed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      clearInterval(pollInterval);
+      window.removeEventListener('focus', handleVisibleRefresh);
+      document.removeEventListener('visibilitychange', handleVisibleRefresh);
+      if (ws) {
+        try { ws.close(); } catch {}
+      }
+    };
+  }, []);
 
   // Set correct dark mode root class
   useEffect(() => {
@@ -227,6 +314,7 @@ export default function App() {
                       className="text-xs px-3 py-1 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-full focus:outline-hidden text-neutral-700 dark:text-neutral-300 font-bold"
                     >
                       <option value="featured">Sort: Featured Collection</option>
+                      <option value="newest">Sort: Newest Arrivals</option>
                       <option value="price-low-high">Price: Low to High</option>
                       <option value="price-high-low">Price: High to Low</option>
                       <option value="rating">Rating: High customer score</option>

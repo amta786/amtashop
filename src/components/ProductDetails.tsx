@@ -10,6 +10,8 @@ import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck,
 import { PriceComparisonAgent } from './PriceComparisonAgent';
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 
+const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+
 export const ProductDetails: React.FC = () => {
   const {
     selectedProductId,
@@ -42,23 +44,31 @@ export const ProductDetails: React.FC = () => {
   const [sellerPresenceNotice, setSellerPresenceNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!product) return;
+    if (!product?.id) return;
     const sellerId = product.sellerId || 'user_seller';
-    
+    const controller = new AbortController();
+
     const checkPresence = () => {
-      fetch(`/api/seller/presence?sellerId=${encodeURIComponent(sellerId)}`)
+      if (controller.signal.aborted) return;
+      fetch(`/api/seller/presence?sellerId=${encodeURIComponent(sellerId)}`, { signal: controller.signal })
         .then(res => res.ok ? res.json() : { isReadyForCall: false })
         .then(data => {
-          if (typeof data.isReadyForCall === 'boolean') {
+          if (!controller.signal.aborted && typeof data.isReadyForCall === 'boolean') {
             setIsSellerReadyForCall(data.isReadyForCall);
           }
         })
-        .catch(err => console.error('Error checking seller presence:', err));
+        .catch(err => {
+          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          console.warn('Seller presence check skipped:', err?.message || err);
+        });
     };
 
     checkPresence();
     const interval = setInterval(checkPresence, 3000);
-    return () => clearInterval(interval);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
   }, [product?.id, product?.sellerId]);
 
   const handleInitiateVideoCall = async () => {
@@ -196,52 +206,107 @@ export const ProductDetails: React.FC = () => {
 
   useEffect(() => {
     if (!selectedProductId) return;
+    const controller = new AbortController();
     setVultrSummaryLoading(true);
-    fetch('/api/vultr-inference/review-summary', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productId: selectedProductId })
-    })
-      .then(res => res.ok ? res.json() : null)
-      .then(data => { if (data) setVultrSummary(data); })
-      .catch(err => console.error('Error fetching Vultr review summary:', err))
-      .finally(() => setVultrSummaryLoading(false));
+
+    const fetchSummaryWithRetry = async (attempts = 3, delayMs = 500) => {
+      for (let i = 0; i < attempts; i++) {
+        if (controller.signal.aborted) return;
+        try {
+          const res = await fetch('/api/vultr-inference/review-summary', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ productId: selectedProductId }),
+            signal: controller.signal
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (!controller.signal.aborted && data) {
+              setVultrSummary(data);
+            }
+          }
+          if (!controller.signal.aborted) {
+            setVultrSummaryLoading(false);
+          }
+          return;
+        } catch (err: any) {
+          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          if (i === attempts - 1) {
+            console.warn('Vultr review summary unavailable after retries:', err?.message || err);
+            if (!controller.signal.aborted) {
+              setVultrSummaryLoading(false);
+            }
+          } else {
+            await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
+          }
+        }
+      }
+    };
+
+    fetchSummaryWithRetry();
+    return () => controller.abort();
   }, [selectedProductId]);
 
   useEffect(() => {
     if (!selectedProductId) return;
-    
+    const controller = new AbortController();
     setLoading(true);
-    // Fetch product details
-    fetch(`/api/products/${selectedProductId}`)
-      .then((res) => {
-        if (!res.ok) throw new Error('Product not found');
-        return res.json();
-      })
-      .then((data: Product) => {
-        setProduct(data);
-        setActiveImage(data.images[0]);
-        setViewingVideo(false);
-        
-        // Setup initial default variants
-        const initialVars: Record<string, string> = {};
-        if (data.variants && data.variants.length > 0) {
-          data.variants.forEach((v) => {
-            if (v.options && v.options.length > 0) {
-              initialVars[v.name] = v.options[0];
-            }
-          });
-        }
-        setSelectedVariants(initialVars);
-      })
-      .catch((err) => console.error(err));
 
-    // Fetch product reviews
-    fetch(`/api/reviews/${selectedProductId}`)
-      .then((res) => res.ok ? res.json() : [])
-      .then((data: Review[]) => setReviews(Array.isArray(data) ? data : []))
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
+    const fetchProductDetailsWithRetry = async (attempts = 3, delayMs = 500) => {
+      for (let i = 0; i < attempts; i++) {
+        if (controller.signal.aborted) return;
+        try {
+          const [prodRes, reviewsRes] = await Promise.all([
+            fetch(`/api/products/${encodeURIComponent(selectedProductId)}`, { signal: controller.signal }),
+            fetch(`/api/reviews/${encodeURIComponent(selectedProductId)}`, { signal: controller.signal })
+          ]);
+
+          if (prodRes.ok) {
+            const data: Product = await prodRes.json();
+            if (!controller.signal.aborted) {
+              setProduct(data);
+              setActiveImage(data.images?.[0] || FALLBACK_PRODUCT_IMAGE);
+              setViewingVideo(false);
+
+              const initialVars: Record<string, string> = {};
+              if (data.variants && data.variants.length > 0) {
+                data.variants.forEach((v) => {
+                  if (v.options && v.options.length > 0) {
+                    initialVars[v.name] = v.options[0];
+                  }
+                });
+              }
+              setSelectedVariants(initialVars);
+            }
+          }
+
+          if (reviewsRes.ok) {
+            const reviewData: Review[] = await reviewsRes.json();
+            if (!controller.signal.aborted) {
+              setReviews(Array.isArray(reviewData) ? reviewData : []);
+            }
+          }
+
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
+          return;
+        } catch (err: any) {
+          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          if (i === attempts - 1) {
+            console.warn('Could not load product details after retries:', err?.message || err);
+            if (!controller.signal.aborted) {
+              setLoading(false);
+            }
+          } else {
+            await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
+          }
+        }
+      }
+    };
+
+    fetchProductDetailsWithRetry();
+    return () => controller.abort();
   }, [selectedProductId]);
 
   // Price Drop Alert initializers and handlers
@@ -249,21 +314,32 @@ export const ProductDetails: React.FC = () => {
     if (user?.email && !priceAlertEmail) {
       setPriceAlertEmail(user.email);
     }
-  }, [user]);
+  }, [user, priceAlertEmail]);
 
   useEffect(() => {
-    if (product) {
-      const curPrice = product.price * (1 - product.discount / 100);
-      setPriceAlertTarget(Math.round(curPrice * 0.9 * 100) / 100);
-      
-      if (priceAlertEmail) {
-        fetch(`/api/price-drop-alerts?productId=${product.id}&email=${encodeURIComponent(priceAlertEmail)}`)
-          .then(res => res.ok ? res.json() : { items: [] })
-          .then(data => setActivePriceAlerts(data.items || []))
-          .catch(err => console.error('Error fetching active price alerts:', err));
-      }
-    }
-  }, [product, priceAlertEmail]);
+    if (!product?.id) return;
+    const curPrice = product.price * (1 - product.discount / 100);
+    setPriceAlertTarget(Math.round(curPrice * 0.9 * 100) / 100);
+
+    if (!priceAlertEmail) return;
+    const controller = new AbortController();
+
+    fetch(`/api/price-drop-alerts?productId=${encodeURIComponent(product.id)}&email=${encodeURIComponent(priceAlertEmail)}`, {
+      signal: controller.signal
+    })
+      .then(res => res.ok ? res.json() : { items: [] })
+      .then(data => {
+        if (!controller.signal.aborted) {
+          setActivePriceAlerts(data.items || []);
+        }
+      })
+      .catch(err => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        console.warn('Error fetching active price alerts:', err?.message || err);
+      });
+
+    return () => controller.abort();
+  }, [product?.id, product?.price, product?.discount, priceAlertEmail]);
 
   const handleCreatePriceAlert = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -442,8 +518,13 @@ export const ProductDetails: React.FC = () => {
               </div>
             ) : (
               <img
-                src={activeImage}
+                src={activeImage || FALLBACK_PRODUCT_IMAGE}
                 alt={product.name}
+                onError={() => {
+                  if (activeImage !== FALLBACK_PRODUCT_IMAGE) {
+                    setActiveImage(FALLBACK_PRODUCT_IMAGE);
+                  }
+                }}
                 className="h-full w-full object-cover object-center transition-all duration-300"
               />
             )}
@@ -461,7 +542,17 @@ export const ProductDetails: React.FC = () => {
                   !viewingVideo && activeImage === img ? 'border-neutral-900 dark:border-white ring-1 ring-neutral-950' : 'border-neutral-200 hover:border-neutral-400 dark:border-neutral-700'
                 }`}
               >
-                <img src={img} alt={`Thumbnail ${idx}`} className="h-full w-full object-cover" />
+                <img
+                  src={img || FALLBACK_PRODUCT_IMAGE}
+                  alt={`Thumbnail ${idx}`}
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    if (target.src !== FALLBACK_PRODUCT_IMAGE) {
+                      target.src = FALLBACK_PRODUCT_IMAGE;
+                    }
+                  }}
+                  className="h-full w-full object-cover"
+                />
               </button>
             ))}
 

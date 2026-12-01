@@ -5,6 +5,8 @@
 
 import dotenv from 'dotenv';
 dotenv.config({ override: true });
+import http from 'http';
+import { WebSocketServer, WebSocket } from 'ws';
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
@@ -13,8 +15,9 @@ import { PaymentService } from './src/services/payment/payment.service';
 import { StripeGateway } from './src/services/payment/stripe';
 import { RazorpayGateway } from './src/services/payment/razorpay';
 import { PaypalGateway } from './src/services/payment/paypal';
+import { EnviaShippingService } from './src/services/shipping/envia.service';
 import { Order, Product, User, Review } from './src/types';
-import { uploadToS3, deleteFromS3, getS3ConfigInfo, uploadProductJsonToS3, listS3Objects, getS3Object, getLocalMediaBuffer } from './src/services/s3.service';
+import { uploadToS3, deleteFromS3, getS3ConfigInfo, uploadProductJsonToS3, listS3Objects, getS3Object, getLocalMediaBuffer, saveLocalMediaBuffer, deleteLocalMediaBuffer } from './src/services/s3.service';
 import { GoogleGenAI, Type } from '@google/genai';
 import { AccessToken } from 'livekit-server-sdk';
 
@@ -26,6 +29,27 @@ PaymentService.registerGateway('paypal', new PaypalGateway());
 async function startServer() {
   const app = express();
   const PORT = 3000;
+
+  // Real-time connected catalog clients for cross-user live product updates
+  const catalogClients = new Set<WebSocket & { isAlive?: boolean }>();
+  const broadcastCatalogUpdate = (
+    action: 'created' | 'updated' | 'deleted' | 'stock-updated',
+    productId?: string
+  ) => {
+    const payload = JSON.stringify({
+      type: 'catalog-updated',
+      action,
+      productId: productId || null,
+      timestamp: Date.now()
+    });
+    for (const client of catalogClients) {
+      if (client.readyState === WebSocket.OPEN) {
+        try {
+          client.send(payload);
+        } catch {}
+      }
+    }
+  };
 
   // In-memory Price Drop Alerts store
   const priceAlertsStore: any[] = [];
@@ -76,9 +100,13 @@ async function startServer() {
   });
 
   // Synchronize with PostgreSQL database asynchronously on startup
-  DatasheetService.syncFromPostgreSQL().catch((err) => {
-    console.error('Failed to sync PostgreSQL during server startup background task:', err);
-  });
+  DatasheetService.syncFromPostgreSQL()
+    .then(() => {
+      syncAllProductsMedia();
+    })
+    .catch((err) => {
+      console.error('Failed to sync PostgreSQL during server startup background task:', err);
+    });
 
   // --- API ROUTES ---
 
@@ -365,7 +393,9 @@ async function startServer() {
   });
 
   // Product Endpoints
-  app.get('/api/products', (req, res) => {
+  app.get('/api/products', async (req, res) => {
+    await DatasheetService.syncProductsFromPostgreSQLIfNeeded();
+
     const {
       q,
       category,
@@ -375,15 +405,37 @@ async function startServer() {
       rating,
       sortBy,
       page = '1',
-      limit = '12',
+      limit = '100',
       sellerId
     } = req.query;
 
     const filters = (prod: Product) => {
-      // Free text search
-      if (q && !prod.name.toLowerCase().includes(String(q).toLowerCase()) &&
-          !prod.description.toLowerCase().includes(String(q).toLowerCase())) {
-        return false;
+      // Free text search across name, description, brand, category, sku, and tags
+      if (q) {
+        const rawQuery = String(q).trim().toLowerCase();
+        if (rawQuery) {
+          const searchableText = [
+            prod.name,
+            prod.description,
+            prod.brand,
+            prod.category,
+            prod.sku,
+            ...(Array.isArray(prod.tags) ? prod.tags : [])
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+
+          if (!searchableText.includes(rawQuery)) {
+            const tokens = rawQuery.split(/\s+/).filter(Boolean);
+            const significantTokens = tokens.filter((tok) => tok.length >= 3);
+            const tokensToMatch = significantTokens.length > 0 ? significantTokens : tokens;
+            const allMatch = tokensToMatch.length > 0 && tokensToMatch.every((tok) => searchableText.includes(tok));
+            if (!allMatch) {
+              return false;
+            }
+          }
+        }
       }
       // Category filter
       if (category && prod.category.toLowerCase() !== String(category).toLowerCase()) {
@@ -413,7 +465,7 @@ async function startServer() {
     };
 
     // Sort function
-    let sortFn = undefined;
+    let sortFn: ((a: Product, b: Product) => number) | undefined = undefined;
     if (sortBy === 'price-low-high') {
       sortFn = (a: Product, b: Product) => {
         const pA = a.price * (1 - a.discount / 100);
@@ -428,23 +480,33 @@ async function startServer() {
       };
     } else if (sortBy === 'rating') {
       sortFn = (a: Product, b: Product) => b.rating - a.rating;
-    } else if (sortBy === 'newest') {
-      sortFn = (a: Product, b: Product) => b.id.localeCompare(a.id); // Simulating date creation order
+    } else if (sortBy === 'newest' || sortBy === 'featured' || !sortBy) {
+      sortFn = (a: Product, b: Product) => {
+        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        if (timeB !== timeA) return timeB - timeA;
+        return b.id.localeCompare(a.id);
+      };
     }
 
     const result = DatasheetService.listRecords(
       'products',
       filters,
       sortFn,
-      parseInt(String(page)),
-      parseInt(String(limit))
+      parseInt(String(page)) || 1,
+      parseInt(String(limit)) || 100
     );
 
     res.json(result);
   });
 
-  app.get('/api/products/:id', (req, res) => {
-    const product = DatasheetService.getRecord('products', req.params.id);
+  app.get('/api/products/:id', async (req, res) => {
+    await DatasheetService.syncProductsFromPostgreSQLIfNeeded();
+    let product = DatasheetService.getRecord('products', req.params.id);
+    if (!product) {
+      await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
+      product = DatasheetService.getRecord('products', req.params.id);
+    }
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
@@ -462,8 +524,50 @@ async function startServer() {
     const rawImages = product.images;
     const images = Array.isArray(rawImages) ? rawImages : (typeof rawImages === 'string' && rawImages ? [rawImages] : []);
 
+    const getLocalDataUriFallback = (mediaId: string): string | null => {
+      const localBuf = getLocalMediaBuffer(mediaId);
+      if (localBuf && localBuf.buffer && localBuf.buffer.length <= 10 * 1024 * 1024) {
+        return `data:${localBuf.contentType || 'image/jpeg'};base64,${localBuf.buffer.toString('base64')}`;
+      }
+      return null;
+    };
+
+    // Backfill cross-instance data URI fallback for any already-linked local media records
+    existingMedia.forEach((m: any) => {
+      const localMatch = typeof m.mediaUrl === 'string' && m.mediaUrl.match(/\/api\/media\/file\/([^/?#]+)$/);
+      if (localMatch && localMatch[1] && (!m.thumbnailUrl || !String(m.thumbnailUrl).startsWith('data:'))) {
+        const dataUri = getLocalDataUriFallback(localMatch[1]);
+        if (dataUri) {
+          DatasheetService.updateRecord('product_media', m.id, { thumbnailUrl: dataUri });
+        }
+      }
+    });
+
     images.forEach((imgUrl: string, idx: number) => {
       if (imgUrl && typeof imgUrl === 'string' && !existingUrls.has(imgUrl)) {
+        const localMatch = imgUrl.match(/\/api\/media\/file\/([^/?#]+)$/);
+        if (localMatch && localMatch[1]) {
+          const existingLocalMedia = DatasheetService.getRecord('product_media', localMatch[1]);
+          if (existingLocalMedia) {
+            const updates: any = {};
+            if (existingLocalMedia.productId === 'temp_product') {
+              updates.productId = productId;
+              updates.displayOrder = idx;
+              updates.isPrimary = idx === 0 && existingMedia.length === 0;
+            }
+            if (!existingLocalMedia.thumbnailUrl || !String(existingLocalMedia.thumbnailUrl).startsWith('data:')) {
+              const dataUri = getLocalDataUriFallback(localMatch[1]);
+              if (dataUri) updates.thumbnailUrl = dataUri;
+            }
+            if (Object.keys(updates).length > 0) {
+              const updatedLocal = DatasheetService.updateRecord('product_media', existingLocalMedia.id, updates);
+              if (updatedLocal) newRecords.push(updatedLocal);
+            }
+            existingUrls.add(imgUrl);
+            return;
+          }
+        }
+
         const mediaId = `med_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
         const newMedia = DatasheetService.createRecord('product_media', {
           id: mediaId,
@@ -550,11 +654,14 @@ async function startServer() {
           : ['https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80']
       };
 
-      const newProduct = DatasheetService.createRecord('products', sanitizedData);
+      const newProduct = await DatasheetService.createRecordAsync('products', sanitizedData);
 
       // Automatically insert product images & media into product_media table
       const insertedMedia = syncProductMediaEntries(newProduct);
       console.log(`[product_media Table] Inserted ${insertedMedia.length} media records for product ${newProduct.id}`);
+
+      // Broadcast real-time catalog update to all connected customer/seller clients
+      broadcastCatalogUpdate('created', newProduct.id);
 
       // Automatically insert product JSON data into AWS S3 bucket
       let s3Result = null;
@@ -951,13 +1058,14 @@ Respond strictly in JSON format matching the schema.`;
         ...(productData.stock !== undefined && { stock: isNaN(Number(productData.stock)) ? 0 : Math.max(0, Math.round(Number(productData.stock))) })
       };
 
-      const updated = DatasheetService.updateRecord('products', req.params.id, sanitizedData);
+      const updated = await DatasheetService.updateRecordAsync('products', req.params.id, sanitizedData);
       if (!updated) {
         return res.status(404).json({ message: 'Product record not found' });
       }
 
       // Automatically insert / sync updated product images into product_media table
       const insertedMedia = syncProductMediaEntries(updated);
+      broadcastCatalogUpdate('updated', updated.id);
 
       // Sync updated product JSON data into AWS S3 bucket
       let s3Result = null;
@@ -997,11 +1105,12 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  app.delete('/api/products/:id', (req, res) => {
-    const deleted = DatasheetService.deleteRecord('products', req.params.id);
+  app.delete('/api/products/:id', async (req, res) => {
+    const deleted = await DatasheetService.deleteRecordAsync('products', req.params.id);
     if (!deleted) {
       return res.status(404).json({ message: 'Product not found' });
     }
+    broadcastCatalogUpdate('deleted', req.params.id);
     res.json({ message: 'Product deleted successfully', success: true });
   });
 
@@ -1016,7 +1125,7 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  app.get('/api/media/file/:mediaId', (req, res) => {
+  app.get('/api/media/file/:mediaId', async (req, res) => {
     try {
       const { mediaId } = req.params;
       const mediaItem = getLocalMediaBuffer(mediaId);
@@ -1025,13 +1134,18 @@ Respond strictly in JSON format matching the schema.`;
         return res.send(mediaItem.buffer);
       }
 
-      // Check product_media record fallback
-      const mediaRecord = DatasheetService.getRecord('product_media', mediaId);
-      if (mediaRecord && mediaRecord.mediaUrl && mediaRecord.mediaUrl.startsWith('data:')) {
-        const matches = mediaRecord.mediaUrl.match(/^data:([^;]+);base64,(.+)$/);
+      // Check local datasheet record & PostgreSQL product_media table fallback for cross-instance portability
+      const mediaRecord = await DatasheetService.getProductMediaFromPostgreSQL(mediaId);
+      const dataUri =
+        (mediaRecord?.mediaUrl && mediaRecord.mediaUrl.startsWith('data:') ? mediaRecord.mediaUrl : null) ||
+        (mediaRecord?.thumbnailUrl && mediaRecord.thumbnailUrl.startsWith('data:') ? mediaRecord.thumbnailUrl : null);
+
+      if (dataUri) {
+        const matches = dataUri.match(/^data:([^;]+);base64,(.+)$/);
         if (matches) {
           const contentType = matches[1];
           const imgBuffer = Buffer.from(matches[2], 'base64');
+          saveLocalMediaBuffer(mediaId, imgBuffer, contentType);
           res.setHeader('Content-Type', contentType);
           return res.send(imgBuffer);
         }
@@ -1044,8 +1158,9 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  app.get('/api/products/:productId/media', (req, res) => {
+  app.get('/api/products/:productId/media', async (req, res) => {
     const { productId } = req.params;
+    await DatasheetService.syncProductsFromPostgreSQLIfNeeded();
     const prod = DatasheetService.getRecord('products', productId);
     if (prod) {
       syncProductMediaEntries(prod);
@@ -1075,14 +1190,21 @@ Respond strictly in JSON format matching the schema.`;
         productId
       });
 
-      // 2. Create entry in product_media table
-      const newMedia = DatasheetService.createRecord('product_media', {
+      const normalizedDataUri = String(fileData).startsWith('data:')
+        ? String(fileData)
+        : `data:${fileType || 'image/jpeg'};base64,${fileData}`;
+      const durableThumbnail = !uploadResult.isS3 && normalizedDataUri.length <= 12 * 1024 * 1024
+        ? normalizedDataUri
+        : uploadResult.mediaUrl;
+
+      // 2. Create entry in product_media table (persisted to PostgreSQL for cross-instance media serving)
+      const newMedia = await DatasheetService.createRecordAsync('product_media', {
         id: mediaId,
         productId: targetProductId,
         mediaType: mediaType || 'image',
         fileName,
         mediaUrl: uploadResult.mediaUrl,
-        thumbnailUrl: uploadResult.mediaUrl,
+        thumbnailUrl: durableThumbnail,
         displayOrder: Number(displayOrder) || 0,
         isPrimary: isPrimaryBool,
         createdAt: new Date().toISOString()
@@ -1100,7 +1222,8 @@ Respond strictly in JSON format matching the schema.`;
               updatedImages.push(uploadResult.mediaUrl);
             }
           }
-          DatasheetService.updateRecord('products', productId, { images: updatedImages });
+          await DatasheetService.updateRecordAsync('products', productId, { images: updatedImages });
+          broadcastCatalogUpdate('updated', productId);
         }
       }
 
@@ -1135,13 +1258,15 @@ Respond strictly in JSON format matching the schema.`;
         }
       }
 
-      DatasheetService.deleteRecord('product_media', mediaId);
+      deleteLocalMediaBuffer(mediaId);
+      await DatasheetService.deleteRecordAsync('product_media', mediaId);
 
       if (mediaItem.productId) {
         const prod = DatasheetService.getRecord('products', mediaItem.productId);
         if (prod && Array.isArray(prod.images)) {
           const newImages = prod.images.filter(img => img !== mediaItem.mediaUrl);
-          DatasheetService.updateRecord('products', mediaItem.productId, { images: newImages });
+          await DatasheetService.updateRecordAsync('products', mediaItem.productId, { images: newImages });
+          broadcastCatalogUpdate('updated', mediaItem.productId);
         }
       }
 
@@ -1151,7 +1276,7 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  app.patch('/api/media/:mediaId/primary', (req, res) => {
+  app.patch('/api/media/:mediaId/primary', async (req, res) => {
     try {
       const { mediaId } = req.params;
       const targetMedia = DatasheetService.getRecord('product_media', mediaId);
@@ -1168,7 +1293,8 @@ Respond strictly in JSON format matching the schema.`;
       const prod = DatasheetService.getRecord('products', targetMedia.productId);
       if (prod && Array.isArray(prod.images)) {
         const newImages = [targetMedia.mediaUrl, ...prod.images.filter(img => img !== targetMedia.mediaUrl)];
-        DatasheetService.updateRecord('products', targetMedia.productId, { images: newImages });
+        await DatasheetService.updateRecordAsync('products', targetMedia.productId, { images: newImages });
+        broadcastCatalogUpdate('updated', targetMedia.productId);
       }
 
       res.json({ success: true, message: 'Primary media set successfully' });
@@ -1213,23 +1339,144 @@ Respond strictly in JSON format matching the schema.`;
     res.json({ coupon, success: true });
   });
 
-  // Shipping Cost Calculation
-  app.post('/api/shipping/calculate', (req, res) => {
-    const { weight, state, carrier } = req.body;
-    let baseRate = 3.99;
-    
-    if (carrier === 'FedEx') baseRate = 12.50;
-    else if (carrier === 'UPS') baseRate = 9.99;
-    else if (carrier === 'Shiprocket') baseRate = 5.00;
+  // Shipping Cost Calculation (Legacy + Envia-backed quotes)
+  app.post('/api/shipping/calculate', async (req, res) => {
+    const { weight, state, carrier, destination } = req.body || {};
+    try {
+      const rateResp = await EnviaShippingService.getRates({
+        destination: destination || { state: typeof state === 'string' ? state : 'CA' },
+        weightKg: Number(weight) || 0.8,
+        carriers: carrier ? [String(carrier)] : ['usps'],
+      });
+      const quote = rateResp.rates[0];
+      return res.json({
+        carrier: carrier || quote?.carrierDescription || 'Standard Shipping',
+        cost: quote ? quote.totalPrice : 5.99,
+        estimatedDays: quote?.deliveryEstimate || (carrier === 'FedEx' ? '1-2 Business Days' : '3-5 Business Days'),
+        provider: 'envia',
+        mode: rateResp.mode,
+      });
+    } catch {
+      let baseRate = 3.99;
+      if (carrier === 'FedEx') baseRate = 12.50;
+      else if (carrier === 'UPS') baseRate = 9.99;
+      else if (carrier === 'Shiprocket') baseRate = 5.00;
+      const weightSurcharge = (weight || 0.5) * 1.5;
+      const finalCost = parseFloat((baseRate + weightSurcharge).toFixed(2));
+      return res.json({
+        carrier: carrier || 'Standard Shipping',
+        cost: finalCost,
+        estimatedDays: carrier === 'FedEx' ? '1-2 Days' : '3-5 Days'
+      });
+    }
+  });
 
-    const weightSurcharge = (weight || 0.5) * 1.5;
-    const finalCost = parseFloat((baseRate + weightSurcharge).toFixed(2));
-    
-    res.json({
-      carrier: carrier || 'Standard Shipping',
-      cost: finalCost,
-      estimatedDays: carrier === 'FedEx' ? '1-2 Days' : '3-5 Days'
-    });
+  // Envia Multi-Carrier Shipping Rates (/ship/rate/)
+  app.post('/api/shipping/envia/rates', async (req, res) => {
+    const { destination, weightKg, declaredValue, currency, carriers } = req.body || {};
+    try {
+      const result = await EnviaShippingService.getRates({
+        destination,
+        weightKg: Number(weightKg) || 0.8,
+        declaredValue: Number(declaredValue) || 50,
+        currency: typeof currency === 'string' ? currency : 'USD',
+        carriers: Array.isArray(carriers) ? carriers.map(String) : undefined,
+      });
+      res.json({ success: true, ...result });
+    } catch (e: any) {
+      console.error('[EnviaRates] Failed to calculate rates:', e);
+      res.status(500).json({ success: false, message: e?.message || 'Failed to fetch Envia shipping rates' });
+    }
+  });
+
+  // Envia Shipping Label Generation (/ship/generate/)
+  app.post('/api/shipping/envia/label', async (req, res) => {
+    const { orderId, carrier, service, markAsShipped = true } = req.body || {};
+    if (!orderId || typeof orderId !== 'string') {
+      return res.status(400).json({ success: false, message: 'Valid orderId is required' });
+    }
+
+    const order = DatasheetService.getRecord('orders', orderId) as Order | null;
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    try {
+      const shipment = await EnviaShippingService.generateLabel({
+        order,
+        carrier: typeof carrier === 'string' ? carrier : undefined,
+        service: typeof service === 'string' ? service : undefined,
+      });
+
+      const oldStatus = order.orderStatus;
+      const nextStatus = markAsShipped && oldStatus === 'processing' ? 'shipped' : oldStatus;
+
+      const updatedOrder = DatasheetService.updateRecord('orders', orderId, {
+        orderStatus: nextStatus,
+        shippingCarrier: shipment.carrier,
+        shippingService: shipment.service,
+        shippingLabelUrl: shipment.labelUrl,
+        shippingTrackUrl: shipment.trackUrl,
+        enviaShipmentId: shipment.shipmentId,
+        trackingCarrier: shipment.carrier,
+        trackingNumber: shipment.trackingNumber,
+        trackingHistory: [
+          {
+            status: 'Envia Label Generated',
+            date: shipment.createdAt,
+            description: `Envia ${shipment.mode} label created (${shipment.carrier} • ${shipment.service}) — Tracking #${shipment.trackingNumber}`,
+            labelUrl: shipment.labelUrl || undefined,
+            trackUrl: shipment.trackUrl || undefined,
+          },
+          ...order.trackingHistory,
+        ],
+      });
+
+      if (nextStatus !== oldStatus) {
+        broadcastOrderStatusEvent({
+          orderId,
+          userId: order.userId || 'guest',
+          oldStatus,
+          newStatus: nextStatus,
+          carrier: shipment.carrier,
+          trackingNumber: shipment.trackingNumber,
+          totalAmount: order.totalAmount,
+          message: `Order #${order.id.slice(-6).toUpperCase()} dispatched via Envia (${shipment.carrier}) — #${shipment.trackingNumber}`,
+        });
+      }
+
+      res.json({ success: true, shipment, order: updatedOrder });
+    } catch (e: any) {
+      console.error('[EnviaLabel] Failed to generate label:', e);
+      res.status(500).json({ success: false, message: e?.message || 'Failed to generate Envia shipping label' });
+    }
+  });
+
+  // Envia Live Shipment Tracking (/ship/generaltrack/)
+  app.post('/api/shipping/envia/track', async (req, res) => {
+    const { trackingNumber, orderId } = req.body || {};
+    const order = orderId && typeof orderId === 'string'
+      ? (DatasheetService.getRecord('orders', orderId) as Order | null)
+      : null;
+
+    const effectiveTracking = (typeof trackingNumber === 'string' && trackingNumber.trim())
+      ? trackingNumber.trim()
+      : order?.trackingNumber;
+
+    if (!effectiveTracking) {
+      return res.status(400).json({ success: false, message: 'A trackingNumber or orderId with assigned tracking is required' });
+    }
+
+    try {
+      const tracking = await EnviaShippingService.trackShipment({
+        trackingNumber: effectiveTracking,
+        order,
+      });
+      res.json({ success: true, tracking });
+    } catch (e: any) {
+      console.error('[EnviaTrack] Tracking lookup failed:', e);
+      res.status(500).json({ success: false, message: e?.message || 'Failed to track shipment with Envia' });
+    }
   });
 
   // Payments & Checkout flow
@@ -1245,6 +1492,8 @@ Respond strictly in JSON format matching the schema.`;
       couponCode,
       subtotal,
       shippingCost,
+      shippingCarrier,
+      shippingService,
       taxAmount,
       discountAmount,
       totalAmount
@@ -1288,10 +1537,12 @@ Respond strictly in JSON format matching the schema.`;
       discountAmount: discountAmount || 0,
       taxAmount: taxAmount || 0,
       shippingCost: shippingCost || 0,
+      shippingCarrier: shippingCarrier || undefined,
+      shippingService: shippingService || undefined,
       totalAmount: totalAmount || 0,
       stockDeducted: true,
       trackingNumber: null,
-      trackingCarrier: null,
+      trackingCarrier: shippingCarrier || null,
       trackingHistory: [
         { status: 'Processing', date: new Date().toISOString(), description: 'Order created, item stock deducted and awaiting payment verification.' }
       ]
@@ -1300,6 +1551,10 @@ Respond strictly in JSON format matching the schema.`;
     try {
       // Call payment service strategy
       const paymentOrder = await PaymentService.createOrder(gateway, draftOrder);
+      DatasheetService.updateRecord('orders', draftOrder.id, {
+        gatewayOrderId: paymentOrder.id,
+        paymentMode: paymentOrder.mode || 'sandbox'
+      });
       res.json({
         orderId: draftOrder.id,
         paymentOrder,
@@ -1319,23 +1574,79 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   app.post('/api/payments/verify', async (req, res) => {
-    const { orderId, paymentId, signature, gateway, razorpayOrderId } = req.body;
+    const {
+      orderId,
+      paymentId,
+      signature,
+      gateway,
+      razorpayOrderId,
+      attempt = 1,
+      maxAttempts = 1,
+      deferStockRestore = false
+    } = req.body;
 
     const order = DatasheetService.getRecord('orders', orderId) as Order | null;
     if (!order) {
-      return res.status(404).json({ message: 'Associated order draft not found' });
+      console.warn('[PaymentVerify] Verification failed before signature check — order draft not found:', {
+        orderId,
+        gateway,
+        paymentId,
+        razorpayOrderId,
+        attempt
+      });
+      return res.status(404).json({ message: 'Associated order draft not found', success: false, retryable: false });
     }
 
+    // Idempotent guard: if an earlier attempt actually succeeded on the server, return success cleanly
+    if (order.paymentStatus === 'paid') {
+      return res.json({
+        message: 'Payment already captured and verified.',
+        success: true,
+        orderId,
+        trackingNumber: order.trackingNumber,
+        trackingCarrier: order.trackingCarrier
+      });
+    }
+
+    const storedGatewayOrderId = order.gatewayOrderId;
+    const resolvedGateway =
+      gateway ||
+      (order.paymentMethod?.toLowerCase().includes('razorpay')
+        ? 'razorpay'
+        : order.paymentMethod?.toLowerCase().includes('paypal')
+          ? 'paypal'
+          : 'stripe');
+    const effectiveRazorpayOrderId = razorpayOrderId || storedGatewayOrderId;
+
+    // Log incoming signature payload prior to verification check
+    console.info('[PaymentVerify] Checking payment signature payload:', {
+      attempt,
+      maxAttempts,
+      deferStockRestore: Boolean(deferStockRestore),
+      orderId,
+      gateway: resolvedGateway,
+      paymentId: paymentId || null,
+      razorpayOrderId: razorpayOrderId || null,
+      storedGatewayOrderId: storedGatewayOrderId || null,
+      effectiveRazorpayOrderId: effectiveRazorpayOrderId || null,
+      signatureProvided: Boolean(signature),
+      signaturePreview: typeof signature === 'string' ? `${signature.slice(0, 20)}${signature.length > 20 ? '...' : ''}` : null,
+      orderPaymentStatus: order.paymentStatus,
+      stockDeducted: Boolean(order.stockDeducted)
+    });
+
     try {
-      const verifyResult = await PaymentService.verifyPayment(gateway, {
+      const verifyResult = await PaymentService.verifyPayment(resolvedGateway, {
         orderId,
         paymentId,
         signature,
-        razorpayOrderId
+        razorpayOrderId: effectiveRazorpayOrderId,
+        gatewayOrderId: storedGatewayOrderId,
+        attempt
       });
 
       if (verifyResult.success) {
-        // If stock was not previously deducted for some reason, ensure it is deducted now
+        // If stock was restored on an earlier failed attempt before retry succeeded, re-deduct stock now
         if (!order.stockDeducted) {
           order.items.forEach(item => {
             const product = DatasheetService.getRecord('products', item.productId) as Product | null;
@@ -1346,19 +1657,45 @@ Respond strictly in JSON format matching the schema.`;
           });
         }
 
-        // Generate tracking carrier & tracking number
-        const carriers = ['FedEx', 'UPS', 'DHL'];
-        const randomCarrier = carriers[Math.floor(Math.random() * carriers.length)];
-        const randomTracking = `TRK-${randomCarrier.toUpperCase().slice(0, 2)}-${Math.floor(100000 + Math.random() * 900000)}Y`;
+        // Provision Envia Shipping label/tracking automatically upon verified payment
+        let assignedCarrier = order.trackingCarrier || order.shippingCarrier || 'FedEx (Envia)';
+        let assignedTracking = order.trackingNumber;
+        let shippingLabelUrl = order.shippingLabelUrl || null;
+        let shippingTrackUrl = order.shippingTrackUrl || null;
+        let enviaShipmentId = order.enviaShipmentId || null;
+
+        if (!assignedTracking) {
+          const enviaLabel = await EnviaShippingService.generateLabel({
+            order,
+            carrier: order.shippingCarrier || order.trackingCarrier || undefined,
+            service: order.shippingService || undefined,
+          });
+          assignedCarrier = enviaLabel.carrier;
+          assignedTracking = enviaLabel.trackingNumber;
+          shippingLabelUrl = enviaLabel.labelUrl;
+          shippingTrackUrl = enviaLabel.trackUrl;
+          enviaShipmentId = enviaLabel.shipmentId;
+        }
 
         // Update Order record
         DatasheetService.updateRecord('orders', orderId, {
           paymentStatus: 'paid',
           stockDeducted: true,
-          trackingCarrier: randomCarrier,
-          trackingNumber: randomTracking,
+          trackingCarrier: assignedCarrier,
+          trackingNumber: assignedTracking,
+          shippingLabelUrl,
+          shippingTrackUrl,
+          enviaShipmentId,
           trackingHistory: [
-            { status: 'Payment Verified', date: new Date().toISOString(), description: 'Payment successfully captured.' },
+            {
+              status: 'Payment Verified',
+              date: new Date().toISOString(),
+              description: attempt > 1
+                ? `Payment successfully captured on verification attempt ${attempt}. Envia shipment #${assignedTracking} prepared (${assignedCarrier}).`
+                : `Payment successfully captured. Envia shipment #${assignedTracking} prepared (${assignedCarrier}).`,
+              labelUrl: shippingLabelUrl || undefined,
+              trackUrl: shippingTrackUrl || undefined,
+            },
             ...order.trackingHistory
           ]
         });
@@ -1367,11 +1704,44 @@ Respond strictly in JSON format matching the schema.`;
           message: 'Payment successfully captured and verified.',
           success: true,
           orderId,
-          trackingNumber: randomTracking,
-          trackingCarrier: randomCarrier
+          attempt,
+          trackingNumber: assignedTracking,
+          trackingCarrier: assignedCarrier,
+          shippingLabelUrl,
+          shippingTrackUrl,
         });
       } else {
-        // Restore inventory stock count on payment failure
+        const isSimulatedFailure = verifyResult.code === 'SIMULATED_FAILURE';
+        const isRetryable = !isSimulatedFailure;
+        const shouldDeferRestore = Boolean(deferStockRestore) && isRetryable;
+        const failureReason = verifyResult.reason || 'Transaction declined or signature verification mismatch.';
+
+        console.warn('[PaymentVerify] Signature verification failed:', {
+          attempt,
+          maxAttempts,
+          shouldDeferRestore,
+          orderId,
+          gateway: resolvedGateway,
+          paymentId: paymentId || null,
+          effectiveRazorpayOrderId: effectiveRazorpayOrderId || null,
+          providedSignature: signature || null,
+          code: verifyResult.code || 'VERIFICATION_FAILED',
+          reason: failureReason
+        });
+
+        if (shouldDeferRestore) {
+          return res.status(400).json({
+            message: `Payment signature verification attempt ${attempt}/${maxAttempts} failed (${failureReason}). Retrying...`,
+            reason: failureReason,
+            code: verifyResult.code || 'VERIFICATION_FAILED',
+            retryable: true,
+            stockRestored: false,
+            attempt,
+            success: false
+          });
+        }
+
+        // Final failed attempt: restore inventory stock count
         if (order.stockDeducted) {
           order.items.forEach(item => {
             const product = DatasheetService.getRecord('products', item.productId) as Product | null;
@@ -1381,26 +1751,43 @@ Respond strictly in JSON format matching the schema.`;
           });
         }
 
-        const failureReason = verifyResult.reason || 'Transaction declined or signature verification mismatch.';
+        const alreadyHasFailureEntry =
+          order.trackingHistory?.[0]?.status === 'Payment Failed' &&
+          order.trackingHistory?.[0]?.description?.includes(failureReason);
+
         DatasheetService.updateRecord('orders', orderId, {
           paymentStatus: 'failed',
           stockDeducted: false,
-          trackingHistory: [
-            { status: 'Payment Failed', date: new Date().toISOString(), description: `${failureReason} Item stock restored.` },
-            ...order.trackingHistory
-          ]
+          trackingHistory: alreadyHasFailureEntry
+            ? order.trackingHistory
+            : [
+                { status: 'Payment Failed', date: new Date().toISOString(), description: `${failureReason} Item stock restored.` },
+                ...order.trackingHistory
+              ]
         });
+
         res.status(400).json({
           message: `Payment signature verification failed. Item stock restored.${verifyResult.reason ? ` (${verifyResult.reason})` : ''}`,
           reason: failureReason,
           code: verifyResult.code || 'VERIFICATION_FAILED',
+          retryable: isRetryable,
+          stockRestored: true,
+          attempt,
           success: false
         });
       }
     } catch (e: any) {
-      console.error('Signature verification threw exception:', e);
-      // Restore inventory stock on error
-      if (order.stockDeducted) {
+      console.error('[PaymentVerify] Signature verification threw exception:', {
+        attempt,
+        orderId,
+        gateway: resolvedGateway,
+        paymentId: paymentId || null,
+        effectiveRazorpayOrderId: effectiveRazorpayOrderId || null,
+        error: e?.message || String(e)
+      });
+
+      const shouldDeferRestore = Boolean(deferStockRestore);
+      if (!shouldDeferRestore && order.stockDeducted) {
         order.items.forEach(item => {
           const product = DatasheetService.getRecord('products', item.productId) as Product | null;
           if (product) {
@@ -1409,7 +1796,15 @@ Respond strictly in JSON format matching the schema.`;
         });
         DatasheetService.updateRecord('orders', orderId, { stockDeducted: false, paymentStatus: 'failed' });
       }
-      res.status(500).json({ message: e.message || 'Signature validation crashed. Item stock restored.' });
+      res.status(500).json({
+        message: shouldDeferRestore
+          ? (e.message || 'Signature validation error during retry attempt.')
+          : (e.message || 'Signature validation crashed. Item stock restored.'),
+        retryable: true,
+        stockRestored: !shouldDeferRestore,
+        attempt,
+        success: false
+      });
     }
   });
 
@@ -2491,10 +2886,9 @@ Provide strict JSON response:
     });
   });
 
-  // --- LIVEKIT / OPENVDU VIDEO CALLING API ENDPOINTS ---
-  
-  // In-memory active video call sessions registry
-  const activeVideoCalls: Array<{
+  // --- LIVEKIT / WEBRTC REAL-TIME VIDEO CALLING API & SIGNALING ---
+
+  interface VideoCallSessionRecord {
     id: string;
     roomName: string;
     sellerId?: string;
@@ -2505,26 +2899,40 @@ Provide strict JSON response:
     productName?: string;
     status: 'requested' | 'active' | 'declined' | 'ended';
     createdAt: string;
-  }> = [
-    {
-      id: 'call_demo_001',
-      roomName: 'consultation_prod_anc_headphones_demo',
-      sellerId: 'seller_1',
-      sellerName: 'Acoustics Specialist Seller',
-      customerId: 'cust_101',
-      customerName: 'Alex Customer',
-      productId: 'prod_anc_headphones',
-      productName: 'SonicWave Elite ANC Headphones',
-      status: 'active',
-      createdAt: new Date(Date.now() - 1000 * 60 * 5).toISOString()
-    }
-  ];
+  }
+
+  // In-memory active video call sessions registry (no stale mock calls)
+  const activeVideoCalls: VideoCallSessionRecord[] = [];
 
   // In-memory seller presence registry for 1-on-1 video call readiness
   const sellerPresenceState: Record<string, { isReadyForCall: boolean; lastUpdated: string }> = {
     'user_seller': { isReadyForCall: true, lastUpdated: new Date().toISOString() },
     'seller_1': { isReadyForCall: true, lastUpdated: new Date().toISOString() }
   };
+
+  // Authoritative WebSocket room signaling state for real WebRTC video/audio & in-call chat
+  interface VideoSignalPeer {
+    ws: WebSocket;
+    peerId: string;
+    roomName: string;
+    role: 'seller' | 'customer';
+    name: string;
+    cameraActive: boolean;
+    micActive: boolean;
+    screenSharing: boolean;
+    isAlive: boolean;
+  }
+
+  interface VideoRoomChatMessage {
+    id: string;
+    senderName: string;
+    role: 'seller' | 'customer';
+    text: string;
+    time: string;
+  }
+
+  const videoSignalRooms = new Map<string, Map<string, VideoSignalPeer>>();
+  const videoRoomChatHistory = new Map<string, VideoRoomChatMessage[]>();
 
   // GET Seller Call Presence Status
   app.get('/api/seller/presence', (req, res) => {
@@ -2537,13 +2945,13 @@ Provide strict JSON response:
   app.post('/api/seller/presence', (req, res) => {
     const { sellerId = 'user_seller', isReadyForCall } = req.body;
     const readyBool = isReadyForCall !== undefined ? Boolean(isReadyForCall) : true;
-    
+
     const nowIso = new Date().toISOString();
     sellerPresenceState[sellerId] = {
       isReadyForCall: readyBool,
       lastUpdated: nowIso
     };
-    
+
     // Sync with default user_seller alias
     if (sellerId === 'user_seller' || sellerId === 'seller_1') {
       sellerPresenceState['user_seller'] = { isReadyForCall: readyBool, lastUpdated: nowIso };
@@ -2554,7 +2962,7 @@ Provide strict JSON response:
     res.json({ sellerId, isReadyForCall: readyBool, lastUpdated: nowIso });
   });
 
-  // Generate LiveKit Room Token
+  // Generate LiveKit Room Token + WebRTC Signaling Endpoint metadata
   app.post('/api/livekit/token', async (req, res) => {
     try {
       const { roomName, participantName, identity, role, productId } = req.body;
@@ -2565,7 +2973,7 @@ Provide strict JSON response:
 
       const apiKey = process.env.LIVEKIT_API_KEY || process.env.OPENVDU_API_KEY || 'devkey';
       const apiSecret = process.env.LIVEKIT_API_SECRET || process.env.OPENVDU_API_SECRET || 'secret123456789012345678901234567890';
-      const wsUrl = process.env.LIVEKIT_URL || process.env.VITE_LIVEKIT_URL || 'wss://demo.livekit.cloud';
+      const wsUrl = process.env.LIVEKIT_URL || process.env.VITE_LIVEKIT_URL || '';
 
       const at = new AccessToken(apiKey, apiSecret, {
         identity: pIdentity,
@@ -2586,10 +2994,11 @@ Provide strict JSON response:
       res.json({
         token,
         wsUrl,
+        signalingPath: '/ws/video-call',
         roomName: room,
         identity: pIdentity,
         participantName: pName,
-        serverMode: process.env.LIVEKIT_URL ? 'livekit_cloud' : 'livekit_sdk',
+        serverMode: 'webrtc_ws_p2p',
         success: true
       });
     } catch (err: any) {
@@ -2600,7 +3009,7 @@ Provide strict JSON response:
 
   // List Active Video Calls
   app.get('/api/livekit/calls', (req, res) => {
-    const { sellerId, customerId, productId, status, callId } = req.query;
+    const { sellerId, customerId, productId, status, callId, roomName } = req.query;
     let filtered = [...activeVideoCalls];
 
     if (callId) {
@@ -2608,14 +3017,18 @@ Provide strict JSON response:
       return res.json(match ? [match] : []);
     }
 
+    if (roomName) {
+      filtered = filtered.filter(c => c.roomName === String(roomName));
+    }
+
     if (sellerId) {
       const targetSeller = String(sellerId);
-      filtered = filtered.filter(c => 
-        !c.sellerId || 
-        c.sellerId === targetSeller || 
-        c.sellerId === 'user_seller' || 
-        c.sellerId === 'seller_1' || 
-        targetSeller === 'user_seller' || 
+      filtered = filtered.filter(c =>
+        !c.sellerId ||
+        c.sellerId === targetSeller ||
+        c.sellerId === 'user_seller' ||
+        c.sellerId === 'seller_1' ||
+        targetSeller === 'user_seller' ||
         targetSeller === 'seller_1'
       );
     }
@@ -2628,31 +3041,28 @@ Provide strict JSON response:
 
   // Initiate / Request a Video Call
   app.post('/api/livekit/calls', (req, res) => {
-    const { roomName, sellerId, sellerName, customerId, customerName, productId, productName } = req.body;
-    
-    // Check if target seller is currently marked as ready for video calls; auto-enable if needed
-    const targetSellerKey = sellerId || 'user_seller';
-    if (!sellerPresenceState[targetSellerKey]) {
-      sellerPresenceState[targetSellerKey] = { isReadyForCall: true, lastUpdated: new Date().toISOString() };
-    } else {
-      sellerPresenceState[targetSellerKey].isReadyForCall = true;
-      sellerPresenceState[targetSellerKey].lastUpdated = new Date().toISOString();
-    }
+    const { roomName, sellerId, sellerName, customerId, customerName, productId, productName, status: requestedStatus } = req.body;
 
-    // Check if there's already a pending call for the same room or product/customer combo
-    const existingIndex = activeVideoCalls.findIndex(c => 
-      c.status === 'requested' && 
+    // Ensure target seller is marked ready for video calls
+    const targetSellerKey = sellerId || 'user_seller';
+    sellerPresenceState[targetSellerKey] = {
+      isReadyForCall: true,
+      lastUpdated: new Date().toISOString()
+    };
+
+    // Check if there's already an active or pending call for the exact room or product/customer combo
+    const existingIndex = activeVideoCalls.findIndex(c =>
+      (c.status === 'requested' || c.status === 'active') &&
       ((roomName && c.roomName === roomName) || (productId && c.productId === productId && c.customerId === customerId))
     );
 
     if (existingIndex !== -1) {
-      // Refresh timestamp and return existing call
       activeVideoCalls[existingIndex].createdAt = new Date().toISOString();
-      console.log(`[LiveKit Call] Refreshed existing call request: ${activeVideoCalls[existingIndex].id}`);
+      console.log(`[VideoCall] Refreshed existing call session: ${activeVideoCalls[existingIndex].id}`);
       return res.json(activeVideoCalls[existingIndex]);
     }
 
-    const newCall = {
+    const newCall: VideoCallSessionRecord = {
       id: `call_${Math.random().toString(36).substring(2, 9)}`,
       roomName: roomName || `consultation_${productId || 'prod'}_${Date.now()}`,
       sellerId: sellerId || 'user_seller',
@@ -2661,12 +3071,16 @@ Provide strict JSON response:
       customerName: customerName || 'Valued Customer',
       productId,
       productName: productName || 'Store Item',
-      status: 'requested' as const,
+      status: requestedStatus === 'active' ? 'active' : 'requested',
       createdAt: new Date().toISOString()
     };
 
     activeVideoCalls.unshift(newCall);
-    console.log(`[LiveKit Call] Created new call invitation ${newCall.id} for seller ${newCall.sellerId} from ${newCall.customerName}`);
+    // Keep registry bounded to latest 50 calls
+    if (activeVideoCalls.length > 50) {
+      activeVideoCalls.length = 50;
+    }
+    console.log(`[VideoCall] Created new call invitation ${newCall.id} (room=${newCall.roomName}) for seller ${newCall.sellerId} from ${newCall.customerName}`);
     res.status(201).json(newCall);
   });
 
@@ -3183,9 +3597,322 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
     });
   }
 
-  // Bind to 0.0.0.0 and port 3000
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Full-Stack Server] E-Commerce backend listening on http://0.0.0.0:${PORT}`);
+  // Bind HTTP server + WebSocket Video Call Signaling & Catalog Live Sync to 0.0.0.0:3000
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+  const catalogWss = new WebSocketServer({ noServer: true });
+
+  catalogWss.on('connection', (ws) => {
+    const client = ws as WebSocket & { isAlive?: boolean };
+    client.isAlive = true;
+    catalogClients.add(client);
+
+    client.on('pong', () => {
+      client.isAlive = true;
+    });
+
+    client.on('close', () => {
+      catalogClients.delete(client);
+    });
+
+    client.on('error', () => {
+      catalogClients.delete(client);
+    });
+  });
+
+  const sendSignal = (socket: WebSocket, payload: Record<string, any>) => {
+    if (socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(payload));
+    }
+  };
+
+  const broadcastToRoom = (roomName: string, payload: Record<string, any>, excludePeerId?: string) => {
+    const room = videoSignalRooms.get(roomName);
+    if (!room) return;
+    for (const [pid, peer] of room.entries()) {
+      if (excludePeerId && pid === excludePeerId) continue;
+      sendSignal(peer.ws, payload);
+    }
+  };
+
+  const serializePeer = (p: VideoSignalPeer) => ({
+    peerId: p.peerId,
+    role: p.role,
+    name: p.name,
+    cameraActive: p.cameraActive,
+    micActive: p.micActive,
+    screenSharing: p.screenSharing
+  });
+
+  httpServer.on('upgrade', (request, socket, head) => {
+    try {
+      const reqUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+      if (reqUrl.pathname === '/ws/video-call') {
+        wss.handleUpgrade(request, socket, head, (ws) => {
+          wss.emit('connection', ws, request);
+        });
+      } else if (reqUrl.pathname === '/ws/catalog') {
+        catalogWss.handleUpgrade(request, socket, head, (ws) => {
+          catalogWss.emit('connection', ws, request);
+        });
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
+
+  wss.on('connection', (ws) => {
+    let currentPeer: VideoSignalPeer | null = null;
+
+    const cleanupCurrentPeer = () => {
+      if (!currentPeer) return;
+      const { roomName, peerId, role, name } = currentPeer;
+      const room = videoSignalRooms.get(roomName);
+      if (room && room.get(peerId)?.ws === ws) {
+        room.delete(peerId);
+        broadcastToRoom(roomName, {
+          type: 'peer-left',
+          peerId,
+          role,
+          name,
+          peerCount: room.size
+        });
+        if (room.size === 0) {
+          videoSignalRooms.delete(roomName);
+        }
+      }
+      currentPeer = null;
+    };
+
+    ws.on('pong', () => {
+      if (currentPeer) currentPeer.isAlive = true;
+    });
+
+    ws.on('message', (raw) => {
+      let msg: any;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+
+      if (!msg || typeof msg.type !== 'string') return;
+
+      if (msg.type === 'join') {
+        const roomName = String(msg.roomName || '').trim();
+        const peerId = String(msg.peerId || `peer_${Math.random().toString(36).substring(2, 9)}`);
+        const role: 'seller' | 'customer' = msg.role === 'seller' ? 'seller' : 'customer';
+        const name = String(msg.name || (role === 'seller' ? 'Verified Seller' : 'Customer'));
+        if (!roomName) return;
+
+        // Clean up any previous room membership for this socket
+        cleanupCurrentPeer();
+
+        let room = videoSignalRooms.get(roomName);
+        if (!room) {
+          room = new Map();
+          videoSignalRooms.set(roomName, room);
+        }
+
+        // Replace stale connection with same peerId if reconnecting
+        const existingPeer = room.get(peerId);
+        if (existingPeer && existingPeer.ws !== ws) {
+          try {
+            existingPeer.ws.close(1000, 'Replaced by newer connection');
+          } catch {}
+          room.delete(peerId);
+        }
+
+        const peer: VideoSignalPeer = {
+          ws,
+          peerId,
+          roomName,
+          role,
+          name,
+          cameraActive: msg.cameraActive !== false,
+          micActive: msg.micActive !== false,
+          screenSharing: Boolean(msg.screenSharing),
+          isAlive: true
+        };
+
+        const otherPeers = Array.from(room.values()).map(serializePeer);
+        room.set(peerId, peer);
+        currentPeer = peer;
+
+        // Mark matching call active when seller (or both participants) are in the room
+        const callRecord = activeVideoCalls.find(c =>
+          (msg.callId && c.id === msg.callId) || c.roomName === roomName
+        );
+        if (callRecord && callRecord.status === 'requested' && (role === 'seller' || room.size >= 2)) {
+          callRecord.status = 'active';
+        }
+
+        const history = videoRoomChatHistory.get(roomName) || [];
+        sendSignal(ws, {
+          type: 'room-state',
+          roomName,
+          peerId,
+          peers: otherPeers,
+          peerCount: room.size,
+          callStatus: callRecord?.status || (otherPeers.length > 0 ? 'active' : 'requested'),
+          messages: history
+        });
+
+        broadcastToRoom(roomName, {
+          type: 'peer-joined',
+          peer: serializePeer(peer),
+          peerCount: room.size,
+          callStatus: callRecord?.status
+        }, peerId);
+
+        console.log(`[VideoSignal] ${role} (${name}, ${peerId}) joined room "${roomName}" (peers: ${room.size})`);
+        return;
+      }
+
+      if (!currentPeer) return;
+      const room = videoSignalRooms.get(currentPeer.roomName);
+      if (!room) return;
+
+      if (msg.type === 'offer' || msg.type === 'answer' || msg.type === 'ice-candidate') {
+        const relayPayload: Record<string, any> = {
+          type: msg.type,
+          fromPeerId: currentPeer.peerId,
+          fromRole: currentPeer.role,
+          fromName: currentPeer.name
+        };
+        if (msg.sdp) relayPayload.sdp = msg.sdp;
+        if (msg.candidate) relayPayload.candidate = msg.candidate;
+
+        if (msg.targetPeerId && room.has(String(msg.targetPeerId))) {
+          const target = room.get(String(msg.targetPeerId))!;
+          sendSignal(target.ws, relayPayload);
+        } else {
+          broadcastToRoom(currentPeer.roomName, relayPayload, currentPeer.peerId);
+        }
+        return;
+      }
+
+      if (msg.type === 'media-state') {
+        if (typeof msg.cameraActive === 'boolean') currentPeer.cameraActive = msg.cameraActive;
+        if (typeof msg.micActive === 'boolean') currentPeer.micActive = msg.micActive;
+        if (typeof msg.screenSharing === 'boolean') currentPeer.screenSharing = msg.screenSharing;
+
+        broadcastToRoom(currentPeer.roomName, {
+          type: 'peer-media-state',
+          peerId: currentPeer.peerId,
+          role: currentPeer.role,
+          name: currentPeer.name,
+          cameraActive: currentPeer.cameraActive,
+          micActive: currentPeer.micActive,
+          screenSharing: currentPeer.screenSharing
+        }, currentPeer.peerId);
+        return;
+      }
+
+      if (msg.type === 'chat') {
+        const text = String(msg.text || '').trim();
+        if (!text) return;
+
+        const chatMsg: VideoRoomChatMessage = {
+          id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          senderName: currentPeer.name,
+          role: currentPeer.role,
+          text,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
+
+        const existingHistory = videoRoomChatHistory.get(currentPeer.roomName) || [];
+        existingHistory.push(chatMsg);
+        if (existingHistory.length > 100) {
+          existingHistory.shift();
+        }
+        videoRoomChatHistory.set(currentPeer.roomName, existingHistory);
+
+        broadcastToRoom(currentPeer.roomName, {
+          type: 'chat',
+          message: chatMsg
+        });
+        return;
+      }
+
+      if (msg.type === 'reaction') {
+        const emoji = String(msg.emoji || '').slice(0, 8);
+        if (!emoji) return;
+        broadcastToRoom(currentPeer.roomName, {
+          type: 'reaction',
+          id: `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          emoji,
+          x: Math.floor(Math.random() * 60) + 20,
+          fromPeerId: currentPeer.peerId,
+          fromRole: currentPeer.role
+        });
+        return;
+      }
+
+      if (msg.type === 'end-call') {
+        const callRecord = activeVideoCalls.find(c =>
+          (msg.callId && c.id === msg.callId) || c.roomName === currentPeer?.roomName
+        );
+        if (callRecord) {
+          callRecord.status = 'ended';
+        }
+        broadcastToRoom(currentPeer.roomName, {
+          type: 'call-ended',
+          byPeerId: currentPeer.peerId,
+          byRole: currentPeer.role,
+          byName: currentPeer.name
+        }, currentPeer.peerId);
+        return;
+      }
+
+      if (msg.type === 'leave') {
+        cleanupCurrentPeer();
+      }
+    });
+
+    ws.on('close', cleanupCurrentPeer);
+    ws.on('error', cleanupCurrentPeer);
+  });
+
+  // Periodic WebSocket keepalive heartbeat to reap stale/closed browser tabs
+  const wsHeartbeatInterval = setInterval(() => {
+    for (const [roomName, room] of videoSignalRooms.entries()) {
+      for (const [pid, peer] of room.entries()) {
+        if (!peer.isAlive) {
+          try { peer.ws.terminate(); } catch {}
+          room.delete(pid);
+          broadcastToRoom(roomName, {
+            type: 'peer-left',
+            peerId: pid,
+            role: peer.role,
+            name: peer.name,
+            peerCount: room.size
+          });
+        } else {
+          peer.isAlive = false;
+          try { peer.ws.ping(); } catch {}
+        }
+      }
+      if (room.size === 0) {
+        videoSignalRooms.delete(roomName);
+      }
+    }
+
+    for (const client of catalogClients) {
+      if (client.isAlive === false) {
+        try { client.terminate(); } catch {}
+        catalogClients.delete(client);
+      } else {
+        client.isAlive = false;
+        try { client.ping(); } catch {}
+      }
+    }
+  }, 25000);
+
+  httpServer.on('close', () => clearInterval(wsHeartbeatInterval));
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Full-Stack Server] E-Commerce backend + WebRTC signaling listening on http://0.0.0.0:${PORT}`);
   });
 }
 

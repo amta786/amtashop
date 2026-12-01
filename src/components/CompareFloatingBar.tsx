@@ -25,15 +25,20 @@ export const CompareFloatingBar: React.FC = () => {
       return;
     }
 
+    const controller = new AbortController();
     Promise.all(
       compareList.map(id =>
-        fetch(`/api/products/${id}`)
+        fetch(`/api/products/${encodeURIComponent(id)}`, { signal: controller.signal })
           .then(res => (res.ok ? res.json() : null))
           .catch(() => null)
       )
     ).then(results => {
-      setComparedProducts(results.filter((p): p is Product => p !== null));
+      if (!controller.signal.aborted) {
+        setComparedProducts(results.filter((p): p is Product => p !== null));
+      }
     });
+
+    return () => controller.abort();
   }, [compareList]);
 
   if (compareList.length === 0 || isCompareOpen) return null;

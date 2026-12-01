@@ -39,10 +39,13 @@ export const CheckoutModal: React.FC = () => {
     type: 'shipping'
   });
 
-  // Carrier Config
-  const [selectedCarrier, setSelectedCarrier] = useState<'Standard Shipping' | 'FedEx' | 'UPS'>('Standard Shipping');
+  // Carrier Config (Envia Shipping)
+  const [selectedCarrier, setSelectedCarrier] = useState<string>('usps');
+  const [selectedService, setSelectedService] = useState<string>('ground_advantage');
   const [shippingCost, setShippingCost] = useState(5.99);
   const [carrierDays, setCarrierDays] = useState('3-5 Business Days');
+  const [enviaRates, setEnviaRates] = useState<any[]>([]);
+  const [enviaRatesLoading, setEnviaRatesLoading] = useState(false);
 
   // Payment Selection
   const [paymentGateway, setPaymentGateway] = useState<'stripe' | 'razorpay' | 'paypal'>('stripe');
@@ -55,7 +58,18 @@ export const CheckoutModal: React.FC = () => {
 
   // Statuses
   const [loading, setLoading] = useState(false);
+  const [verifyingStatus, setVerifyingStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingRetryContext, setPendingRetryContext] = useState<{
+    verifyPayload: {
+      orderId: string;
+      paymentId: string;
+      razorpayOrderId?: string;
+      signature: string;
+      gateway: 'stripe' | 'razorpay' | 'paypal';
+    };
+    itemsData: any[];
+  } | null>(null);
   const [completedOrder, setCompletedOrder] = useState<any | null>(null);
 
   // Google Sheets state
@@ -68,9 +82,10 @@ export const CheckoutModal: React.FC = () => {
   const [aiCartAdvice, setAiCartAdvice] = useState<any>(null);
   const [aiCartLoading, setAiCartLoading] = useState(false);
 
-  // Fetch NVIDIA Vultr AI Cart Intelligence on cart change
+  // Fetch NVIDIA Vultr AI Cart Intelligence once product metadata is ready
   useEffect(() => {
     if (cart.length === 0) return;
+    const controller = new AbortController();
     setAiCartLoading(true);
 
     const itemNames = cart.map(i => {
@@ -83,13 +98,23 @@ export const CheckoutModal: React.FC = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         prompt: `Analyze customer cart during purchase: Items = [${itemNames.join(', ')}]. Provide brief 2-sentence optimization advice on why this combination is great, and suggest 1 complementary accessory to add.`
-      })
+      }),
+      signal: controller.signal
     })
-      .then(res => res.json())
-      .then(data => setAiCartAdvice(data))
-      .catch(err => console.error('Vultr cart advice error:', err))
-      .finally(() => setAiCartLoading(false));
-  }, [cart, products]);
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (!controller.signal.aborted && data) setAiCartAdvice(data);
+      })
+      .catch(err => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        console.warn('Vultr cart advice skipped:', err?.message || err);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAiCartLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [cart]);
 
   // Check Google connection status on mount
   useEffect(() => {
@@ -101,47 +126,85 @@ export const CheckoutModal: React.FC = () => {
   // Load active metadata
   useEffect(() => {
     if (cart.length === 0) return;
+    const controller = new AbortController();
 
     // Load products
-    const ids = Array.from(new Set(cart.map(i => i.productId)));
-    Promise.all(ids.map(id => fetch(`/api/products/${id}`).then(res => res.ok ? res.json() : null).catch(() => null)))
+    const ids: string[] = Array.from(new Set<string>(cart.map(i => String(i.productId))));
+    Promise.all(
+      ids.map(id =>
+        fetch(`/api/products/${encodeURIComponent(id)}`, { signal: controller.signal })
+          .then(res => res.ok ? res.json() : null)
+          .catch(() => null)
+      )
+    )
       .then((prods: (Product | null)[]) => {
+        if (controller.signal.aborted) return;
         const prodMap: Record<string, Product> = {};
         prods.forEach(p => {
           if (p && p.id) prodMap[p.id] = p;
         });
         setProducts(prodMap);
       })
-      .catch(e => console.error(e));
+      .catch(e => {
+        if (controller.signal.aborted || e?.name === 'AbortError') return;
+        console.warn('Failed to load checkout product metadata:', e);
+      });
 
     // Load coupon cached from cart
     const cachedCoupon = localStorage.getItem('eco_applied_coupon');
     if (cachedCoupon) {
-      setCoupon(JSON.parse(cachedCoupon));
+      try {
+        setCoupon(JSON.parse(cachedCoupon));
+      } catch {
+        // Ignore malformed cached coupon
+      }
     }
+
+    return () => controller.abort();
   }, [cart]);
 
-  // Handle Carrier Cost Recalculation
+  // Fetch Envia Multi-Carrier Shipping Rates
   useEffect(() => {
-    // Call server API shipping cost calculator
-    const weightSum = cart.reduce((sum, item) => sum + (item.quantity * 0.4), 0);
-    
-    fetch('/api/shipping/calculate', {
+    if (cart.length === 0) return;
+    const controller = new AbortController();
+    const weightSum = Math.max(0.4, cart.reduce((sum, item) => sum + (item.quantity * 0.45), 0));
+    setEnviaRatesLoading(true);
+
+    fetch('/api/shipping/envia/rates', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        weight: weightSum,
-        state: shippingAddress.state || 'CA',
-        carrier: selectedCarrier
-      })
+        destination: shippingAddress,
+        weightKg: weightSum,
+        declaredValue: Math.max(10, subtotal || 50),
+        currency: 'USD',
+      }),
+      signal: controller.signal
     })
-      .then(res => res.json())
+      .then(res => res.ok ? res.json() : null)
       .then(data => {
-        setShippingCost(subtotal > 50 && selectedCarrier === 'Standard Shipping' ? 0 : data.cost);
-        setCarrierDays(data.estimatedDays);
+        if (controller.signal.aborted || !data) return;
+        const rates = Array.isArray(data?.rates) ? data.rates : [];
+        setEnviaRates(rates);
+        if (rates.length > 0) {
+          const active = rates.find((r: any) => r.carrier === selectedCarrier) || rates[0];
+          const isFreeEligible = active.carrier === 'usps' && subtotal > 50;
+          setSelectedCarrier(active.carrier);
+          setSelectedService(active.service);
+          setShippingCost(isFreeEligible ? 0 : active.totalPrice);
+          setCarrierDays(active.deliveryEstimate);
+        }
       })
-      .catch(e => console.error(e));
-  }, [selectedCarrier, shippingAddress.state]);
+      .catch(e => {
+        if (controller.signal.aborted || e?.name === 'AbortError') return;
+        console.warn('Envia rates fetch notice:', e?.message || e);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setEnviaRatesLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [step, shippingAddress.state, shippingAddress.postalCode, shippingAddress.country, cart.length]);
 
   // Financial Summary Breakdown
   const subtotal = cart.reduce((sum, item) => {
@@ -190,9 +253,189 @@ export const CheckoutModal: React.FC = () => {
     }
   }, [paymentGateway]);
 
+  const completeOrderSuccess = async (orderId: string, verifyData: any, itemsData: any[]) => {
+    window.dispatchEvent(new Event('refresh-products'));
+
+    const finalOrder = {
+      orderId,
+      trackingNumber: verifyData.trackingNumber,
+      trackingCarrier: verifyData.trackingCarrier,
+      items: itemsData,
+      address: shippingAddress,
+      total: finalTotal,
+      createdAt: new Date().toISOString()
+    };
+
+    setPendingRetryContext(null);
+    setVerifyingStatus(null);
+    setCompletedOrder(finalOrder);
+    showToast({
+      type: 'checkout',
+      title: 'Order Placed Successfully!',
+      message: `Order #${orderId.slice(-6).toUpperCase()} confirmed (${formatPrice(finalTotal)}). Tracking #: ${verifyData.trackingNumber || 'Processing'}`,
+      actionLabel: 'View Orders',
+      onAction: () => setView('orders')
+    });
+
+    if (isGoogleConnected) {
+      setIsSavingToSheet(true);
+      setSaveSheetError(null);
+      try {
+        const sheetId = await saveOrderToSheet(finalOrder);
+        if (sheetId) {
+          setSavedSheetId(sheetId);
+        } else {
+          setSaveSheetError("Could not automatically save to Google Sheets.");
+        }
+      } catch (sheetsErr: any) {
+        console.warn('Auto-saving to Google Sheets failed:', sheetsErr);
+        const errMsg = sheetsErr.message || "Failed to save to Google Sheets.";
+        setSaveSheetError(errMsg);
+        if (errMsg.includes("expired or unauthorized") || errMsg.includes("401") || errMsg.includes("UNAUTHENTICATED")) {
+          setIsGoogleConnected(false);
+        }
+      } finally {
+        setIsSavingToSheet(false);
+      }
+    }
+
+    clearCart();
+    localStorage.removeItem('eco_applied_coupon');
+  };
+
+  const verifyPaymentWithRetry = async (
+    verifyPayload: {
+      orderId: string;
+      paymentId: string;
+      razorpayOrderId?: string;
+      signature: string;
+      gateway: 'stripe' | 'razorpay' | 'paypal';
+    },
+    itemsData: any[]
+  ): Promise<{ verifyData: any }> => {
+    const maxAttempts = 3;
+    const gatewayLabel = verifyPayload.gateway.charAt(0).toUpperCase() + verifyPayload.gateway.slice(1);
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const deferStockRestore = attempt < maxAttempts;
+      const requestBody = {
+        ...verifyPayload,
+        attempt,
+        maxAttempts,
+        deferStockRestore
+      };
+
+      console.info('[CheckoutVerify] Submitting payment signature payload:', {
+        attempt,
+        maxAttempts,
+        deferStockRestore,
+        orderId: verifyPayload.orderId,
+        gateway: verifyPayload.gateway,
+        paymentId: verifyPayload.paymentId,
+        razorpayOrderId: verifyPayload.razorpayOrderId || null,
+        signature: verifyPayload.signature
+      });
+
+      let verifyRes: Response;
+      let data: any = null;
+
+      try {
+        verifyRes = await fetch('/api/payments/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody)
+        });
+        data = await verifyRes.json().catch(() => ({}));
+      } catch (networkErr: any) {
+        console.warn('[CheckoutVerify] Network error during signature verification attempt:', {
+          attempt,
+          maxAttempts,
+          payload: verifyPayload,
+          error: networkErr?.message || String(networkErr)
+        });
+
+        if (attempt < maxAttempts) {
+          setVerifyingStatus(`Network issue during verification — retrying (${attempt + 1}/${maxAttempts})...`);
+          await new Promise(resolve => setTimeout(resolve, attempt * 600));
+          continue;
+        }
+
+        setPendingRetryContext({ verifyPayload, itemsData });
+        const err: any = new Error(networkErr?.message || `${gatewayLabel} verification network failure`);
+        err.stockRestored = false;
+        throw err;
+      }
+
+      if (verifyRes.ok && data?.success) {
+        setVerifyingStatus(null);
+        return { verifyData: data };
+      }
+
+      const isSimulated = data?.code === 'SIMULATED_FAILURE';
+      const isRetryable = !isSimulated && (data?.retryable !== false || verifyRes.status >= 500);
+      const failureMessage = data?.message || `${gatewayLabel} payment signature verification failed`;
+
+      // Log complete verification payload before failing/retrying
+      console.warn('[CheckoutVerify] Signature verification check failed:', {
+        attempt,
+        maxAttempts,
+        status: verifyRes.status,
+        code: data?.code || 'VERIFICATION_FAILED',
+        reason: data?.reason || failureMessage,
+        retryable: isRetryable,
+        stockRestored: Boolean(data?.stockRestored),
+        payload: verifyPayload
+      });
+
+      if (isRetryable && attempt < maxAttempts) {
+        setVerifyingStatus(`Signature check failed — retrying (${attempt + 1}/${maxAttempts})...`);
+        await new Promise(resolve => setTimeout(resolve, attempt * 600));
+        continue;
+      }
+
+      if (!isSimulated) {
+        setPendingRetryContext({ verifyPayload, itemsData });
+      } else {
+        setPendingRetryContext(null);
+      }
+
+      const err: any = new Error(failureMessage);
+      err.stockRestored = Boolean(data?.stockRestored);
+      throw err;
+    }
+
+    throw new Error(`${gatewayLabel} payment signature verification failed`);
+  };
+
+  const handleManualRetryVerification = async () => {
+    if (!pendingRetryContext || loading) return;
+    setError(null);
+    setLoading(true);
+    setVerifyingStatus('Retrying signature verification...');
+    try {
+      const { verifyData } = await verifyPaymentWithRetry(
+        pendingRetryContext.verifyPayload,
+        pendingRetryContext.itemsData
+      );
+      await completeOrderSuccess(
+        pendingRetryContext.verifyPayload.orderId,
+        verifyData,
+        pendingRetryContext.itemsData
+      );
+    } catch (err: any) {
+      setError(err.message || 'Signature verification retry failed.');
+      window.dispatchEvent(new Event('refresh-products'));
+    } finally {
+      setVerifyingStatus(null);
+      setLoading(false);
+    }
+  };
+
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setVerifyingStatus(null);
+    setPendingRetryContext(null);
     setLoading(true);
 
     // Convert items structure for backend
@@ -227,6 +470,8 @@ export const CheckoutModal: React.FC = () => {
           couponCode: coupon?.code || null,
           subtotal,
           shippingCost,
+          shippingCarrier: selectedCarrier,
+          shippingService: selectedService,
           taxAmount,
           discountAmount,
           totalAmount: finalTotal
@@ -245,8 +490,12 @@ export const CheckoutModal: React.FC = () => {
       const isRazorpayFail = paymentGateway === 'razorpay' && razorpayMethod === 'upi_id' && upiId.toLowerCase().includes('fail');
       const isGeneralFail = simulateFailure || isRazorpayFail;
 
-      // Launch Razorpay Checkout Popup ONLY if SDK method is chosen, server created a live Razorpay order (not sandbox mock), and not forced to fail
-      const rzpKey = (import.meta as any).env?.VITE_RAZORPAY_KEY_ID || paymentOrder?.publicKeyId;
+      // Prefer server-authoritative key ID so frontend SDK and server verification use matching credentials
+      const envRzpKey = (import.meta as any).env?.VITE_RAZORPAY_KEY_ID;
+      if (envRzpKey && paymentOrder?.publicKeyId && envRzpKey !== paymentOrder.publicKeyId) {
+        console.warn('[CheckoutPayment] VITE_RAZORPAY_KEY_ID differs from server RAZORPAY_KEY_ID; using server key ID for consistency.');
+      }
+      const rzpKey = paymentOrder?.publicKeyId || envRzpKey;
       const isLiveRazorpayOrder = paymentOrder?.mode === 'live' || (typeof paymentOrder?.id === 'string' && !paymentOrder.id.startsWith('order_mock_'));
       if (paymentGateway === 'razorpay' && razorpayMethod === 'sdk' && rzpKey && isLiveRazorpayOrder && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
         const inrPaise = currency === 'INR' ? Math.round(finalTotal * 100) : Math.round(finalTotal * 83.50 * 100);
@@ -265,49 +514,20 @@ export const CheckoutModal: React.FC = () => {
             },
             handler: async (response: any) => {
               try {
-                // Validate Razorpay signature on server
-                const verifyRes = await fetch('/api/payments/verify', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    orderId,
-                    paymentId: response.razorpay_payment_id,
-                    razorpayOrderId: response.razorpay_order_id,
-                    signature: response.razorpay_signature,
-                    gateway: 'razorpay'
-                  })
-                });
-
-                if (!verifyRes.ok) {
-                  stockAlreadyRestored = true;
-                  const data = await verifyRes.json();
-                  throw new Error(data.message || 'Razorpay payment signature verification failed');
-                }
-
-                const verifyData = await verifyRes.json();
-                window.dispatchEvent(new Event('refresh-products'));
-
-                const finalOrder = {
+                const { verifyData } = await verifyPaymentWithRetry({
                   orderId,
-                  trackingNumber: verifyData.trackingNumber,
-                  trackingCarrier: verifyData.trackingCarrier,
-                  items: itemsData,
-                  address: shippingAddress,
-                  total: finalTotal,
-                  createdAt: new Date().toISOString()
-                };
-                setCompletedOrder(finalOrder);
-                showToast({
-                  type: 'checkout',
-                  title: 'Order Placed Successfully!',
-                  message: `Order #${orderId.slice(-6).toUpperCase()} placed (${formatPrice(finalTotal)}). Tracking #: ${verifyData.trackingNumber || 'Processing'}`,
-                  actionLabel: 'View Order',
-                  onAction: () => setView('orders')
-                });
-                clearCart();
-                localStorage.removeItem('eco_applied_coupon');
+                  paymentId: response.razorpay_payment_id,
+                  razorpayOrderId: response.razorpay_order_id || paymentOrder.id,
+                  signature: response.razorpay_signature,
+                  gateway: 'razorpay'
+                }, itemsData);
+
+                await completeOrderSuccess(orderId, verifyData, itemsData);
                 resolve();
               } catch (err: any) {
+                if (err?.stockRestored) {
+                  stockAlreadyRestored = true;
+                }
                 reject(err);
               }
             },
@@ -332,78 +552,21 @@ export const CheckoutModal: React.FC = () => {
         return;
       }
 
-      // 3. Direct API verification signature validation (Sandbox/Simulation mode)
+      // 3. Direct API verification signature validation (Sandbox/Simulation mode) with automatic retry
       const signature = isGeneralFail ? 'sig_fail' : `sig_mock_${Math.random().toString(36).substring(2, 10)}`;
-      const verifyRes = await fetch('/api/payments/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderId,
-          paymentId: paymentOrder.id,
-          razorpayOrderId: paymentOrder.id,
-          gateway: paymentGateway,
-          signature
-        })
-      });
-
-      if (!verifyRes.ok) {
-        stockAlreadyRestored = true;
-        const data = await verifyRes.json();
-        const gatewayLabel = paymentGateway.charAt(0).toUpperCase() + paymentGateway.slice(1);
-        throw new Error(data.message || `${gatewayLabel} payment signature verification failed`);
-      }
-
-      const verifyData = await verifyRes.json();
-      
-      // Dispatch refresh-products event so all UI components update product stock instantly
-      window.dispatchEvent(new Event('refresh-products'));
-      
-      // Success completion!
-      const finalOrder = {
+      const { verifyData } = await verifyPaymentWithRetry({
         orderId,
-        trackingNumber: verifyData.trackingNumber,
-        trackingCarrier: verifyData.trackingCarrier,
-        items: itemsData,
-        address: shippingAddress,
-        total: finalTotal,
-        createdAt: new Date().toISOString()
-      };
-      
-      setCompletedOrder(finalOrder);
-      showToast({
-        type: 'checkout',
-        title: 'Order Placed Successfully!',
-        message: `Order #${orderId.slice(-6).toUpperCase()} confirmed (${formatPrice(finalTotal)}). Carrier: ${verifyData.trackingCarrier || 'Express'}`,
-        actionLabel: 'View Orders',
-        onAction: () => setView('orders')
-      });
+        paymentId: paymentOrder.id,
+        razorpayOrderId: paymentOrder.id,
+        gateway: paymentGateway,
+        signature
+      }, itemsData);
 
-      // Attempt to save to Google Sheet automatically if connected
-      if (isGoogleConnected) {
-        setIsSavingToSheet(true);
-        setSaveSheetError(null);
-        try {
-          const sheetId = await saveOrderToSheet(finalOrder);
-          if (sheetId) {
-            setSavedSheetId(sheetId);
-          } else {
-            setSaveSheetError("Could not automatically save to Google Sheets.");
-          }
-        } catch (sheetsErr: any) {
-          console.warn('Auto-saving to Google Sheets failed:', sheetsErr);
-          const errMsg = sheetsErr.message || "Failed to save to Google Sheets.";
-          setSaveSheetError(errMsg);
-          if (errMsg.includes("expired or unauthorized") || errMsg.includes("401") || errMsg.includes("UNAUTHENTICATED")) {
-            setIsGoogleConnected(false);
-          }
-        } finally {
-          setIsSavingToSheet(false);
-        }
-      }
-
-      clearCart();
-      localStorage.removeItem('eco_applied_coupon');
+      await completeOrderSuccess(orderId, verifyData, itemsData);
     } catch (err: any) {
+      if (err?.stockRestored) {
+        stockAlreadyRestored = true;
+      }
       const errorMsg = err.message || 'Transaction authorization declined.';
       setError(errorMsg);
       
@@ -422,6 +585,7 @@ export const CheckoutModal: React.FC = () => {
       // Refresh products in frontend so restored stock is immediately reflected
       window.dispatchEvent(new Event('refresh-products'));
     } finally {
+      setVerifyingStatus(null);
       setLoading(false);
     }
   };
@@ -647,8 +811,24 @@ export const CheckoutModal: React.FC = () => {
             </div>
 
             {error && (
-              <div className="mb-6 text-xs bg-red-50 text-red-600 dark:bg-red-950/20 dark:text-red-400 p-4 rounded-xl border border-red-100 dark:border-red-900/30">
-                {error}
+              <div className="mb-6 text-xs bg-red-50 text-red-600 dark:bg-red-950/20 dark:text-red-400 p-4 rounded-xl border border-red-100 dark:border-red-900/30 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+                {pendingRetryContext && (
+                  <div className="pl-6">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleManualRetryVerification}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Zap className="h-3.5 w-3.5" />
+                      {loading ? (verifyingStatus || 'Retrying verification...') : 'Retry Signature Verification'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -743,68 +923,69 @@ export const CheckoutModal: React.FC = () => {
               </form>
             )}
 
-            {/* STEP 2: DELIVERY CARRIER */}
+            {/* STEP 2: DELIVERY CARRIER (ENVIA SHIPPING) */}
             {step === 2 && (
               <form onSubmit={handleNextStep} className="space-y-4">
-                <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5 mb-4">
-                  <Truck className="h-4 w-4" />
-                  Delivery Methods
-                </h3>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5">
+                    <Truck className="h-4 w-4" />
+                    Delivery Methods
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold uppercase tracking-wider">
+                    Envia Multi-Carrier
+                  </span>
+                </div>
                 
                 <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCarrier('Standard Shipping')}
-                    className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition ${
-                      selectedCarrier === 'Standard Shipping'
-                        ? 'border-neutral-800 bg-neutral-50/50 dark:border-white dark:bg-neutral-800/40'
-                        : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50'
-                    }`}
-                  >
-                    <div>
-                      <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100">Standard Postal Delivery</h4>
-                      <p className="text-[10px] text-neutral-400 mt-0.5">Estimated timeline: 3-5 Business Days</p>
+                  {enviaRatesLoading && enviaRates.length === 0 ? (
+                    <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500">
+                      Fetching live shipping quotes via Envia...
                     </div>
-                    <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-200">
-                      {subtotal > 50 ? 'FREE' : formatPrice(5.99)}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCarrier('UPS')}
-                    className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition ${
-                      selectedCarrier === 'UPS'
-                        ? 'border-neutral-800 bg-neutral-50/50 dark:border-white dark:bg-neutral-800/40'
-                        : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50'
-                    }`}
-                  >
-                    <div>
-                      <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100">UPS Ground Express</h4>
-                      <p className="text-[10px] text-neutral-400 mt-0.5">Estimated timeline: 2-3 Business Days</p>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-200">
-                      {formatPrice(9.99)}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCarrier('FedEx')}
-                    className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition ${
-                      selectedCarrier === 'FedEx'
-                        ? 'border-neutral-800 bg-neutral-50/50 dark:border-white dark:bg-neutral-800/40'
-                        : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50'
-                    }`}
-                  >
-                    <div>
-                      <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100">FedEx Priority Overnight</h4>
-                      <p className="text-[10px] text-neutral-400 mt-0.5">Estimated timeline: 1-2 Business Days</p>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-200">
-                      {formatPrice(12.50)}
-                    </span>
-                  </button>
+                  ) : (
+                    (enviaRates.length > 0 ? enviaRates : [
+                      { carrier: 'usps', carrierDescription: 'USPS', service: 'ground_advantage', serviceDescription: 'Standard Postal Delivery (via Envia)', totalPrice: 5.99, deliveryEstimate: '3-5 Business Days' },
+                      { carrier: 'ups', carrierDescription: 'UPS', service: 'ground', serviceDescription: 'UPS Ground Express (via Envia)', totalPrice: 9.99, deliveryEstimate: '2-3 Business Days' },
+                      { carrier: 'fedex', carrierDescription: 'FedEx', service: 'priority_overnight', serviceDescription: 'FedEx Priority Overnight (via Envia)', totalPrice: 12.50, deliveryEstimate: '1-2 Business Days' },
+                    ]).map((rate) => {
+                      const isSelected = selectedCarrier === rate.carrier && selectedService === rate.service;
+                      const isFree = rate.carrier === 'usps' && subtotal > 50;
+                      const displayCost = isFree ? 0 : rate.totalPrice;
+                      return (
+                        <button
+                          key={`${rate.carrier}-${rate.service}`}
+                          type="button"
+                          onClick={() => {
+                            setSelectedCarrier(rate.carrier);
+                            setSelectedService(rate.service);
+                            setShippingCost(displayCost);
+                            setCarrierDays(rate.deliveryEstimate);
+                          }}
+                          className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition cursor-pointer ${
+                            isSelected
+                              ? 'border-neutral-800 bg-neutral-50/50 dark:border-white dark:bg-neutral-800/40'
+                              : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800/20'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100">
+                                {rate.serviceDescription || `${rate.carrierDescription} Shipping`}
+                              </h4>
+                              <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500">
+                                {rate.carrierDescription}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-neutral-400 mt-0.5">
+                              Estimated timeline: {rate.deliveryEstimate}
+                            </p>
+                          </div>
+                          <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-200">
+                            {isFree ? 'FREE' : formatPrice(displayCost)}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
 
                 <div className="flex gap-4 mt-6">
@@ -1114,7 +1295,7 @@ export const CheckoutModal: React.FC = () => {
                     disabled={loading}
                     className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-black/10"
                   >
-                    {loading ? 'Authorizing Secure Payment...' : `Pay ${formatPrice(finalTotal)} (${paymentGateway.toUpperCase()})`}
+                    {loading ? (verifyingStatus || 'Authorizing Secure Payment...') : `Pay ${formatPrice(finalTotal)} (${paymentGateway.toUpperCase()})`}
                   </button>
                 </div>
               </form>

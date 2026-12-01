@@ -7,32 +7,50 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Category } from '../types';
 
+const FALLBACK_CATEGORIES: Category[] = [
+  { id: 'cat_electronics', name: 'Electronics', slug: 'electronics', image: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=200&auto=format&fit=crop&q=60', description: '' },
+  { id: 'cat_fashion', name: 'Fashion & Apparel', slug: 'fashion', image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=200&auto=format&fit=crop&q=60', description: '' },
+  { id: 'cat_home', name: 'Home & Living', slug: 'home-living', image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=200&auto=format&fit=crop&q=60', description: '' },
+  { id: 'cat_beauty', name: 'Beauty & Wellness', slug: 'beauty', image: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=200&auto=format&fit=crop&q=60', description: '' }
+];
+
 export const CategoryBar: React.FC = () => {
   const { selectedCategory, setSelectedCategory, setView } = useApp();
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/categories')
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch');
-        return res.json();
-      })
-      .then((data) => {
-        setCategories(data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error('Error fetching categories:', err);
-        // Fallback default categories
-        setCategories([
-          { id: 'cat_electronics', name: 'Electronics', slug: 'electronics', image: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=200&auto=format&fit=crop&q=60', description: '' },
-          { id: 'cat_fashion', name: 'Fashion & Apparel', slug: 'fashion', image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=200&auto=format&fit=crop&q=60', description: '' },
-          { id: 'cat_home', name: 'Home & Living', slug: 'home-living', image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=200&auto=format&fit=crop&q=60', description: '' },
-          { id: 'cat_beauty', name: 'Beauty & Wellness', slug: 'beauty', image: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=200&auto=format&fit=crop&q=60', description: '' }
-        ]);
-        setLoading(false);
-      });
+    const controller = new AbortController();
+
+    const loadCategoriesWithRetry = async (attempts = 3, delayMs = 500) => {
+      for (let i = 0; i < attempts; i++) {
+        if (controller.signal.aborted) return;
+        try {
+          const res = await fetch('/api/categories', { signal: controller.signal });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (!controller.signal.aborted) {
+            setCategories(Array.isArray(data) && data.length > 0 ? data : FALLBACK_CATEGORIES);
+            setLoading(false);
+          }
+          return;
+        } catch (err: any) {
+          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          if (i === attempts - 1) {
+            console.warn('Could not load categories from API after retries, using default catalog departments:', err);
+            if (!controller.signal.aborted) {
+              setCategories(FALLBACK_CATEGORIES);
+              setLoading(false);
+            }
+          } else {
+            await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
+          }
+        }
+      }
+    };
+
+    loadCategoriesWithRetry();
+    return () => controller.abort();
   }, []);
 
   const handleCategoryClick = (catName: string) => {

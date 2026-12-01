@@ -20,6 +20,8 @@ export interface PaymentVerificationDetails {
   paymentId: string;
   signature?: string;
   razorpayOrderId?: string;
+  gatewayOrderId?: string;
+  attempt?: number;
 }
 
 export interface PaymentVerificationResult {

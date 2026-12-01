@@ -37,10 +37,12 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [categoryDescription, setCategoryDescription] = useState<string>('');
   const isInitialMount = useRef(true);
+  const hasHydratedInitialUrl = useRef(false);
 
-  // 1. Initial URL param handling (e.g. ?product=... or ?category=... or ?q=...) on direct page load
+  // 1. Initial URL param handling (e.g. ?product=... or ?category=... or ?q=...) strictly once on mount
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || hasHydratedInitialUrl.current) return;
+    hasHydratedInitialUrl.current = true;
 
     try {
       const params = new URLSearchParams(window.location.search);
@@ -95,35 +97,36 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
   // 3. Resolve active product details when in product-details view
   useEffect(() => {
     if (currentView !== 'product-details' || !selectedProductId) {
-      setActiveProduct(null);
+      setActiveProduct(prev => (prev === null ? prev : null));
       return;
     }
 
     // Try finding in loaded products catalog
     const found = products.find((p) => p.id === selectedProductId);
     if (found) {
-      setActiveProduct(found);
+      setActiveProduct(prev => (prev?.id === found.id && prev === found ? prev : found));
       return;
     }
 
-    // Otherwise fetch product details directly from the API
-    let isCancelled = false;
-    fetch(`/api/products/${encodeURIComponent(selectedProductId)}`)
+    // Otherwise fetch product details directly from the API with abort support
+    const controller = new AbortController();
+    fetch(`/api/products/${encodeURIComponent(selectedProductId)}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error('Product fetch failed');
         return res.json();
       })
       .then((data: Product) => {
-        if (!isCancelled && data) {
+        if (!controller.signal.aborted && data) {
           setActiveProduct(data);
         }
       })
       .catch((err) => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
         console.warn('DynamicMetaTagManager: could not load product for SEO metadata:', err);
       });
 
     return () => {
-      isCancelled = true;
+      controller.abort();
     };
   }, [currentView, selectedProductId, products]);
 
@@ -134,11 +137,11 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
       return;
     }
 
-    let isCancelled = false;
-    fetch('/api/categories')
+    const controller = new AbortController();
+    fetch('/api/categories', { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : []))
       .then((categories: any[]) => {
-        if (!isCancelled && Array.isArray(categories)) {
+        if (!controller.signal.aborted && Array.isArray(categories)) {
           const match = categories.find(
             (c) => c.name.toLowerCase() === selectedCategory.toLowerCase() || c.slug === selectedCategory.toLowerCase()
           );
@@ -150,7 +153,7 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
       .catch(() => {});
 
     return () => {
-      isCancelled = true;
+      controller.abort();
     };
   }, [selectedCategory]);
 

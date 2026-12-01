@@ -53,16 +53,29 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
     ]));
 
     if (ids.length === 0) return;
+    const controller = new AbortController();
 
-    Promise.all(ids.map(id => fetch(`/api/products/${id}`).then(res => res.ok ? res.json() : null).catch(() => null)))
+    Promise.all(
+      ids.map(id =>
+        fetch(`/api/products/${encodeURIComponent(id)}`, { signal: controller.signal })
+          .then(res => res.ok ? res.json() : null)
+          .catch(() => null)
+      )
+    )
       .then((prods: (Product | null)[]) => {
+        if (controller.signal.aborted) return;
         const prodMap: Record<string, Product> = {};
         prods.forEach(p => {
           if (p && p.id) prodMap[p.id] = p;
         });
         setProducts(prev => ({ ...prev, ...prodMap }));
       })
-      .catch(e => console.error('Error loading metadata:', e));
+      .catch(e => {
+        if (controller.signal.aborted || e?.name === 'AbortError') return;
+        console.warn('Error loading panel product metadata:', e);
+      });
+
+    return () => controller.abort();
   }, [cart, savedForLater, wishlist]);
 
   if (!isOpen) return null;

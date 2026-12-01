@@ -45,16 +45,34 @@ export const InnovationHub: React.FC = () => {
 
   // Load products for local dropdowns, recommendations, comparison
   useEffect(() => {
-    fetch('/api/products?limit=50')
-      .then((res) => res.ok ? res.json() : { items: [] })
-      .then((data) => {
-        setProducts(data.items || []);
-        setLoadingProducts(false);
-      })
-      .catch((err) => {
-        console.error('Error loading products for Innovation Hub:', err);
-        setLoadingProducts(false);
-      });
+    const controller = new AbortController();
+
+    const loadProducts = async (attempts = 3, delayMs = 500) => {
+      for (let i = 0; i < attempts; i++) {
+        if (controller.signal.aborted) return;
+        try {
+          const res = await fetch('/api/products?limit=50', { signal: controller.signal });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (!controller.signal.aborted) {
+            setProducts(data.items || []);
+            setLoadingProducts(false);
+          }
+          return;
+        } catch (err: any) {
+          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          if (i === attempts - 1) {
+            console.warn('Could not load products for Innovation Hub after retries:', err?.message || err);
+            if (!controller.signal.aborted) setLoadingProducts(false);
+          } else {
+            await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
+          }
+        }
+      }
+    };
+
+    loadProducts();
+    return () => controller.abort();
   }, []);
 
   // Tabs structure
@@ -125,10 +143,17 @@ export const InnovationHub: React.FC = () => {
   const [vultrBundleLoading, setVultrBundleLoading] = useState(false);
 
   useEffect(() => {
-    fetch('/api/vultr-inference/status')
+    const controller = new AbortController();
+    fetch('/api/vultr-inference/status', { signal: controller.signal })
       .then(res => res.ok ? res.json() : null)
-      .then(data => { if (data) setVultrStatus(data); })
-      .catch(err => console.error('Error fetching Vultr status:', err));
+      .then(data => {
+        if (!controller.signal.aborted && data) setVultrStatus(data);
+      })
+      .catch(err => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        console.warn('Vultr status check skipped:', err?.message || err);
+      });
+    return () => controller.abort();
   }, []);
 
   const handleRunVultrInference = async (promptText?: string) => {
