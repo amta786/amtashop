@@ -39,7 +39,7 @@ export const HeroBanner: React.FC = () => {
   const currentSlide = slides[activeSlide];
 
   return (
-    <div className="relative w-full h-[500px] overflow-hidden bg-neutral-900 rounded-3xl group mb-8">
+    <div className="relative w-full h-[240px] sm:h-[260px] overflow-hidden bg-neutral-900 rounded-3xl group mb-4">
       {/* Background Image with Overlay */}
       <div className="absolute inset-0 transition-all duration-700 ease-in-out transform">
         <img
@@ -51,24 +51,31 @@ export const HeroBanner: React.FC = () => {
       </div>
 
       {/* Content */}
-      <div className="absolute inset-0 flex flex-col justify-center px-8 sm:px-16 md:px-24 max-w-2xl text-left select-none">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-semibold text-neutral-200 uppercase tracking-widest w-fit mb-4">
+      <div className="absolute inset-0 flex flex-col justify-center px-6 sm:px-12 md:px-16 max-w-2xl text-left select-none">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-[11px] font-semibold text-neutral-200 uppercase tracking-widest w-fit mb-2.5">
           <Sparkles className="h-3 w-3 text-yellow-300" />
           {currentSlide.badge}
         </div>
         
-        <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold font-sans text-white tracking-tight leading-tight">
+        <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold font-sans text-white tracking-tight leading-tight">
           {currentSlide.title}
         </h1>
         
-        <p className="text-neutral-300 text-sm sm:text-base mt-3 leading-relaxed">
+        <p className="text-neutral-300 text-xs sm:text-sm mt-2 leading-relaxed line-clamp-2">
           {currentSlide.subtitle}
         </p>
 
-        <div className="mt-8 flex flex-wrap gap-4">
+        <div className="mt-5 flex flex-wrap gap-3">
           <button
-            onClick={() => setView('product-details', currentSlide.tag)}
-            className="px-6 py-3 bg-white hover:bg-neutral-100 text-neutral-950 font-semibold text-sm rounded-full transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-black/20 transform hover:-translate-y-0.5"
+            onClick={() => {
+              const el = document.getElementById('catalog-section');
+              if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              } else {
+                setView('products');
+              }
+            }}
+            className="px-5 py-2.5 bg-white hover:bg-neutral-100 text-neutral-950 font-semibold text-xs sm:text-sm rounded-full transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-black/20 transform hover:-translate-y-0.5"
           >
             {t('home.hero.cta')}
             <ArrowRight className="h-4 w-4 text-neutral-900" />
@@ -76,7 +83,7 @@ export const HeroBanner: React.FC = () => {
           
           <button
             onClick={() => setView('products')}
-            className="px-6 py-3 bg-white/10 hover:bg-white/20 text-white font-medium text-sm rounded-full transition-all border border-white/20"
+            className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-medium text-xs sm:text-sm rounded-full transition-all border border-white/20 cursor-pointer"
           >
             Browse All Products
           </button>

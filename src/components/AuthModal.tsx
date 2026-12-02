@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { X, Mail, Lock, Phone, User as UserIcon, Shield, Chrome, ArrowRight, CheckCircle2, Cpu, Zap, Sparkles } from 'lucide-react';
 import { googleSignIn } from '../services/googleSheets.service';
+import { parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -46,11 +47,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       });
 
       if (!res.ok) {
-        const data = await res.json();
+        const data = await parseJsonSafe<any>(res, {});
         throw new Error(data.message || 'Login failed');
       }
 
-      const user = await res.json();
+      const user = await parseJsonOrThrow<any>(res, 'Login failed');
       login(user);
       onClose();
     } catch (err: any) {
@@ -73,11 +74,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       });
 
       if (!res.ok) {
-        const data = await res.json();
+        const data = await parseJsonSafe<any>(res, {});
         throw new Error(data.message || 'Registration failed');
       }
 
-      const user = await res.json();
+      const user = await parseJsonOrThrow<any>(res, 'Registration failed');
       login(user);
       onClose();
     } catch (err: any) {
@@ -112,7 +113,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
       if (!res.ok) throw new Error('Google sign-in failed');
       
-      const user = await res.json();
+      const user = await parseJsonOrThrow<any>(res, 'Google sign-in failed');
       login(user);
       onClose();
     } catch (err: any) {
@@ -134,9 +135,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         body: JSON.stringify({ phone })
       });
 
-      const data = await res.json();
+      const data = await parseJsonSafe<any>(res, {});
       setOtpSent(true);
-      setSuccessMsg(data.message);
+      setSuccessMsg(data.message || 'OTP sent (Simulated OTP: 123456)');
     } catch (err: any) {
       setError('Failed to request OTP');
     } finally {
@@ -157,11 +158,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       });
 
       if (!res.ok) {
-        const data = await res.json();
+        const data = await parseJsonSafe<any>(res, {});
         throw new Error(data.message || 'Invalid OTP code');
       }
 
-      const user = await res.json();
+      const user = await parseJsonOrThrow<any>(res, 'OTP verification failed');
       login(user);
       onClose();
     } catch (err: any) {

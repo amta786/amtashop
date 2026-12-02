@@ -6,6 +6,7 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { parseJsonOrNull, parseJsonOrThrow } from '../utils/safeJson';
 
 // Initialize Firebase App gracefully (prevent double-init)
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
@@ -136,8 +137,8 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
       handleApiStatus(searchRes);
       
       if (searchRes.ok) {
-        const searchData = await searchRes.json();
-        if (searchData.files && searchData.files.length > 0) {
+        const searchData = await parseJsonOrNull<any>(searchRes);
+        if (searchData?.files && searchData.files.length > 0) {
           spreadsheetId = searchData.files[0].id;
           localStorage.setItem('awf_store_sheet_id', spreadsheetId!);
         }
@@ -177,7 +178,7 @@ export const saveOrderToSheet = async (order: any): Promise<string | null> => {
         throw new Error(`Failed to create new spreadsheet: ${createRes.status} ${errText}`);
       }
 
-      const createData = await createRes.json();
+      const createData = await parseJsonOrThrow<any>(createRes, 'Failed to parse spreadsheet creation response');
       spreadsheetId = createData.spreadsheetId;
       localStorage.setItem('awf_store_sheet_id', spreadsheetId!);
 
@@ -291,7 +292,7 @@ export const updateOrderInSheet = async (order: any): Promise<boolean> => {
       throw new Error('Failed to fetch spreadsheet rows');
     }
 
-    const getData = await getRes.json();
+    const getData = await parseJsonOrThrow<any>(getRes, 'Failed to fetch spreadsheet rows');
     const rows: any[][] = getData.values || [];
     if (rows.length === 0) {
       return false;
@@ -373,14 +374,14 @@ export const updateOrderInSheet = async (order: any): Promise<boolean> => {
 export const syncProductsToSheet = async (token: string, spreadsheetId: string): Promise<boolean> => {
   try {
     // 1. Fetch products and orders from local server database
-    const productsRes = await fetch('/api/products?limit=100');
+    const productsRes = await fetch('/api/products?limit=500');
     const ordersRes = await fetch('/api/orders?limit=1000');
     if (!productsRes.ok || !ordersRes.ok) {
       throw new Error('Failed to fetch data from database for product sheet synchronization');
     }
 
-    const productsData = await productsRes.json();
-    const ordersData = await ordersRes.json();
+    const productsData = await parseJsonOrThrow<any>(productsRes, 'Failed to fetch products from database');
+    const ordersData = await parseJsonOrThrow<any>(ordersRes, 'Failed to fetch orders from database');
     
     const products = productsData.items || [];
     const orders = ordersData.items || [];
@@ -409,7 +410,7 @@ export const syncProductsToSheet = async (token: string, spreadsheetId: string):
     if (!metaRes.ok) {
       throw new Error('Failed to fetch spreadsheet metadata');
     }
-    const metaData = await metaRes.json();
+    const metaData = await parseJsonOrThrow<any>(metaRes, 'Failed to fetch spreadsheet metadata');
     const hasProductsSheet = metaData.sheets?.some((s: any) => s.properties?.title === 'Products');
 
     // 3. If "Products" sheet tab does not exist, append/create it dynamically
@@ -510,7 +511,7 @@ export const syncUsersToSheet = async (token: string, spreadsheetId: string): Pr
       throw new Error('Failed to fetch user data for sheet synchronization');
     }
 
-    const usersData = await usersRes.json();
+    const usersData = await parseJsonOrThrow<any>(usersRes, 'Failed to fetch user data for sheet synchronization');
     const users = usersData.items || [];
 
     // 2. Query spreadsheet metadata to check if the "Users" sheet tab already exists
@@ -523,7 +524,7 @@ export const syncUsersToSheet = async (token: string, spreadsheetId: string): Pr
     if (!metaRes.ok) {
       throw new Error('Failed to fetch spreadsheet metadata');
     }
-    const metaData = await metaRes.json();
+    const metaData = await parseJsonOrThrow<any>(metaRes, 'Failed to fetch spreadsheet metadata');
     const hasUsersSheet = metaData.sheets?.some((s: any) => s.properties?.title === 'Users');
 
     // 3. If "Users" sheet tab does not exist, append/create it dynamically

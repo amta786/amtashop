@@ -59,6 +59,12 @@ async function startServer() {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, DELETE, OPTIONS');
     res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    if (req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.setHeader('Surrogate-Control', 'no-store');
+    }
     if (req.method === 'OPTIONS') {
       return res.sendStatus(200);
     }
@@ -88,12 +94,19 @@ async function startServer() {
   app.use(express.json({ limit: '100mb' }));
   app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 
-  // Body parser error handling (e.g. 413 Payload Too Large)
+  // Body parser & request error handling (never let Express emit HTML on /api routes)
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (err && (err.status === 413 || err.type === 'entity.too.large' || err.code === 'LIMIT_FILE_SIZE')) {
       return res.status(413).json({
         error: 'Payload Too Large',
         message: 'The uploaded file exceeds the maximum payload size limit. Please select a smaller file (under 70MB).'
+      });
+    }
+    if (err && req.path.startsWith('/api')) {
+      const status = typeof err.status === 'number' && err.status >= 400 ? err.status : 400;
+      return res.status(status).json({
+        error: err.name || 'RequestError',
+        message: err.message || 'Invalid API request payload'
       });
     }
     next(err);
@@ -140,7 +153,8 @@ async function startServer() {
   });
 
   // Auth Endpoints
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
     const rawEmail = (req.body.email || '').toString().trim().toLowerCase();
     const rawPassword = (req.body.password || '').toString();
 
@@ -149,7 +163,7 @@ async function startServer() {
     // Auto-create/seed default account if missing
     if (users.length === 0) {
       if (rawEmail === 'admin@ecommerce.com') {
-        const newUser = DatasheetService.createRecord('users', {
+        const newUser = await DatasheetService.createRecordAsync('users', {
           id: 'user_admin',
           name: 'Admin User',
           email: 'admin@ecommerce.com',
@@ -162,7 +176,7 @@ async function startServer() {
         });
         users = [newUser];
       } else if (rawEmail === 'seller@ecommerce.com') {
-        const newUser = DatasheetService.createRecord('users', {
+        const newUser = await DatasheetService.createRecordAsync('users', {
           id: 'user_seller',
           name: 'AWF Merchant Co.',
           email: 'seller@ecommerce.com',
@@ -175,7 +189,7 @@ async function startServer() {
         });
         users = [newUser];
       } else if (rawEmail === 'customer@ecommerce.com') {
-        const newUser = DatasheetService.createRecord('users', {
+        const newUser = await DatasheetService.createRecordAsync('users', {
           id: 'user_customer',
           name: 'Jane Doe',
           email: 'customer@ecommerce.com',
@@ -217,17 +231,19 @@ async function startServer() {
     res.json(safeUser);
   });
 
-  app.post('/api/auth/register', (req, res) => {
+  app.post('/api/auth/register', async (req, res) => {
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
     const { name, email, password, role } = req.body;
-    const { items: existing } = DatasheetService.listRecords('users', (u) => u.email === email);
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const { items: existing } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === normalizedEmail);
     
     if (existing.length > 0) {
       return res.status(400).json({ message: 'Email already registered' });
     }
 
-    const newUser = DatasheetService.createRecord('users', {
+    const newUser = await DatasheetService.createRecordAsync('users', {
       name,
-      email,
+      email: email.trim(),
       password,
       role: role || 'customer',
       avatar: `https://images.unsplash.com/photo-${role === 'seller' ? '1534528741775-53994a69daeb' : '1494790108377-be9c29b29330'}?w=100&auto=format&fit=crop&q=60`,
@@ -236,19 +252,21 @@ async function startServer() {
     });
 
     const { password: _, ...safeUser } = newUser;
-    res.status(211).json(safeUser);
+    res.status(201).json(safeUser);
   });
 
-  app.post('/api/auth/google', (req, res) => {
+  app.post('/api/auth/google', async (req, res) => {
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
     const { email, name, googleId } = req.body;
-    const { items: existing } = DatasheetService.listRecords('users', (u) => u.email === email);
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const { items: existing } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === normalizedEmail);
     
     if (existing.length > 0) {
       const { password: _, ...safeUser } = existing[0];
       return res.json(safeUser);
     }
 
-    const newUser = DatasheetService.createRecord('users', {
+    const newUser = await DatasheetService.createRecordAsync('users', {
       name: name || 'Google Customer',
       email,
       password: `google_${googleId}`,
@@ -271,7 +289,8 @@ async function startServer() {
     res.json({ message: 'OTP sent successfully (Simulated OTP: 123456)', success: true });
   });
 
-  app.post('/api/auth/otp-verify', (req, res) => {
+  app.post('/api/auth/otp-verify', async (req, res) => {
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
     const { phone, otp } = req.body;
     if (!phone || typeof phone !== 'string') {
       return res.status(400).json({ message: 'Phone number is required' });
@@ -295,7 +314,7 @@ async function startServer() {
     }
 
     console.log(`[OTP] Creating new user for phone: ${phone}, email: ${email}`);
-    const newUser = DatasheetService.createRecord('users', {
+    const newUser = await DatasheetService.createRecordAsync('users', {
       name: `User ${phone}`,
       email,
       phone,
@@ -332,7 +351,8 @@ async function startServer() {
   });
 
   // Get User Profile details (with loyalty/earnings stats)
-  app.get('/api/users/:userId', (req, res) => {
+  app.get('/api/users/:userId', async (req, res) => {
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
     const { userId } = req.params;
     const user = DatasheetService.getRecord('users', userId);
     if (!user) {
@@ -343,7 +363,8 @@ async function startServer() {
   });
 
   // Get all users list (for synchronization or admin use)
-  app.get('/api/users', (req, res) => {
+  app.get('/api/users', async (req, res) => {
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
     const result = DatasheetService.listRecords('users');
     res.json(result);
   });
@@ -394,7 +415,8 @@ async function startServer() {
 
   // Product Endpoints
   app.get('/api/products', async (req, res) => {
-    await DatasheetService.syncProductsFromPostgreSQLIfNeeded();
+    const forceFresh = req.query.fresh === '1' || req.query.fresh === 'true';
+    await DatasheetService.syncProductsFromPostgreSQLIfNeeded(250, forceFresh);
 
     const {
       q,
@@ -405,7 +427,7 @@ async function startServer() {
       rating,
       sortBy,
       page = '1',
-      limit = '100',
+      limit = '500',
       sellerId
     } = req.query;
 
@@ -438,15 +460,15 @@ async function startServer() {
         }
       }
       // Category filter
-      if (category && prod.category.toLowerCase() !== String(category).toLowerCase()) {
+      if (category && String(prod.category || '').toLowerCase() !== String(category).toLowerCase()) {
         return false;
       }
       // Brand filter
-      if (brand && prod.brand.toLowerCase() !== String(brand).toLowerCase()) {
+      if (brand && String(prod.brand || '').toLowerCase() !== String(brand).toLowerCase()) {
         return false;
       }
       // Price filters
-      const finalPrice = prod.price * (1 - prod.discount / 100);
+      const finalPrice = Number(prod.price || 0) * (1 - Number(prod.discount || 0) / 100);
       if (minPrice && finalPrice < parseFloat(String(minPrice))) {
         return false;
       }
@@ -454,7 +476,7 @@ async function startServer() {
         return false;
       }
       // Rating filter
-      if (rating && prod.rating < parseFloat(String(rating))) {
+      if (rating && Number(prod.rating || 0) < parseFloat(String(rating))) {
         return false;
       }
       // Seller filter
@@ -494,7 +516,7 @@ async function startServer() {
       filters,
       sortFn,
       parseInt(String(page)) || 1,
-      parseInt(String(limit)) || 100
+      parseInt(String(limit)) || 500
     );
 
     res.json(result);
@@ -621,8 +643,7 @@ async function startServer() {
     }
   }
 
-  // Auto-sync initial product images to product_media table on startup
-  syncAllProductsMedia();
+  // Product media table auto-sync runs right after PostgreSQL sync resolves at startup
 
   app.post('/api/products', async (req, res) => {
     try {
@@ -1519,6 +1540,7 @@ Respond strictly in JSON format matching the schema.`;
       if (product) {
         const newStock = Math.max(0, product.stock - item.quantity);
         DatasheetService.updateRecord('products', product.id, { stock: newStock });
+        broadcastCatalogUpdate('stock-updated', product.id);
       }
     });
 
@@ -1567,6 +1589,7 @@ Respond strictly in JSON format matching the schema.`;
         const product = DatasheetService.getRecord('products', item.productId) as Product | null;
         if (product) {
           DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+          broadcastCatalogUpdate('stock-updated', product.id);
         }
       });
       res.status(500).json({ message: e.message || 'Payment Order initialization failed' });
@@ -1653,6 +1676,7 @@ Respond strictly in JSON format matching the schema.`;
             if (product) {
               const newStock = Math.max(0, product.stock - item.quantity);
               DatasheetService.updateRecord('products', product.id, { stock: newStock });
+              broadcastCatalogUpdate('stock-updated', product.id);
             }
           });
         }
@@ -1747,6 +1771,7 @@ Respond strictly in JSON format matching the schema.`;
             const product = DatasheetService.getRecord('products', item.productId) as Product | null;
             if (product) {
               DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+              broadcastCatalogUpdate('stock-updated', product.id);
             }
           });
         }
@@ -1825,6 +1850,7 @@ Respond strictly in JSON format matching the schema.`;
         const product = DatasheetService.getRecord('products', item.productId) as Product | null;
         if (product) {
           DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+          broadcastCatalogUpdate('stock-updated', product.id);
         }
       });
     }
@@ -1964,6 +1990,7 @@ Respond strictly in JSON format matching the schema.`;
         const product = DatasheetService.getRecord('products', item.productId) as Product | null;
         if (product) {
           DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+          broadcastCatalogUpdate('stock-updated', product.id);
         }
       });
     }
@@ -2111,6 +2138,7 @@ Respond strictly in JSON format matching the schema.`;
       rating: avgRating,
       reviewsCount: allReviews.length
     });
+    broadcastCatalogUpdate('updated', productId);
 
     res.status(201).json(newReview);
   });
@@ -3576,9 +3604,19 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
     }
   });
 
-  // --- API 404 HANDLER ---
-  app.all('/api/*', (req, res) => {
+  // --- API 404 & JSON ERROR HANDLERS ---
+  app.all(['/api', '/api/*'], (req, res) => {
     res.status(404).json({ error: 'API endpoint not found', path: req.path });
+  });
+
+  app.use('/api', (err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error(`[API Error] ${req.method} ${req.path}:`, err);
+    if (res.headersSent) return;
+    const status = typeof err?.status === 'number' && err.status >= 400 ? err.status : 500;
+    res.status(status).json({
+      error: err?.name || 'InternalServerError',
+      message: err?.message || 'Internal server error'
+    });
   });
 
   // --- VITE MIDDLEWARE SETUP ---

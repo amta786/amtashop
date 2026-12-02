@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   Video, 
   Sparkles, 
@@ -41,6 +41,7 @@ import {
   RefreshCw,
   ShoppingBag
 } from 'lucide-react';
+import { parseJsonOrNull, parseJsonOrThrow } from '../utils/safeJson';
 
 export interface GeneratedVideoItem {
   id: string;
@@ -272,34 +273,53 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
     }
   };
 
-  const handleOpenCatalogPicker = async () => {
-    setCatalogPickerOpen(true);
-    if (catalogProducts.length === 0) {
-      setIsLoadingProducts(true);
-      try {
-        const res = await fetch('/api/products?limit=16');
-        if (res.ok) {
-          const data = await res.json();
-          const list = data.products || data || [];
+  const FALLBACK_CATALOG_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+
+  const loadCatalogProducts = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setIsLoadingProducts(true);
+    try {
+      const res = await fetch('/api/products?limit=500&sortBy=newest', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await parseJsonOrNull<any>(res);
+        if (data) {
+          const list = Array.isArray(data)
+            ? data
+            : Array.isArray(data?.items)
+              ? data.items
+              : Array.isArray(data?.products)
+                ? data.products
+                : [];
           setCatalogProducts(list);
         }
-      } catch (err) {
-        console.warn('Failed to load store products for image picker:', err);
-      } finally {
-        setIsLoadingProducts(false);
       }
+    } catch (err) {
+      console.warn('Failed to load store products for image picker:', err);
+    } finally {
+      if (showSpinner) setIsLoadingProducts(false);
     }
+  }, []);
+
+  const handleOpenCatalogPicker = async () => {
+    setCatalogPickerOpen(true);
+    await loadCatalogProducts(catalogProducts.length === 0);
   };
 
+  useEffect(() => {
+    if (!catalogPickerOpen) return;
+    const handleRefresh = () => {
+      loadCatalogProducts(false);
+    };
+    window.addEventListener('refresh-products', handleRefresh);
+    return () => window.removeEventListener('refresh-products', handleRefresh);
+  }, [catalogPickerOpen, loadCatalogProducts]);
+
   const handleSelectCatalogItem = (product: any) => {
-    const img = product.images?.[0] || product.image || '';
-    if (img) {
-      setAttachedImage(img);
-      setAttachedImageName(product.name || 'Catalog Product Image');
-      setCatalogPickerOpen(false);
-      if (!prompt || prompt.trim().length < 10) {
-        setPrompt(`Cinematic commercial showcase of ${product.name}. Luxurious studio lighting, 360-degree orbital camera glide, reflections, high-end 4k render.`);
-      }
+    const img = product.images?.[0] || product.image || FALLBACK_CATALOG_IMAGE;
+    setAttachedImage(img);
+    setAttachedImageName(product.name || 'Catalog Product Image');
+    setCatalogPickerOpen(false);
+    if (!prompt || prompt.trim().length < 10) {
+      setPrompt(`Cinematic commercial showcase of ${product.name}. Luxurious studio lighting, 360-degree orbital camera glide, reflections, high-end 4k render.`);
     }
   };
 
@@ -324,7 +344,7 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
         throw new Error(`Server returned status ${res.status}`);
       }
 
-      const data = await res.json();
+      const data = await parseJsonOrThrow<any>(res, 'Failed to analyze image prompt');
       if (data.cinematicPrompt) {
         setPrompt(data.cinematicPrompt);
         setAnalyzedSuccessNotice(true);
@@ -434,7 +454,7 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
         throw new Error(`Server returned error status ${startRes.status}`);
       }
 
-      const startData = await startRes.json();
+      const startData = await parseJsonOrThrow<any>(startRes, 'Failed to start video generation');
       const opName = startData.operationName || `operations/omni_${Date.now()}`;
       setCurrentOperation(opName);
 
@@ -457,20 +477,22 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
           });
 
           if (statusRes.ok) {
-            const statusData = await statusRes.json();
-            if (statusData.progress) {
-              setProgressPercent(statusData.progress);
-            }
-            if (statusData.model) {
-              finalModelName = statusData.model;
-            }
-            if (statusData.videoUrl) {
-              finalVideoUrl = statusData.videoUrl;
-            }
-            if (statusData.done || statusData.status === 'completed') {
-              isDone = true;
-              setProgressPercent(100);
-              break;
+            const statusData = await parseJsonOrNull<any>(statusRes);
+            if (statusData) {
+              if (statusData.progress) {
+                setProgressPercent(statusData.progress);
+              }
+              if (statusData.model) {
+                finalModelName = statusData.model;
+              }
+              if (statusData.videoUrl) {
+                finalVideoUrl = statusData.videoUrl;
+              }
+              if (statusData.done || statusData.status === 'completed') {
+                isDone = true;
+                setProgressPercent(100);
+                break;
+              }
             }
           }
         } catch (pollErr) {
@@ -1305,7 +1327,16 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
                       >
                         <div className="aspect-square rounded-xl overflow-hidden bg-white dark:bg-neutral-800 mb-2 border border-neutral-100 dark:border-neutral-700">
                           {img ? (
-                            <img src={img} alt={p.name} className="h-full w-full object-cover group-hover:scale-105 transition duration-300" />
+                            <img
+                              src={img}
+                              alt={p.name}
+                              onError={(e) => {
+                                if (e.currentTarget.src !== FALLBACK_CATALOG_IMAGE) {
+                                  e.currentTarget.src = FALLBACK_CATALOG_IMAGE;
+                                }
+                              }}
+                              className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
+                            />
                           ) : (
                             <div className="h-full w-full flex items-center justify-center text-neutral-400">
                               <ImageIcon className="h-6 w-6" />

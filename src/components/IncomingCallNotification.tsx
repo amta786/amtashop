@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Video, PhoneCall, PhoneOff, Check, X, Bell, ShieldCheck, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 import { useApp } from '../context/AppContext';
+import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 
 export interface VideoCallSession {
   id: string;
@@ -92,7 +93,7 @@ export const IncomingCallNotification: React.FC = () => {
       try {
         const res = await fetch('/api/livekit/calls?status=requested');
         if (res.ok) {
-          const calls: VideoCallSession[] = await res.json();
+          const calls: VideoCallSession[] = await parseJsonSafe<VideoCallSession[]>(res, []);
           if (isMounted) {
             // Get current guest or logged-in user ID
             const currentUserId = user?.id || localStorage.getItem('eco_guest_customer_id');
@@ -150,7 +151,7 @@ export const IncomingCallNotification: React.FC = () => {
     setActiveCallProduct(null);
     if (call.productId) {
       fetch(`/api/products/${encodeURIComponent(call.productId)}`)
-        .then(r => (r.ok ? r.json() : null))
+        .then(r => (r.ok ? parseJsonOrNull(r) : null))
         .then(prod => {
           if (prod && prod.id) setActiveCallProduct(prod);
         })

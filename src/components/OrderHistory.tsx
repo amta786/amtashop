@@ -7,6 +7,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Order } from '../types';
 import { Package, Truck, Receipt, Calendar, CreditCard, ChevronRight, XCircle, Clock, Home, CheckCircle2, RotateCcw, Check, Bell, Sparkles, RefreshCw, Volume2, ArrowUpRight, ShoppingBag } from 'lucide-react';
+import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 
 interface OrderProgressBarProps {
   order: Order;
@@ -270,7 +271,7 @@ export const OrderHistory: React.FC = () => {
     if (!silent) setLoading(true);
     const url = user ? `/api/orders?userId=${encodeURIComponent(user.id)}` : '/api/orders';
     fetch(url)
-      .then(res => res.ok ? res.json() : { items: [] })
+      .then(res => res.ok ? parseJsonSafe<{ items?: Order[] }>(res, { items: [] }) : { items: [] })
       .then(data => {
         setOrders(data.items || []);
         if (!silent) setLoading(false);
@@ -283,16 +284,16 @@ export const OrderHistory: React.FC = () => {
 
   // Setup Real-time SSE Stream & Fallback Polling
   useEffect(() => {
-    const controller = new AbortController();
+    let cancelled = false;
     loadCustomerOrders();
     if (user) {
-      fetch(`/api/users/${encodeURIComponent(user.id)}`, { signal: controller.signal })
-        .then(res => res.ok ? res.json() : null)
+      fetch(`/api/users/${encodeURIComponent(user.id)}`)
+        .then(res => res.ok ? parseJsonOrNull(res) : null)
         .then(data => {
-          if (!controller.signal.aborted && data) setUpdatedUser(data);
+          if (!cancelled && data) setUpdatedUser(data);
         })
         .catch(err => {
-          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          if (cancelled) return;
           console.warn('User profile fetch notice:', err?.message || err);
         });
     }
@@ -335,8 +336,8 @@ export const OrderHistory: React.FC = () => {
         const since = lastEventTimeRef.current;
         const res = await fetch(`/api/orders/status-events?since=${since}${user ? `&userId=${user.id}` : ''}`);
         if (res.ok) {
-          const data = await res.json();
-          if (data.events && data.events.length > 0) {
+          const data = await parseJsonOrNull<any>(res);
+          if (data?.events && data.events.length > 0) {
             lastEventTimeRef.current = data.serverTime || Date.now();
             data.events.forEach((evt: any) => {
               addOrderStatusToast({
@@ -360,7 +361,7 @@ export const OrderHistory: React.FC = () => {
     }, 4000);
 
     return () => {
-      controller.abort();
+      cancelled = true;
       if (evtSource) evtSource.close();
       clearInterval(pollInterval);
     };
@@ -373,7 +374,7 @@ export const OrderHistory: React.FC = () => {
         showToast({ type: 'info', title: 'Order Cancelled', message: 'Order shipment has been cancelled successfully.' });
         loadCustomerOrders(true);
       } else {
-        const data = await res.json();
+        const data = await parseJsonSafe<any>(res, {});
         showToast({ type: 'error', title: 'Cancellation Error', message: data.message || 'Cannot cancel order' });
       }
     } catch (e) {
@@ -389,7 +390,7 @@ export const OrderHistory: React.FC = () => {
       if (res.ok) {
         // Server will broadcast SSE event, triggering toast & refresh automatically!
       } else {
-        const err = await res.json();
+        const err = await parseJsonSafe<any>(res, {});
         showToast({ type: 'warning', title: 'Status Simulation', message: err.message || 'Failed to simulate status update' });
       }
     } catch (e) {
@@ -412,7 +413,7 @@ export const OrderHistory: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderId: order.id, trackingNumber: order.trackingNumber }),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe<any>(res, {});
       if (res.ok && data?.tracking) {
         setEnviaTrackingByOrder(prev => ({ ...prev, [order.id]: data.tracking }));
       } else {

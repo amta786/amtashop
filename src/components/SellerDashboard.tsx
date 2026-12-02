@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package, Sparkles, Facebook, Linkedin, Loader2, ChevronDown, ChevronUp, Download, CloudUpload, Video, VideoOff, Youtube, Instagram, Film, Share2, Link as LinkIcon, ExternalLink } from 'lucide-react';
 import { SellerLocationMarketing } from './SellerLocationMarketing';
 import { SellerLiveStudio } from './SellerLiveStudio';
 import { S3ImageUploader } from './S3ImageUploader';
+import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 
 const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
 
@@ -17,6 +18,9 @@ export const SellerDashboard: React.FC = () => {
   const { formatPrice, showToast, user, setView, setSelectedCategory, setSearchQuery } = useApp();
   const activeSellerId = user?.id || 'user_seller';
   const [products, setProducts] = useState<Product[]>([]);
+  const [allCatalogProducts, setAllCatalogProducts] = useState<Product[]>([]);
+  const [catalogScope, setCatalogScope] = useState<'mine' | 'all'>('mine');
+  const userSelectedScopeRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'inventory' | 'live' | 's3_media'>('inventory');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -29,13 +33,13 @@ export const SellerDashboard: React.FC = () => {
   useEffect(() => {
     // Sync seller presence status from server
     fetch(`/api/seller/presence?sellerId=${encodeURIComponent(activeSellerId)}`)
-      .then(res => res.ok ? res.json() : { isReadyForCall: false })
+      .then(res => res.ok ? parseJsonSafe(res, { isReadyForCall: false }) : { isReadyForCall: false })
       .then(data => {
         if (typeof data.isReadyForCall === 'boolean') {
           setIsReadyForCall(data.isReadyForCall);
         }
       })
-      .catch(err => console.error('Failed to load seller presence:', err));
+      .catch(err => console.warn('Failed to load seller presence:', err));
   }, [activeSellerId]);
 
   const handleTogglePresence = async () => {
@@ -104,7 +108,7 @@ export const SellerDashboard: React.FC = () => {
         throw new Error('Failed to parse content');
       }
 
-      const data = await response.json();
+      const data = await parseJsonOrThrow<any>(response, 'Failed to parse product extraction response');
       if (data.product) {
         const prod = data.product;
         setName(prod.name || '');
@@ -144,15 +148,21 @@ export const SellerDashboard: React.FC = () => {
   };
 
   const loadSellerProducts = () => {
-    setLoading(true);
-    fetch(`/api/products?sellerId=${encodeURIComponent(activeSellerId)}&limit=100`, { cache: 'no-store' })
-      .then(res => res.ok ? res.json() : { items: [] })
+    setLoading((prev) => (allCatalogProducts.length === 0 ? true : prev));
+    fetch(`/api/products?limit=500&sortBy=newest&fresh=1`, { cache: 'no-store' })
+      .then(res => res.ok ? parseJsonSafe<{ items?: Product[] }>(res, { items: [] }) : { items: [] })
       .then(data => {
-        setProducts(data.items || []);
+        const allItems: Product[] = data.items || [];
+        const myItems = allItems.filter((p) => (p.sellerId || 'user_seller') === activeSellerId);
+        setAllCatalogProducts(allItems);
+        setProducts(myItems);
+        if (!userSelectedScopeRef.current) {
+          setCatalogScope(myItems.length === 0 && allItems.length > 0 ? 'all' : 'mine');
+        }
         setLoading(false);
       })
       .catch(e => {
-        console.error(e);
+        console.warn('Seller catalog fetch notice:', e);
         setLoading(false);
       });
   };
@@ -161,19 +171,24 @@ export const SellerDashboard: React.FC = () => {
 
   const loadSellerProfile = () => {
     fetch(`/api/users/${encodeURIComponent(activeSellerId)}`)
-      .then(res => res.ok ? res.json() : null)
+      .then(res => res.ok ? parseJsonOrNull(res) : null)
       .then(data => { if (data) setSellerProfile(data); })
-      .catch(err => console.error('Failed to load seller profile:', err));
+      .catch(err => console.warn('Failed to load seller profile:', err));
   };
 
   useEffect(() => {
+    userSelectedScopeRef.current = false;
     loadSellerProducts();
     loadSellerProfile();
+    const handleRefresh = () => loadSellerProducts();
+    window.addEventListener('refresh-products', handleRefresh);
+    return () => window.removeEventListener('refresh-products', handleRefresh);
   }, [activeSellerId]);
 
   const handleViewCustomerStore = (productId?: string) => {
     setSelectedCategory(null);
     setSearchQuery('');
+    window.dispatchEvent(new Event('reset-catalog-filters'));
     window.dispatchEvent(new Event('refresh-products'));
     if (productId) {
       setView('product-details', productId);
@@ -248,11 +263,11 @@ export const SellerDashboard: React.FC = () => {
       return;
     }
 
-    const numDiscount = parseFloat(discount);
+    const numDiscount = discount.trim() === '' ? 0 : parseFloat(discount);
     const validDiscount = isNaN(numDiscount) ? 0 : Math.max(0, Math.min(100, numDiscount));
 
-    const numStock = parseInt(stock);
-    const validStock = isNaN(numStock) ? 0 : Math.max(0, numStock);
+    const numStock = stock.trim() === '' ? 10 : parseInt(stock, 10);
+    const validStock = isNaN(numStock) ? 10 : Math.max(0, numStock);
 
     const mainImg = imageLink.trim() || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
 
@@ -298,10 +313,11 @@ export const SellerDashboard: React.FC = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const data = await res.json().catch(() => ({}));
+        const data = await parseJsonSafe<any>(res, {});
         if (res.ok) {
           setSubmitSuccess('Product updated successfully!');
           loadSellerProducts();
+          try { localStorage.setItem('eco_catalog_updated_at', String(Date.now())); } catch {}
           window.dispatchEvent(new Event('refresh-products'));
           setTimeout(() => {
             setIsModalOpen(false);
@@ -316,10 +332,11 @@ export const SellerDashboard: React.FC = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const data = await res.json().catch(() => ({}));
+        const data = await parseJsonSafe<any>(res, {});
         if (res.ok) {
           setSubmitSuccess('Product listing registered and published to Customer Storefront!');
           loadSellerProducts();
+          try { localStorage.setItem('eco_catalog_updated_at', String(Date.now())); } catch {}
           window.dispatchEvent(new Event('refresh-products'));
           showToast({
             type: 'success',
@@ -349,6 +366,7 @@ export const SellerDashboard: React.FC = () => {
       if (res.ok) {
         showToast({ type: 'info', title: 'Product Removed', message: 'Product item was deleted from catalog.' });
         loadSellerProducts();
+        try { localStorage.setItem('eco_catalog_updated_at', String(Date.now())); } catch {}
         window.dispatchEvent(new Event('refresh-products'));
       }
     } catch (e) {
@@ -524,15 +542,67 @@ export const SellerDashboard: React.FC = () => {
 
           {/* Catalog listing */}
           <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md">
-            <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono mb-4">
-              Merchant Product Inventory Catalog
-            </h3>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono">
+                {catalogScope === 'mine' ? 'Merchant Product Inventory Catalog' : 'All Marketplace Storefront Catalog'}
+              </h3>
+              <div className="inline-flex items-center rounded-xl bg-neutral-100 dark:bg-neutral-800 p-1 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    userSelectedScopeRef.current = true;
+                    setCatalogScope('mine');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                    catalogScope === 'mine'
+                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                      : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'
+                  }`}
+                >
+                  My Listings ({products.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    userSelectedScopeRef.current = true;
+                    setCatalogScope('all');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                    catalogScope === 'all'
+                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                      : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'
+                  }`}
+                >
+                  All Storefront ({allCatalogProducts.length})
+                </button>
+              </div>
+            </div>
 
-            {loading ? (
-              <div className="py-8 text-center text-xs text-neutral-400">Loading catalog assets...</div>
-            ) : products.length === 0 ? (
-              <div className="py-12 text-center text-xs text-neutral-400 italic">No products currently active in your storefront.</div>
-            ) : (
+            {(() => {
+              const displayedSellerCatalog = catalogScope === 'all' ? allCatalogProducts : products;
+              if (loading) {
+                return <div className="py-8 text-center text-xs text-neutral-400">Loading catalog assets...</div>;
+              }
+              if (displayedSellerCatalog.length === 0) {
+                return (
+                  <div className="py-12 text-center text-xs text-neutral-400 italic space-y-2">
+                    <p>No products currently listed under your merchant account.</p>
+                    {allCatalogProducts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          userSelectedScopeRef.current = true;
+                          setCatalogScope('all');
+                        }}
+                        className="text-neutral-900 dark:text-white font-bold underline cursor-pointer not-italic"
+                      >
+                        View all {allCatalogProducts.length} marketplace catalog items
+                      </button>
+                    )}
+                  </div>
+                );
+              }
+              return (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
@@ -548,7 +618,9 @@ export const SellerDashboard: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {products.map((prod) => (
+                    {displayedSellerCatalog.map((prod) => {
+                      const isOwnedByCurrentSeller = (prod.sellerId || 'user_seller') === activeSellerId || user?.role === 'admin';
+                      return (
                       <tr key={prod.id} className="border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50/50">
                         <td className="py-3 px-4">
                           <img
@@ -563,7 +635,20 @@ export const SellerDashboard: React.FC = () => {
                             className="h-10 w-10 rounded object-cover bg-neutral-100 dark:bg-neutral-800"
                           />
                         </td>
-                        <td className="py-3 px-4 font-bold text-neutral-800 dark:text-neutral-200">{prod.name}</td>
+                        <td className="py-3 px-4 font-bold text-neutral-800 dark:text-neutral-200">
+                          <div className="flex items-center gap-2">
+                            <span>{prod.name}</span>
+                            {catalogScope === 'all' && (
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono uppercase ${
+                                isOwnedByCurrentSeller
+                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                  : 'bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400'
+                              }`}>
+                                {isOwnedByCurrentSeller ? 'Yours' : 'Marketplace'}
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="py-3 px-4 capitalize text-neutral-500">{prod.category}</td>
                         <td className="py-3 px-4 font-mono font-bold">{formatPrice(prod.price)}</td>
                         <td className="py-3 px-4 font-mono">{prod.discount}%</td>
@@ -582,27 +667,33 @@ export const SellerDashboard: React.FC = () => {
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                           </button>
-                          <button
-                            onClick={() => handleOpenEditModal(prod)}
-                            className="p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 rounded transition cursor-pointer"
-                            title="Edit product sheet"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteProduct(prod.id)}
-                            className="p-1.5 hover:bg-red-50 text-red-400 hover:text-red-600 rounded transition cursor-pointer"
-                            title="Delete product"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {isOwnedByCurrentSeller && (
+                            <>
+                              <button
+                                onClick={() => handleOpenEditModal(prod)}
+                                className="p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 rounded transition cursor-pointer"
+                                title="Edit product sheet"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteProduct(prod.id)}
+                                className="p-1.5 hover:bg-red-50 text-red-400 hover:text-red-600 rounded transition cursor-pointer"
+                                title="Delete product"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
-            )}
+              );
+            })()}
           </div>
         </>
       ) : activeTab === 's3_media' ? (
@@ -814,7 +905,7 @@ export const SellerDashboard: React.FC = () => {
               </div>
             )}
 
-            <form onSubmit={handleFormSubmit} className="space-y-4">
+            <form onSubmit={handleFormSubmit} noValidate className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-neutral-600 dark:text-neutral-400 mb-1">Product Title</label>

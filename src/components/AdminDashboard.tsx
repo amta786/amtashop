@@ -8,6 +8,7 @@ import { useApp } from '../context/AppContext';
 import { Order, User, Product, AnalyticsSummary } from '../types';
 import { Shield, TrendingUp, ShoppingBag, Users, DollarSign, Package, BadgeCheck, FileSpreadsheet, Layers } from 'lucide-react';
 import { updateOrderInSheet, syncProductsToSheet, syncUsersToSheet, getAccessToken } from '../services/googleSheets.service';
+import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 
 export const AdminDashboard: React.FC = () => {
   const { formatPrice, user, showToast } = useApp();
@@ -73,36 +74,38 @@ export const AdminDashboard: React.FC = () => {
 
   // Load Admin Data
   useEffect(() => {
-    const controller = new AbortController();
+    let cancelled = false;
     setLoading(true);
 
     // Fetch analytics summary
-    fetch('/api/admin/analytics', { signal: controller.signal })
-      .then(res => res.ok ? res.json() : null)
+    fetch('/api/admin/analytics')
+      .then(res => res.ok ? parseJsonOrNull<AnalyticsSummary>(res) : null)
       .then(data => {
-        if (!controller.signal.aborted && data) setAnalytics(data);
+        if (!cancelled && data) setAnalytics(data);
       })
       .catch(e => {
-        if (controller.signal.aborted || e?.name === 'AbortError') return;
+        if (cancelled) return;
         console.warn('Admin analytics fetch notice:', e?.message || e);
       });
 
     // Fetch all user accounts
-    fetch('/api/users', { signal: controller.signal })
-      .then(res => res.ok ? res.json() : { items: [] })
+    fetch('/api/users')
+      .then(res => res.ok ? parseJsonSafe<{ items?: User[] }>(res, { items: [] }) : { items: [] })
       .then(data => {
-        if (!controller.signal.aborted) {
+        if (!cancelled) {
           setUsers(data.items || []);
           setLoading(false);
         }
       })
       .catch(e => {
-        if (controller.signal.aborted || e?.name === 'AbortError') return;
+        if (cancelled) return;
         console.warn('Admin users fetch notice:', e?.message || e);
-        if (!controller.signal.aborted) setLoading(false);
+        if (!cancelled) setLoading(false);
       });
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (loading || !analytics) {
@@ -122,7 +125,7 @@ export const AdminDashboard: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderId, carrier: enviaCarrierSlug, markAsShipped: true }),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe<any>(res, {});
       if (res.ok && data?.order) {
         const updatedOrder: Order = data.order;
         setAnalytics(prev => prev ? {
@@ -162,7 +165,8 @@ export const AdminDashboard: React.FC = () => {
       });
 
       if (res.ok) {
-        const updatedOrder = await res.json();
+        const updatedOrder = await parseJsonOrNull<Order>(res);
+        if (!updatedOrder) return;
         // Refresh local analytics
         setAnalytics({
           ...analytics,

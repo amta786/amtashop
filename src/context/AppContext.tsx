@@ -5,6 +5,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { User, CartItem, Product, Coupon, Order, BargainOffer, BargainComment, ToastItem, ToastType } from '../types';
+import { parseJsonOrNull } from '../utils/safeJson';
 
 export type Currency = 'USD' | 'EUR' | 'INR';
 export type Language = 'en' | 'es' | 'hi' | 'ar';
@@ -330,9 +331,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Helper to fetch product details for rich toasts
   const fetchProductInfo = useCallback(async (productId: string): Promise<Product | null> => {
     try {
-      const res = await fetch(`/api/products/${productId}`);
+      const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, { cache: 'no-store' });
       if (res.ok) {
-        const data = await res.json();
+        const data = await parseJsonOrNull<Product>(res);
         return data;
       }
     } catch {
@@ -579,12 +580,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('eco_user', JSON.stringify(newUser));
     setSelectedCategory(null);
     setSearchQuery('');
+    setSelectedProductId(null);
     if (newUser.role === 'customer') {
-      setView((prev) => (prev === 'seller' || prev === 'admin' ? 'home' : prev));
+      setView((prev) =>
+        prev === 'seller' || prev === 'admin' || prev === 'orders' || prev === 'checkout' || prev === 'product-details'
+          ? 'home'
+          : prev
+      );
+    } else if (newUser.role === 'seller') {
+      setView((prev) => (prev === 'admin' || prev === 'orders' || prev === 'checkout' ? 'seller' : prev));
     }
-    setTimeout(() => {
-      window.dispatchEvent(new Event('refresh-products'));
-    }, 0);
+    window.dispatchEvent(new Event('reset-catalog-filters'));
+    window.dispatchEvent(new Event('refresh-products'));
   }, []);
 
   const logout = useCallback(() => {
@@ -592,10 +599,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.removeItem('eco_user');
     setSelectedCategory(null);
     setSearchQuery('');
+    setSelectedProductId(null);
     setView('home');
-    setTimeout(() => {
-      window.dispatchEvent(new Event('refresh-products'));
-    }, 0);
+    window.dispatchEvent(new Event('reset-catalog-filters'));
+    window.dispatchEvent(new Event('refresh-products'));
   }, []);
 
   const updateUserAddress = useCallback((address: any) => {

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp, Currency, Language } from '../context/AppContext';
 import { Search, ShoppingCart, Heart, LogIn, LogOut, Sun, Moon, Globe, Grid, Award, User, ShoppingBag, Package, Sparkles, ArrowLeftRight, Film } from 'lucide-react';
 
@@ -37,6 +37,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
   const [profileOpen, setProfileOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState(searchQuery);
 
+  useEffect(() => {
+    setLocalSearch(searchQuery);
+  }, [searchQuery]);
+
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -49,7 +53,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
     setLocalSearch('');
     setSearchQuery('');
     setSelectedCategory(null);
+    window.dispatchEvent(new Event('reset-catalog-filters'));
+    window.dispatchEvent(new Event('refresh-products'));
     setView('home');
+  };
+
+  const handleOpenCatalog = () => {
+    setLocalSearch('');
+    setSearchQuery('');
+    setSelectedCategory(null);
+    window.dispatchEvent(new Event('reset-catalog-filters'));
+    window.dispatchEvent(new Event('refresh-products'));
+    setView('products');
   };
 
   return (
@@ -100,17 +115,20 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
 
           {/* Quick Menu Controls */}
           <div className="flex items-center gap-3">
-            {(currentView === 'seller' || currentView === 'admin') && (
-              <button
-                type="button"
-                onClick={handleLogoClick}
-                className="px-3 py-1.5 rounded-full bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-900 dark:text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-                id="btn-nav-storefront"
-              >
-                <ShoppingBag className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Storefront</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleOpenCatalog}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                currentView === 'home' || currentView === 'products'
+                  ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
+                  : 'bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-900 dark:text-white'
+              }`}
+              id="btn-nav-catalog"
+              title="Browse Full Product Catalog"
+            >
+              <ShoppingBag className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Catalog</span>
+            </button>
             
             {/* Currency Dropdown */}
             <div className="relative group">
@@ -298,6 +316,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
                       <p className="text-xs font-bold text-neutral-900 dark:text-neutral-100">{user.name}</p>
                       <p className="text-[10px] text-neutral-400 capitalize">{user.role} role</p>
                     </div>
+
+                    <button
+                      onClick={() => { handleOpenCatalog(); setProfileOpen(false); }}
+                      className="w-full px-4 py-2 text-left text-xs text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-700 flex items-center gap-2"
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5" />
+                      Browse Catalog
+                    </button>
 
                     <button
                       onClick={() => { setView('orders'); setProfileOpen(false); }}

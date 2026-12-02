@@ -28,6 +28,7 @@ import {
   Radio
 } from 'lucide-react';
 import { Product, User } from '../types';
+import { parseJsonOrNull } from '../utils/safeJson';
 
 interface LiveKitVideoCallModalProps {
   isOpen: boolean;
@@ -864,8 +865,8 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
           : `/api/livekit/calls?roomName=${encodeURIComponent(activeRoomName)}`;
         const res = await fetch(queryUrl);
         if (res.ok && active) {
-          const calls = await res.json();
-          if (calls.length > 0) {
+          const calls = await parseJsonOrNull<any[]>(res);
+          if (Array.isArray(calls) && calls.length > 0) {
             const st = calls[0].status;
             if (st === 'declined' || st === 'ended') {
               setCallStatus(st);

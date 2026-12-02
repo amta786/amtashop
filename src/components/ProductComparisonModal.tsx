@@ -6,6 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
+import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 import { 
   X, 
   ArrowLeftRight, 
@@ -48,45 +49,56 @@ export const ProductComparisonModal: React.FC = () => {
   // Fetch product details for all IDs in compareList
   useEffect(() => {
     if (!isCompareOpen) return;
-    const controller = new AbortController();
+    let cancelled = false;
 
-    // Fetch all catalog for dropdown product swapping
-    fetch('/api/products?limit=50', { signal: controller.signal })
-      .then(res => res.ok ? res.json() : { items: [] })
-      .then(data => {
-        if (!controller.signal.aborted) setAllCatalog(data.items || []);
-      })
-      .catch(err => {
-        if (controller.signal.aborted || err?.name === 'AbortError') return;
-        console.warn('Compare catalog fetch notice:', err?.message || err);
-      });
+    const loadComparisonData = (silent = false) => {
+      if (cancelled) return;
 
-    if (compareList.length === 0) {
-      setProducts([]);
-      return () => controller.abort();
-    }
+      // Fetch all catalog for dropdown product swapping
+      fetch('/api/products?limit=500&sortBy=newest', { cache: 'no-store' })
+        .then(res => res.ok ? parseJsonSafe(res, { items: [] }) : { items: [] })
+        .then(data => {
+          if (!cancelled) setAllCatalog(data.items || []);
+        })
+        .catch(err => {
+          if (cancelled) return;
+          console.warn('Compare catalog fetch notice:', err?.message || err);
+        });
 
-    setLoading(true);
-    Promise.all(
-      compareList.map(id =>
-        fetch(`/api/products/${encodeURIComponent(id)}`, { signal: controller.signal })
-          .then(res => (res.ok ? res.json() : null))
-          .catch(() => null)
+      if (compareList.length === 0) {
+        setProducts([]);
+        return;
+      }
+
+      if (!silent) setLoading(true);
+      Promise.all(
+        compareList.map(id =>
+          fetch(`/api/products/${encodeURIComponent(id)}`, { cache: 'no-store' })
+            .then(res => (res.ok ? parseJsonOrNull<Product>(res) : null))
+            .catch(() => null)
+        )
       )
-    )
-      .then(results => {
-        if (!controller.signal.aborted) {
-          setProducts(results.filter((p): p is Product => p !== null));
-          setLoading(false);
-        }
-      })
-      .catch(err => {
-        if (controller.signal.aborted || err?.name === 'AbortError') return;
-        console.warn('Compare products fetch notice:', err?.message || err);
-        if (!controller.signal.aborted) setLoading(false);
-      });
+        .then(results => {
+          if (!cancelled) {
+            setProducts(results.filter((p): p is Product => p !== null));
+            setLoading(false);
+          }
+        })
+        .catch(err => {
+          if (cancelled) return;
+          console.warn('Compare products fetch notice:', err?.message || err);
+          if (!cancelled) setLoading(false);
+        });
+    };
 
-    return () => controller.abort();
+    loadComparisonData(false);
+    const handleRefresh = () => loadComparisonData(true);
+    window.addEventListener('refresh-products', handleRefresh);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('refresh-products', handleRefresh);
+    };
   }, [isCompareOpen, compareList]);
 
   if (!isCompareOpen) return null;
@@ -287,7 +299,14 @@ export const ProductComparisonModal: React.FC = () => {
                                     onClick={() => handleSwapProduct(index, p.id)}
                                     className="w-full p-2.5 text-left flex items-center gap-2.5 hover:bg-neutral-50 dark:hover:bg-neutral-700 transition"
                                   >
-                                    <img src={p.images[0]} alt={p.name} className="w-8 h-8 rounded object-cover" />
+                                    <img
+                                      src={p.images?.[0] || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80'}
+                                      alt={p.name}
+                                      onError={(e) => {
+                                        e.currentTarget.src = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+                                      }}
+                                      className="w-8 h-8 rounded object-cover"
+                                    />
                                     <div className="truncate text-xs">
                                       <p className="font-semibold text-neutral-900 dark:text-neutral-100 truncate">{p.name}</p>
                                       <p className="text-[10px] text-neutral-500">{p.brand} • {formatPrice(p.price)}</p>
@@ -341,7 +360,14 @@ export const ProductComparisonModal: React.FC = () => {
                                     onClick={() => handleSwapProduct(index, p.id)}
                                     className="w-full p-2 text-left flex items-center gap-2 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-lg transition"
                                   >
-                                    <img src={p.images[0]} alt={p.name} className="w-7 h-7 rounded object-cover" />
+                                    <img
+                                      src={p.images?.[0] || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80'}
+                                      alt={p.name}
+                                      onError={(e) => {
+                                        e.currentTarget.src = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+                                      }}
+                                      className="w-7 h-7 rounded object-cover"
+                                    />
                                     <div className="truncate text-xs">
                                       <p className="font-semibold text-neutral-900 dark:text-neutral-100 truncate">{p.name}</p>
                                       <p className="text-[10px] text-neutral-400">{formatPrice(p.price)}</p>
@@ -366,8 +392,11 @@ export const ProductComparisonModal: React.FC = () => {
                       <div className="flex gap-4 items-center">
                         <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-2 shrink-0 flex items-center justify-center overflow-hidden">
                           <img
-                            src={product.images[0]}
+                            src={product.images?.[0] || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80'}
                             alt={product.name}
+                            onError={(e) => {
+                              e.currentTarget.src = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+                            }}
                             className="max-h-full max-w-full object-contain"
                           />
                         </div>

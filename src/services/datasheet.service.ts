@@ -451,7 +451,39 @@ export class DatasheetService {
   private static hasProductMediaTable: boolean | null = null;
   private static lastProductsSyncAt = 0;
   private static inFlightProductsSync: Promise<void> | null = null;
+  private static lastUsersSyncAt = 0;
+  private static inFlightUsersSync: Promise<void> | null = null;
   private static pendingProductWrites: Set<Promise<any>> = new Set();
+  private static unsyncedProductIds: Set<string> = new Set();
+  private static productWriteEpoch = 0;
+
+  private static safeJsonParse<T>(val: any, fallback: T): T {
+    if (val === null || val === undefined) return fallback;
+    if (typeof val !== 'string') return val as T;
+    const trimmed = val.trim();
+    if (!trimmed) return fallback;
+    try {
+      return JSON.parse(trimmed) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  private static safeImagesParse(val: any): string[] {
+    if (Array.isArray(val)) return val.filter(Boolean).map(String);
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (!trimmed) return [];
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed.filter(Boolean).map(String);
+        if (typeof parsed === 'string' && parsed.trim()) return [parsed.trim()];
+      } catch {
+        return [trimmed];
+      }
+    }
+    return [];
+  }
 
   private static async checkProductMediaTableExists(): Promise<boolean> {
     if (this.hasProductMediaTable !== null) return this.hasProductMediaTable;
@@ -561,14 +593,25 @@ export class DatasheetService {
         console.warn('[PostgreSQL] Could not load users table directly (using JSON cache):', userErr.message || userErr);
       }
 
-      // Load products
-      const pgProducts = await db.select().from(products);
-      if (pgProducts.length > 0) {
-        this.db!.products = pgProducts.map(p => ({
+      // Load products safely without overwriting concurrent writes
+      if (this.pendingProductWrites.size > 0) {
+        await Promise.allSettled(Array.from(this.pendingProductWrites));
+      }
+      let startupSyncEpoch = this.productWriteEpoch;
+      let pgProducts = await db.select().from(products);
+      if (this.productWriteEpoch !== startupSyncEpoch) {
+        if (this.pendingProductWrites.size > 0) {
+          await Promise.allSettled(Array.from(this.pendingProductWrites));
+        }
+        startupSyncEpoch = this.productWriteEpoch;
+        pgProducts = await db.select().from(products);
+      }
+      if (pgProducts.length > 0 && this.productWriteEpoch === startupSyncEpoch) {
+        const mappedStartupProducts = pgProducts.map(p => ({
           id: p.id,
           name: p.name,
           description: p.description,
-          images: JSON.parse(p.images),
+          images: this.safeImagesParse(p.images),
           price: p.price,
           discount: p.discount,
           category: p.category,
@@ -577,14 +620,28 @@ export class DatasheetService {
           stock: p.stock,
           rating: p.rating,
           reviewsCount: p.reviewsCount,
-          tags: p.tags ? JSON.parse(p.tags) : [],
-          specifications: p.specifications ? JSON.parse(p.specifications) : {},
-          variants: p.variants ? JSON.parse(p.variants) : [],
-          shippingInfo: p.shippingInfo ? JSON.parse(p.shippingInfo) : {},
+          tags: this.safeJsonParse(p.tags, []),
+          specifications: this.safeJsonParse(p.specifications, {}),
+          variants: this.safeJsonParse(p.variants, []),
+          shippingInfo: this.safeJsonParse(p.shippingInfo, {}),
           sellerId: p.sellerId || undefined,
           videoUrl: p.videoUrl || undefined,
           createdAt: p.createdAt ? p.createdAt.toISOString() : undefined,
         })) as any[];
+
+        if (this.unsyncedProductIds.size > 0) {
+          const pgIdSet = new Set(mappedStartupProducts.map(p => p.id));
+          for (const pendingId of this.unsyncedProductIds) {
+            if (!pgIdSet.has(pendingId)) {
+              const localRec = this.db!.products.find(p => p.id === pendingId);
+              if (localRec) {
+                mappedStartupProducts.unshift(localRec);
+              }
+            }
+          }
+        }
+
+        this.db!.products = mappedStartupProducts;
       }
 
       // Load orders
@@ -656,10 +713,10 @@ export class DatasheetService {
     });
   }
 
-  public static async syncProductsFromPostgreSQLIfNeeded(maxAgeMs: number = 2000, force: boolean = false): Promise<void> {
+  public static async syncProductsFromPostgreSQLIfNeeded(maxAgeMs: number = 250, force: boolean = false): Promise<void> {
     this.init();
     const age = Date.now() - this.lastProductsSyncAt;
-    if (!force && age < maxAgeMs) {
+    if (!force && age < maxAgeMs && this.unsyncedProductIds.size === 0) {
       return;
     }
     if (this.inFlightProductsSync) {
@@ -677,13 +734,39 @@ export class DatasheetService {
           this.schemaInitialized = true;
         }
 
-        const pgProducts = await db.select().from(products);
-        if (pgProducts.length > 0) {
-          this.db!.products = pgProducts.map(p => ({
+        // Retry pushing any locally-created/updated products that failed initial PostgreSQL write
+        if (this.unsyncedProductIds.size > 0) {
+          for (const pendingId of Array.from(this.unsyncedProductIds)) {
+            const localRec = this.db!.products.find(p => p.id === pendingId);
+            if (localRec) {
+              const ok = await this.syncRecordToPostgreSQL('products', 'insert', localRec);
+              if (ok) {
+                this.unsyncedProductIds.delete(pendingId);
+              }
+            } else {
+              this.unsyncedProductIds.delete(pendingId);
+            }
+          }
+        }
+
+        let syncStartEpoch = this.productWriteEpoch;
+        let pgProducts = await db.select().from(products);
+
+        // If a concurrent product write occurred while SELECT was in flight, wait pending writes and re-fetch
+        if (this.productWriteEpoch !== syncStartEpoch) {
+          if (this.pendingProductWrites.size > 0) {
+            await Promise.allSettled(Array.from(this.pendingProductWrites));
+          }
+          syncStartEpoch = this.productWriteEpoch;
+          pgProducts = await db.select().from(products);
+        }
+
+        if (pgProducts.length > 0 && this.productWriteEpoch === syncStartEpoch) {
+          const mappedPgProducts = pgProducts.map(p => ({
             id: p.id,
             name: p.name,
             description: p.description,
-            images: JSON.parse(p.images),
+            images: this.safeImagesParse(p.images),
             price: p.price,
             discount: p.discount,
             category: p.category,
@@ -692,14 +775,29 @@ export class DatasheetService {
             stock: p.stock,
             rating: p.rating,
             reviewsCount: p.reviewsCount,
-            tags: p.tags ? JSON.parse(p.tags) : [],
-            specifications: p.specifications ? JSON.parse(p.specifications) : {},
-            variants: p.variants ? JSON.parse(p.variants) : [],
-            shippingInfo: p.shippingInfo ? JSON.parse(p.shippingInfo) : {},
+            tags: this.safeJsonParse(p.tags, []),
+            specifications: this.safeJsonParse(p.specifications, {}),
+            variants: this.safeJsonParse(p.variants, []),
+            shippingInfo: this.safeJsonParse(p.shippingInfo, {}),
             sellerId: p.sellerId || undefined,
             videoUrl: p.videoUrl || undefined,
             createdAt: p.createdAt ? p.createdAt.toISOString() : undefined,
           })) as any[];
+
+          // Preserve any still-unsynced local products so PG sync never drops newly created seller items
+          if (this.unsyncedProductIds.size > 0) {
+            const pgIdSet = new Set(mappedPgProducts.map(p => p.id));
+            for (const pendingId of this.unsyncedProductIds) {
+              if (!pgIdSet.has(pendingId)) {
+                const localRec = this.db!.products.find(p => p.id === pendingId);
+                if (localRec) {
+                  mappedPgProducts.unshift(localRec);
+                }
+              }
+            }
+          }
+
+          this.db!.products = mappedPgProducts;
           this.save();
         }
         this.lastProductsSyncAt = Date.now();
@@ -711,6 +809,79 @@ export class DatasheetService {
     })();
 
     return this.inFlightProductsSync;
+  }
+
+  public static async syncUsersFromPostgreSQLIfNeeded(maxAgeMs: number = 2000, force: boolean = false): Promise<void> {
+    this.init();
+    const age = Date.now() - this.lastUsersSyncAt;
+    if (!force && age < maxAgeMs) {
+      return;
+    }
+    if (this.inFlightUsersSync) {
+      return this.inFlightUsersSync;
+    }
+
+    this.inFlightUsersSync = (async () => {
+      try {
+        if (!this.schemaInitialized) {
+          await ensureDatabaseSchema();
+          this.schemaInitialized = true;
+        }
+
+        const pgUsers = await db.select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          password: users.password,
+          role: users.role,
+          avatar: users.avatar,
+          phone: users.phone,
+          addresses: users.addresses,
+          totalSpent: users.totalSpent,
+          totalEarned: users.totalEarned,
+          loyaltyTier: users.loyaltyTier,
+          createdAt: users.createdAt
+        }).from(users);
+
+        if (pgUsers.length > 0) {
+          const existingMap = new Map(this.db!.users.map(u => [u.id, u]));
+          const loadedPgUsers = pgUsers.map(u => ({
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            password:
+              u.password ||
+              existingMap.get(u.id)?.password ||
+              initialUsers.find(initU => initU.email.toLowerCase() === u.email.toLowerCase())?.password ||
+              'customer123',
+            role: u.role as any,
+            avatar: u.avatar || '',
+            phone: u.phone || undefined,
+            addresses: u.addresses ? JSON.parse(u.addresses) : [],
+            createdAt: u.createdAt ? u.createdAt.toISOString() : new Date().toISOString(),
+            totalSpent: u.totalSpent || 0,
+            totalEarned: u.totalEarned || 0,
+            loyaltyTier: u.loyaltyTier || 'Bronze',
+          })) as any[];
+
+          initialUsers.forEach(initUser => {
+            if (!loadedPgUsers.some(u => u.email.toLowerCase() === initUser.email.toLowerCase())) {
+              loadedPgUsers.push(initUser);
+            }
+          });
+
+          this.db!.users = loadedPgUsers;
+          this.save();
+        }
+        this.lastUsersSyncAt = Date.now();
+      } catch (err: any) {
+        console.warn('[PostgreSQL] On-demand users sync notice:', err?.message || err);
+      } finally {
+        this.inFlightUsersSync = null;
+      }
+    })();
+
+    return this.inFlightUsersSync;
   }
 
   public static async getProductMediaFromPostgreSQL(mediaId: string): Promise<ProductMedia | null> {
@@ -835,7 +1006,7 @@ export class DatasheetService {
 
   private static schemaInitialized = false;
 
-  private static async syncRecordToPostgreSQL(collection: string, action: 'insert' | 'update' | 'delete', record: any) {
+  private static async syncRecordToPostgreSQL(collection: string, action: 'insert' | 'update' | 'delete', record: any): Promise<boolean> {
     try {
       if (!this.schemaInitialized) {
         await ensureDatabaseSchema();
@@ -847,6 +1018,7 @@ export class DatasheetService {
           await db.delete(users).where(eq(users.id, record.id));
         } else if (collection === 'products') {
           await db.delete(products).where(eq(products.id, record.id));
+          this.unsyncedProductIds.delete(record.id);
         } else if (collection === 'orders') {
           await db.delete(orders).where(eq(orders.id, record.id));
         } else if (collection === 'product_media') {
@@ -855,7 +1027,7 @@ export class DatasheetService {
             await db.delete(productMedia).where(eq(productMedia.id, record.id));
           }
         }
-        return;
+        return true;
       }
 
       if (collection === 'users') {
@@ -933,10 +1105,18 @@ export class DatasheetService {
               set: cleanProduct
             });
         } else {
-          await db.update(products)
-            .set(cleanProduct)
-            .where(eq(products.id, p.id));
+          await db.insert(products)
+            .values({
+              id: p.id,
+              ...cleanProduct,
+              createdAt: p.createdAt ? new Date(p.createdAt) : new Date()
+            })
+            .onConflictDoUpdate({
+              target: products.id,
+              set: cleanProduct
+            });
         }
+        this.unsyncedProductIds.delete(p.id);
       } else if (collection === 'orders') {
         const o = record;
         const itemsVal = typeof o.items === 'string' ? o.items : JSON.stringify(o.items || []);
@@ -989,7 +1169,7 @@ export class DatasheetService {
         }
       } else if (collection === 'product_media') {
         const hasMedia = await this.checkProductMediaTableExists();
-        if (!hasMedia) return;
+        if (!hasMedia) return false;
 
         const m = record;
         const cleanMedia = {
@@ -1019,8 +1199,13 @@ export class DatasheetService {
             .where(eq(productMedia.id, m.id));
         }
       }
+      return true;
     } catch (e) {
+      if (collection === 'products' && action !== 'delete' && record?.id) {
+        this.unsyncedProductIds.add(record.id);
+      }
       console.error(`[PostgreSQL] Background sync error for ${collection} (${action}):`, e);
+      return false;
     }
   }
 
@@ -1258,6 +1443,11 @@ export class DatasheetService {
     (this.db[collection] as any[]).push(record);
     this.save();
 
+    if (collection === 'products') {
+      this.productWriteEpoch++;
+      this.unsyncedProductIds.add(record.id);
+    }
+
     // Asynchronously synchronize to PostgreSQL
     const syncPromise = this.syncRecordToPostgreSQL(collection, 'insert', record).catch(err => {
       console.error('Failed to sync insert to PostgreSQL:', err);
@@ -1290,13 +1480,24 @@ export class DatasheetService {
     (this.db[collection] as any[]).push(record);
     this.save();
 
-    await this.trackProductWrite(
-      this.syncRecordToPostgreSQL(collection, 'insert', record).catch(err => {
-        console.error('Failed to sync insert to PostgreSQL:', err);
-      })
-    );
+    if (collection === 'products') {
+      this.productWriteEpoch++;
+      this.unsyncedProductIds.add(record.id);
+    }
+
+    await this.trackProductWrite((async () => {
+      const ok = await this.syncRecordToPostgreSQL(collection, 'insert', record);
+      if (!ok) {
+        this.schemaInitialized = false;
+        await ensureDatabaseSchema();
+        this.schemaInitialized = true;
+        await this.syncRecordToPostgreSQL(collection, 'insert', record);
+      }
+    })());
     if (collection === 'products') {
       this.lastProductsSyncAt = Date.now();
+    } else if (collection === 'users') {
+      this.lastUsersSyncAt = Date.now();
     }
 
     return record;
@@ -1338,6 +1539,11 @@ export class DatasheetService {
     (this.db[collection] as any[])[index] = updated;
     this.save();
 
+    if (collection === 'products') {
+      this.productWriteEpoch++;
+      this.unsyncedProductIds.add(updated.id);
+    }
+
     // Asynchronously synchronize to PostgreSQL
     const syncPromise = this.syncRecordToPostgreSQL(collection, 'update', updated).catch(err => {
       console.error('Failed to sync update to PostgreSQL:', err);
@@ -1370,6 +1576,11 @@ export class DatasheetService {
     (this.db[collection] as any[])[index] = updated;
     this.save();
 
+    if (collection === 'products') {
+      this.productWriteEpoch++;
+      this.unsyncedProductIds.add(updated.id);
+    }
+
     await this.trackProductWrite(
       this.syncRecordToPostgreSQL(collection, 'update', updated).catch(err => {
         console.error('Failed to sync update to PostgreSQL:', err);
@@ -1396,6 +1607,11 @@ export class DatasheetService {
     (this.db[collection] as any[]).splice(index, 1);
     this.save();
 
+    if (collection === 'products') {
+      this.productWriteEpoch++;
+      this.unsyncedProductIds.delete(id);
+    }
+
     // Asynchronously synchronize to PostgreSQL
     const syncPromise = this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord).catch(err => {
       console.error('Failed to sync delete to PostgreSQL:', err);
@@ -1420,6 +1636,11 @@ export class DatasheetService {
     const deletedRecord = (this.db[collection] as any[])[index];
     (this.db[collection] as any[]).splice(index, 1);
     this.save();
+
+    if (collection === 'products') {
+      this.productWriteEpoch++;
+      this.unsyncedProductIds.delete(id);
+    }
 
     await this.trackProductWrite(
       this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord).catch(err => {

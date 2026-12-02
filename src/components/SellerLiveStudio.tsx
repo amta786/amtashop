@@ -8,6 +8,7 @@ import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { Video, VideoOff, Users, Heart, Send, Sparkles, Radio, Play, Square, Award, MessageSquare, ShoppingCart, HelpCircle, PhoneCall } from 'lucide-react';
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
+import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 
 interface SellerLiveStudioProps {
   products: Product[];
@@ -57,19 +58,21 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   const [isUpdatingPresence, setIsUpdatingPresence] = useState<boolean>(false);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetch(`/api/seller/presence?sellerId=${encodeURIComponent(activeSellerId)}`, { signal: controller.signal })
-      .then(res => res.ok ? res.json() : { isReadyForCall: false })
+    let cancelled = false;
+    fetch(`/api/seller/presence?sellerId=${encodeURIComponent(activeSellerId)}`)
+      .then(res => res.ok ? parseJsonSafe(res, { isReadyForCall: false }) : { isReadyForCall: false })
       .then(data => {
-        if (!controller.signal.aborted && typeof data.isReadyForCall === 'boolean') {
+        if (!cancelled && typeof data.isReadyForCall === 'boolean') {
           setIsReadyForCall(data.isReadyForCall);
         }
       })
       .catch(err => {
-        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        if (cancelled) return;
         console.warn('Seller presence fetch notice:', err?.message || err);
       });
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, [activeSellerId]);
 
   const handleTogglePresence = async () => {
@@ -95,8 +98,8 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
       try {
         const res = await fetch('/api/livekit/calls');
         if (res.ok) {
-          const data = await res.json();
-          if (isMounted) {
+          const data = await parseJsonOrNull<any[]>(res);
+          if (isMounted && Array.isArray(data)) {
             setVideoCallsList(prev => {
               const prevJson = JSON.stringify(prev);
               const newJson = JSON.stringify(data);

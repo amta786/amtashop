@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { ArrowLeftRight, X, Sparkles, Trash2, ChevronUp } from 'lucide-react';
+import { parseJsonOrNull } from '../utils/safeJson';
 
 export const CompareFloatingBar: React.FC = () => {
   const {
@@ -25,20 +26,22 @@ export const CompareFloatingBar: React.FC = () => {
       return;
     }
 
-    const controller = new AbortController();
+    let cancelled = false;
     Promise.all(
       compareList.map(id =>
-        fetch(`/api/products/${encodeURIComponent(id)}`, { signal: controller.signal })
-          .then(res => (res.ok ? res.json() : null))
+        fetch(`/api/products/${encodeURIComponent(id)}`, { cache: 'no-store' })
+          .then(res => (res.ok ? parseJsonOrNull<Product>(res) : null))
           .catch(() => null)
       )
     ).then(results => {
-      if (!controller.signal.aborted) {
+      if (!cancelled) {
         setComparedProducts(results.filter((p): p is Product => p !== null));
       }
     });
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, [compareList]);
 
   if (compareList.length === 0 || isCompareOpen) return null;

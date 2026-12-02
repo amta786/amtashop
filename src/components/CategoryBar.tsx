@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Category } from '../types';
+import { parseJsonOrNull } from '../utils/safeJson';
 
 const FALLBACK_CATEGORIES: Category[] = [
   { id: 'cat_electronics', name: 'Electronics', slug: 'electronics', image: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=200&auto=format&fit=crop&q=60', description: '' },
@@ -20,25 +21,26 @@ export const CategoryBar: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let cancelled = false;
 
     const loadCategoriesWithRetry = async (attempts = 3, delayMs = 500) => {
       for (let i = 0; i < attempts; i++) {
-        if (controller.signal.aborted) return;
+        if (cancelled) return;
         try {
-          const res = await fetch('/api/categories', { signal: controller.signal });
+          const res = await fetch('/api/categories');
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
-          if (!controller.signal.aborted) {
+          const data = await parseJsonOrNull<Category[]>(res);
+          if (!data) throw new Error('Transient non-JSON category response');
+          if (!cancelled) {
             setCategories(Array.isArray(data) && data.length > 0 ? data : FALLBACK_CATEGORIES);
             setLoading(false);
           }
           return;
         } catch (err: any) {
-          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          if (cancelled) return;
           if (i === attempts - 1) {
             console.warn('Could not load categories from API after retries, using default catalog departments:', err);
-            if (!controller.signal.aborted) {
+            if (!cancelled) {
               setCategories(FALLBACK_CATEGORIES);
               setLoading(false);
             }
@@ -50,7 +52,9 @@ export const CategoryBar: React.FC = () => {
     };
 
     loadCategoriesWithRetry();
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleCategoryClick = (catName: string) => {
@@ -63,9 +67,9 @@ export const CategoryBar: React.FC = () => {
   };
 
   return (
-    <div className="w-full mb-8" id="section-category-bar">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold tracking-wider text-neutral-400 uppercase font-mono">
+    <div className="w-full mb-4" id="section-category-bar">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase font-mono">
           Explore Curated Departments
         </h3>
         {selectedCategory && (
@@ -78,7 +82,7 @@ export const CategoryBar: React.FC = () => {
         )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
         {loading ? (
           Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-20 rounded-2xl bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
@@ -90,7 +94,7 @@ export const CategoryBar: React.FC = () => {
               <button
                 key={cat.id}
                 onClick={() => handleCategoryClick(cat.name)}
-                className={`relative h-24 overflow-hidden rounded-2xl text-left border transition-all duration-300 group cursor-pointer ${
+                className={`relative h-20 overflow-hidden rounded-2xl text-left border transition-all duration-300 group cursor-pointer ${
                   isSelected
                     ? 'border-neutral-950 ring-2 ring-neutral-950 dark:border-white dark:ring-white scale-98'
                     : 'border-neutral-200/50 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-600'

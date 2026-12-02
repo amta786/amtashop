@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from './context/AppContext';
 import { Product } from './types';
+import { parseJsonOrNull } from './utils/safeJson';
 import { Navbar } from './components/Navbar';
 import { AuthModal } from './components/AuthModal';
 import { HeroBanner } from './components/HeroBanner';
@@ -24,7 +25,7 @@ import { IncomingCallNotification } from './components/IncomingCallNotification'
 import { ToastContainer } from './components/ToastContainer';
 import { OmniVideoModal } from './components/OmniVideoModal';
 import { DynamicMetaTagManager } from './components/DynamicMetaTagManager';
-import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldCheck, CreditCard, Lock, Heart, ShoppingCart, Tag } from 'lucide-react';
+import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldCheck, CreditCard, Lock, Heart, ShoppingCart, Tag, RefreshCw } from 'lucide-react';
 
 export default function App() {
   const {
@@ -82,11 +83,17 @@ export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [sortOption, setSortOption] = useState('featured'); // 'featured' | 'price-low-high' | 'price-high-low' | 'rating'
+  const latestFetchSeqRef = useRef(0);
+  const hasLoadedCatalogRef = useRef(false);
 
   // Load products based on query, department category, and sort parameters
-  const loadProducts = useCallback((signal?: AbortSignal, options?: { silent?: boolean }) => {
+  const loadProducts = useCallback((isCancelled?: () => boolean, options?: { silent?: boolean; fresh?: boolean }) => {
+    const seq = ++latestFetchSeqRef.current;
     const effectiveSort = sortOption === 'wishlist' ? 'featured' : sortOption;
-    let url = `/api/products?limit=100&sortBy=${encodeURIComponent(effectiveSort)}`;
+    let url = `/api/products?limit=500&sortBy=${encodeURIComponent(effectiveSort)}`;
+    if (options?.silent || options?.fresh) {
+      url += '&fresh=1';
+    }
     if (selectedCategory) {
       url += `&category=${encodeURIComponent(selectedCategory)}`;
     }
@@ -96,28 +103,32 @@ export default function App() {
 
     const fetchCatalogWithRetry = async (attempts = 3, delayMs = 600) => {
       for (let i = 0; i < attempts; i++) {
-        if (signal?.aborted) return;
+        if (isCancelled?.()) return;
         try {
-          const res = await fetch(url, { signal, cache: 'no-store' });
+          const res = await fetch(url, { cache: 'no-store' });
           if (res.ok) {
-            const data = await res.json();
-            if (!signal?.aborted) {
+            const data = await parseJsonOrNull<{ items?: Product[] }>(res);
+            if (!data) {
+              throw new Error('Transient non-JSON catalog response');
+            }
+            if (!isCancelled?.() && seq >= latestFetchSeqRef.current) {
+              hasLoadedCatalogRef.current = true;
               setProducts(data.items || []);
-              if (!options?.silent) setLoading(false);
+              setLoading(false);
             }
             return;
           }
         } catch (err: any) {
-          if (signal?.aborted || err?.name === 'AbortError') return;
+          if (isCancelled?.()) return;
           if (i === attempts - 1) {
             console.warn('Could not fetch catalog products after retries:', err);
-            if (!signal?.aborted && !options?.silent) setLoading(false);
+            if (!isCancelled?.() && seq >= latestFetchSeqRef.current) setLoading(false);
           } else {
             await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
           }
         }
       }
-      if (!signal?.aborted && !options?.silent) setLoading(false);
+      if (!isCancelled?.() && seq >= latestFetchSeqRef.current) setLoading(false);
     };
 
     fetchCatalogWithRetry();
@@ -132,17 +143,30 @@ export default function App() {
     // Only query on active catalogs view stages
     if (currentView !== 'home' && currentView !== 'products') return;
 
-    const controller = new AbortController();
-    setLoading(true);
-    loadProducts(controller.signal);
-    return () => controller.abort();
+    let cancelled = false;
+    if (!hasLoadedCatalogRef.current) {
+      setLoading(true);
+    }
+    loadProducts(() => cancelled, { fresh: true });
+    return () => {
+      cancelled = true;
+    };
   }, [currentView, loadProducts, user?.id]);
 
   useEffect(() => {
-    const handleRefresh = () => loadProducts(undefined, { silent: true });
+    const handleRefresh = () => loadProducts(undefined, { silent: true, fresh: true });
+    const handleResetFiltersEvent = () => {
+      setSelectedCategory(null);
+      setSearchQuery('');
+      setSortOption('featured');
+    };
     window.addEventListener('refresh-products', handleRefresh);
-    return () => window.removeEventListener('refresh-products', handleRefresh);
-  }, [loadProducts]);
+    window.addEventListener('reset-catalog-filters', handleResetFiltersEvent);
+    return () => {
+      window.removeEventListener('refresh-products', handleRefresh);
+      window.removeEventListener('reset-catalog-filters', handleResetFiltersEvent);
+    };
+  }, [loadProducts, setSelectedCategory, setSearchQuery]);
 
   // Real-time multi-user catalog synchronization via WebSocket + visibility/focus/interval fallback
   useEffect(() => {
@@ -196,14 +220,21 @@ export default function App() {
       }
     };
 
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === 'eco_catalog_updated_at') {
+        window.dispatchEvent(new Event('refresh-products'));
+      }
+    };
+
     window.addEventListener('focus', handleVisibleRefresh);
     document.addEventListener('visibilitychange', handleVisibleRefresh);
+    window.addEventListener('storage', handleStorageSync);
 
     const pollInterval = setInterval(() => {
       if (document.visibilityState === 'visible') {
         window.dispatchEvent(new Event('refresh-products'));
       }
-    }, 15000);
+    }, 5000);
 
     return () => {
       disposed = true;
@@ -211,6 +242,7 @@ export default function App() {
       clearInterval(pollInterval);
       window.removeEventListener('focus', handleVisibleRefresh);
       document.removeEventListener('visibilitychange', handleVisibleRefresh);
+      window.removeEventListener('storage', handleStorageSync);
       if (ws) {
         try { ws.close(); } catch {}
       }
@@ -228,7 +260,7 @@ export default function App() {
   }, [theme]);
 
   // Handle wishlist filter toggle on click
-  const showOnlyWishlisted = currentView === 'products' && searchQuery === '' && !selectedCategory && sortOption === 'wishlist';
+  const showOnlyWishlisted = (currentView === 'home' || currentView === 'products') && searchQuery === '' && !selectedCategory && sortOption === 'wishlist';
 
   // Apply visual listings filtering
   const displayedProducts = showOnlyWishlisted
@@ -265,11 +297,11 @@ export default function App() {
       />
 
       {/* Primary scrollable container stage */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
         
         {/* Router Stage Conditional Switch */}
         {currentView === 'home' || currentView === 'products' ? (
-          <div className="space-y-8 animate-fade-in">
+          <div className="space-y-5 animate-fade-in">
             
             {/* Display Hero Banner Slider ONLY on homepage empty searches */}
             {!selectedCategory && !searchQuery && currentView === 'home' && (
@@ -280,12 +312,12 @@ export default function App() {
             <CategoryBar />
 
             {/* Main Products catalog listings & tools */}
-            <div className="space-y-6 pt-4 border-t border-neutral-200/50 dark:border-neutral-800/80">
+            <div id="catalog-section" className="space-y-5 pt-3 border-t border-neutral-200/50 dark:border-neutral-800/80 scroll-mt-20">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
                   <h3 className="text-lg font-black font-sans tracking-tight text-neutral-900 dark:text-white flex items-center gap-2">
                     <Grid className="h-4 w-4 text-neutral-400" />
-                    {searchQuery ? `Search Results for "${searchQuery}"` : selectedCategory ? `${selectedCategory} Department` : t('home.featured')}
+                    {searchQuery ? `Search Results for "${searchQuery}"` : selectedCategory ? `${selectedCategory} Department` : `${t('home.featured')} & New Arrivals`}
                   </h3>
                   <p className="text-xs text-neutral-400 mt-0.5">
                     {displayedProducts.length} Premium items ready to dispatch
@@ -296,6 +328,16 @@ export default function App() {
                 <div className="flex items-center gap-3 w-full sm:w-auto overflow-x-auto pb-1">
                   <SlidersHorizontal className="h-4 w-4 text-neutral-400 shrink-0" />
                   
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new Event('refresh-products'))}
+                    className="p-1.5 rounded-full border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition cursor-pointer shrink-0"
+                    title="Refresh Catalog"
+                    id="btn-refresh-catalog"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </button>
+
                   <button
                     onClick={() => setSortOption(sortOption === 'wishlist' ? 'featured' : 'wishlist')}
                     className={`px-3 py-1 text-xs rounded-full border transition cursor-pointer shrink-0 font-bold ${

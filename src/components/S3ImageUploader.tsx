@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Upload, Image as ImageIcon, CheckCircle, AlertCircle, Trash2, Star, CloudUpload, HardDrive, ExternalLink, Loader2, RefreshCw, Database, FileText, Check, Download } from 'lucide-react';
 import { ProductMedia } from '../types';
+import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 
 interface S3ImageUploaderProps {
   productId?: string;
@@ -65,10 +66,10 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
     try {
       const res = await fetch('/api/s3/objects?prefix=products/');
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
+        const errData = await parseJsonSafe<any>(res, {});
         throw new Error(errData.message || `Server returned ${res.status}`);
       }
-      const data = await res.json();
+      const data = await parseJsonOrThrow<any>(res, 'Failed to fetch S3 objects');
       setS3Objects(data.items || []);
       setShowObjectExplorer(true);
       if (data.items && data.items.length === 0) {
@@ -95,10 +96,10 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
         body: JSON.stringify({ key: objectKey })
       });
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
+        const errData = await parseJsonSafe<any>(res, {});
         throw new Error(errData.message || `Server returned ${res.status}`);
       }
-      const data = await res.json();
+      const data = await parseJsonOrThrow<any>(res, 'Failed to import from S3');
       setSuccessMessage(data.message || `Imported ${data.count || 0} product items from S3 bucket.`);
       if (productId) {
         loadProductMedia();
@@ -118,10 +119,10 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
     try {
       const res = await fetch('/api/products/sync-media', { method: 'POST' });
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
+        const errData = await parseJsonSafe<any>(res, {});
         throw new Error(errData.message || `Server returned ${res.status}`);
       }
-      const data = await res.json();
+      const data = await parseJsonOrThrow<any>(res, 'Failed to sync media table');
       setSuccessMessage(data.message || `Successfully synced product images into product_media table.`);
       if (productId) {
         loadProductMedia();
@@ -142,10 +143,10 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
       const endpoint = productId ? `/api/products/${productId}/sync-s3` : '/api/products/sync-s3';
       const res = await fetch(endpoint, { method: 'POST' });
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
+        const errData = await parseJsonSafe<any>(res, {});
         throw new Error(errData.message || `Server returned ${res.status}`);
       }
-      const data = await res.json();
+      const data = await parseJsonOrThrow<any>(res, 'Failed to sync catalog to S3');
       if (productId) {
         setSuccessMessage(`Product data inserted into AWS S3 bucket: products/${productId}/product_${productId}.json`);
       } else {
@@ -169,11 +170,8 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
     try {
       const res = await fetch('/api/media/s3-config');
       if (res.ok) {
-        const contentType = res.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
-          const data = await res.json();
-          setS3Config(data);
-        }
+        const data = await parseJsonOrNull(res);
+        if (data) setS3Config(data);
       }
     } catch (err) {
       console.warn('Could not fetch S3 config:', err);
@@ -187,11 +185,8 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
     try {
       const res = await fetch(`/api/products/${productId}/media`);
       if (res.ok) {
-        const contentType = res.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
-          const data = await res.json();
-          setMediaList(data.items || []);
-        }
+        const data = await parseJsonOrNull<any>(res);
+        if (data) setMediaList(data.items || []);
       }
     } catch (err) {
       console.warn('Could not fetch product media:', err);
@@ -258,14 +253,14 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
         });
 
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
+          const errData = await parseJsonSafe<any>(res, {});
           if (res.status === 413) {
             throw new Error(errData.message || 'File payload exceeds the maximum server size limit. Please choose a smaller file.');
           }
           throw new Error(errData.message || errData.error || `Server returned ${res.status}`);
         }
 
-        const data = await res.json();
+        const data = await parseJsonOrThrow<any>(res, 'Media upload returned invalid response');
         if (data.success && data.media) {
           uploadedItems.push(data.media);
           setSuccessMessage(

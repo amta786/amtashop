@@ -8,6 +8,7 @@ import { useApp } from '../context/AppContext';
 import { Product, Address, Coupon, Order } from '../types';
 import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft, Cpu, Zap, Sparkles, Plus, QrCode, Smartphone, CheckCircle2, AlertCircle, Info, Copy, Check } from 'lucide-react';
 import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '../services/googleSheets.service';
+import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 
 export const CheckoutModal: React.FC = () => {
   const {
@@ -85,7 +86,7 @@ export const CheckoutModal: React.FC = () => {
   // Fetch NVIDIA Vultr AI Cart Intelligence once product metadata is ready
   useEffect(() => {
     if (cart.length === 0) return;
-    const controller = new AbortController();
+    let cancelled = false;
     setAiCartLoading(true);
 
     const itemNames = cart.map(i => {
@@ -98,22 +99,23 @@ export const CheckoutModal: React.FC = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         prompt: `Analyze customer cart during purchase: Items = [${itemNames.join(', ')}]. Provide brief 2-sentence optimization advice on why this combination is great, and suggest 1 complementary accessory to add.`
-      }),
-      signal: controller.signal
+      })
     })
-      .then(res => res.ok ? res.json() : null)
+      .then(res => res.ok ? parseJsonOrNull(res) : null)
       .then(data => {
-        if (!controller.signal.aborted && data) setAiCartAdvice(data);
+        if (!cancelled && data) setAiCartAdvice(data);
       })
       .catch(err => {
-        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        if (cancelled) return;
         console.warn('Vultr cart advice skipped:', err?.message || err);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setAiCartLoading(false);
+        if (!cancelled) setAiCartLoading(false);
       });
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, [cart]);
 
   // Check Google connection status on mount
@@ -126,19 +128,19 @@ export const CheckoutModal: React.FC = () => {
   // Load active metadata
   useEffect(() => {
     if (cart.length === 0) return;
-    const controller = new AbortController();
+    let cancelled = false;
 
     // Load products
     const ids: string[] = Array.from(new Set<string>(cart.map(i => String(i.productId))));
     Promise.all(
       ids.map(id =>
-        fetch(`/api/products/${encodeURIComponent(id)}`, { signal: controller.signal })
-          .then(res => res.ok ? res.json() : null)
+        fetch(`/api/products/${encodeURIComponent(id)}`, { cache: 'no-store' })
+          .then(res => res.ok ? parseJsonOrNull<Product>(res) : null)
           .catch(() => null)
       )
     )
       .then((prods: (Product | null)[]) => {
-        if (controller.signal.aborted) return;
+        if (cancelled) return;
         const prodMap: Record<string, Product> = {};
         prods.forEach(p => {
           if (p && p.id) prodMap[p.id] = p;
@@ -146,7 +148,7 @@ export const CheckoutModal: React.FC = () => {
         setProducts(prodMap);
       })
       .catch(e => {
-        if (controller.signal.aborted || e?.name === 'AbortError') return;
+        if (cancelled) return;
         console.warn('Failed to load checkout product metadata:', e);
       });
 
@@ -160,13 +162,15 @@ export const CheckoutModal: React.FC = () => {
       }
     }
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, [cart]);
 
   // Fetch Envia Multi-Carrier Shipping Rates
   useEffect(() => {
     if (cart.length === 0) return;
-    const controller = new AbortController();
+    let cancelled = false;
     const weightSum = Math.max(0.4, cart.reduce((sum, item) => sum + (item.quantity * 0.45), 0));
     setEnviaRatesLoading(true);
 
@@ -178,12 +182,11 @@ export const CheckoutModal: React.FC = () => {
         weightKg: weightSum,
         declaredValue: Math.max(10, subtotal || 50),
         currency: 'USD',
-      }),
-      signal: controller.signal
+      })
     })
-      .then(res => res.ok ? res.json() : null)
+      .then(res => res.ok ? parseJsonOrNull(res) : null)
       .then(data => {
-        if (controller.signal.aborted || !data) return;
+        if (cancelled || !data) return;
         const rates = Array.isArray(data?.rates) ? data.rates : [];
         setEnviaRates(rates);
         if (rates.length > 0) {
@@ -196,14 +199,16 @@ export const CheckoutModal: React.FC = () => {
         }
       })
       .catch(e => {
-        if (controller.signal.aborted || e?.name === 'AbortError') return;
+        if (cancelled) return;
         console.warn('Envia rates fetch notice:', e?.message || e);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setEnviaRatesLoading(false);
+        if (!cancelled) setEnviaRatesLoading(false);
       });
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, [step, shippingAddress.state, shippingAddress.postalCode, shippingAddress.country, cart.length]);
 
   // Financial Summary Breakdown
@@ -345,7 +350,7 @@ export const CheckoutModal: React.FC = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(requestBody)
         });
-        data = await verifyRes.json().catch(() => ({}));
+        data = await parseJsonSafe<any>(verifyRes, {});
       } catch (networkErr: any) {
         console.warn('[CheckoutVerify] Network error during signature verification attempt:', {
           attempt,
@@ -479,11 +484,11 @@ export const CheckoutModal: React.FC = () => {
       });
 
       if (!createRes.ok) {
-        const data = await createRes.json();
+        const data = await parseJsonSafe<any>(createRes, {});
         throw new Error(data.message || 'Payment Order initialization failed');
       }
 
-      const { orderId, paymentOrder } = await createRes.json();
+      const { orderId, paymentOrder } = await parseJsonOrThrow<any>(createRes, 'Payment Order initialization failed');
       createdOrderId = orderId;
 
       // 2. Check if payment failure was explicitly requested or simulated

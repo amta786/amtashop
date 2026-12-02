@@ -9,6 +9,7 @@ import { Product, Review } from '../types';
 import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, VideoOff, Cpu, Zap, Sparkles, CheckCircle2, PhoneCall, Radio, ArrowLeftRight, Bell, BellRing, TrendingDown, DollarSign, Mail, AlertCircle, Trash2, Sliders, X, Share2, Copy, Check, Link, ExternalLink, Film } from 'lucide-react';
 import { PriceComparisonAgent } from './PriceComparisonAgent';
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
+import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 
 const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
 
@@ -46,19 +47,19 @@ export const ProductDetails: React.FC = () => {
   useEffect(() => {
     if (!product?.id) return;
     const sellerId = product.sellerId || 'user_seller';
-    const controller = new AbortController();
+    let cancelled = false;
 
     const checkPresence = () => {
-      if (controller.signal.aborted) return;
-      fetch(`/api/seller/presence?sellerId=${encodeURIComponent(sellerId)}`, { signal: controller.signal })
-        .then(res => res.ok ? res.json() : { isReadyForCall: false })
+      if (cancelled) return;
+      fetch(`/api/seller/presence?sellerId=${encodeURIComponent(sellerId)}`)
+        .then(res => res.ok ? parseJsonSafe(res, { isReadyForCall: false }) : { isReadyForCall: false })
         .then(data => {
-          if (!controller.signal.aborted && typeof data.isReadyForCall === 'boolean') {
+          if (!cancelled && typeof data.isReadyForCall === 'boolean') {
             setIsSellerReadyForCall(data.isReadyForCall);
           }
         })
         .catch(err => {
-          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          if (cancelled) return;
           console.warn('Seller presence check skipped:', err?.message || err);
         });
     };
@@ -66,7 +67,7 @@ export const ProductDetails: React.FC = () => {
     checkPresence();
     const interval = setInterval(checkPresence, 3000);
     return () => {
-      controller.abort();
+      cancelled = true;
       clearInterval(interval);
     };
   }, [product?.id, product?.sellerId]);
@@ -114,8 +115,8 @@ export const ProductDetails: React.FC = () => {
       });
 
       if (res.ok) {
-        const data = await res.json();
-        setCurrentCallSessionId(data.id);
+        const data = await parseJsonOrNull<any>(res);
+        if (data?.id) setCurrentCallSessionId(data.id);
       }
     } catch (err) {
       console.warn('Call request initiation note:', err);
@@ -206,34 +207,33 @@ export const ProductDetails: React.FC = () => {
 
   useEffect(() => {
     if (!selectedProductId) return;
-    const controller = new AbortController();
+    let cancelled = false;
     setVultrSummaryLoading(true);
 
     const fetchSummaryWithRetry = async (attempts = 3, delayMs = 500) => {
       for (let i = 0; i < attempts; i++) {
-        if (controller.signal.aborted) return;
+        if (cancelled) return;
         try {
           const res = await fetch('/api/vultr-inference/review-summary', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ productId: selectedProductId }),
-            signal: controller.signal
+            body: JSON.stringify({ productId: selectedProductId })
           });
           if (res.ok) {
-            const data = await res.json();
-            if (!controller.signal.aborted && data) {
+            const data = await parseJsonOrNull<any>(res);
+            if (!cancelled && data) {
               setVultrSummary(data);
             }
           }
-          if (!controller.signal.aborted) {
+          if (!cancelled) {
             setVultrSummaryLoading(false);
           }
           return;
         } catch (err: any) {
-          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          if (cancelled) return;
           if (i === attempts - 1) {
             console.warn('Vultr review summary unavailable after retries:', err?.message || err);
-            if (!controller.signal.aborted) {
+            if (!cancelled) {
               setVultrSummaryLoading(false);
             }
           } else {
@@ -244,58 +244,62 @@ export const ProductDetails: React.FC = () => {
     };
 
     fetchSummaryWithRetry();
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedProductId]);
 
   useEffect(() => {
     if (!selectedProductId) return;
-    const controller = new AbortController();
+    let cancelled = false;
     setLoading(true);
 
-    const fetchProductDetailsWithRetry = async (attempts = 3, delayMs = 500) => {
+    const fetchProductDetailsWithRetry = async (silent = false, attempts = 3, delayMs = 500) => {
       for (let i = 0; i < attempts; i++) {
-        if (controller.signal.aborted) return;
+        if (cancelled) return;
         try {
           const [prodRes, reviewsRes] = await Promise.all([
-            fetch(`/api/products/${encodeURIComponent(selectedProductId)}`, { signal: controller.signal }),
-            fetch(`/api/reviews/${encodeURIComponent(selectedProductId)}`, { signal: controller.signal })
+            fetch(`/api/products/${encodeURIComponent(selectedProductId)}`, { cache: 'no-store' }),
+            fetch(`/api/reviews/${encodeURIComponent(selectedProductId)}`, { cache: 'no-store' })
           ]);
 
           if (prodRes.ok) {
-            const data: Product = await prodRes.json();
-            if (!controller.signal.aborted) {
+            const data = await parseJsonOrNull<Product>(prodRes);
+            if (!cancelled && data) {
               setProduct(data);
-              setActiveImage(data.images?.[0] || FALLBACK_PRODUCT_IMAGE);
-              setViewingVideo(false);
+              if (!silent) {
+                setActiveImage(data.images?.[0] || FALLBACK_PRODUCT_IMAGE);
+                setViewingVideo(false);
 
-              const initialVars: Record<string, string> = {};
-              if (data.variants && data.variants.length > 0) {
-                data.variants.forEach((v) => {
-                  if (v.options && v.options.length > 0) {
-                    initialVars[v.name] = v.options[0];
-                  }
-                });
+                const initialVars: Record<string, string> = {};
+                if (data.variants && data.variants.length > 0) {
+                  data.variants.forEach((v) => {
+                    if (v.options && v.options.length > 0) {
+                      initialVars[v.name] = v.options[0];
+                    }
+                  });
+                }
+                setSelectedVariants(initialVars);
               }
-              setSelectedVariants(initialVars);
             }
           }
 
           if (reviewsRes.ok) {
-            const reviewData: Review[] = await reviewsRes.json();
-            if (!controller.signal.aborted) {
+            const reviewData = await parseJsonSafe<Review[]>(reviewsRes, []);
+            if (!cancelled) {
               setReviews(Array.isArray(reviewData) ? reviewData : []);
             }
           }
 
-          if (!controller.signal.aborted) {
+          if (!cancelled && !silent) {
             setLoading(false);
           }
           return;
         } catch (err: any) {
-          if (controller.signal.aborted || err?.name === 'AbortError') return;
+          if (cancelled) return;
           if (i === attempts - 1) {
             console.warn('Could not load product details after retries:', err?.message || err);
-            if (!controller.signal.aborted) {
+            if (!cancelled && !silent) {
               setLoading(false);
             }
           } else {
@@ -305,8 +309,13 @@ export const ProductDetails: React.FC = () => {
       }
     };
 
-    fetchProductDetailsWithRetry();
-    return () => controller.abort();
+    fetchProductDetailsWithRetry(false);
+    const handleRefresh = () => fetchProductDetailsWithRetry(true);
+    window.addEventListener('refresh-products', handleRefresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('refresh-products', handleRefresh);
+    };
   }, [selectedProductId]);
 
   // Price Drop Alert initializers and handlers
@@ -322,23 +331,23 @@ export const ProductDetails: React.FC = () => {
     setPriceAlertTarget(Math.round(curPrice * 0.9 * 100) / 100);
 
     if (!priceAlertEmail) return;
-    const controller = new AbortController();
+    let cancelled = false;
 
-    fetch(`/api/price-drop-alerts?productId=${encodeURIComponent(product.id)}&email=${encodeURIComponent(priceAlertEmail)}`, {
-      signal: controller.signal
-    })
-      .then(res => res.ok ? res.json() : { items: [] })
+    fetch(`/api/price-drop-alerts?productId=${encodeURIComponent(product.id)}&email=${encodeURIComponent(priceAlertEmail)}`)
+      .then(res => res.ok ? parseJsonSafe(res, { items: [] }) : { items: [] })
       .then(data => {
-        if (!controller.signal.aborted) {
+        if (!cancelled) {
           setActivePriceAlerts(data.items || []);
         }
       })
       .catch(err => {
-        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        if (cancelled) return;
         console.warn('Error fetching active price alerts:', err?.message || err);
       });
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, [product?.id, product?.price, product?.discount, priceAlertEmail]);
 
   const handleCreatePriceAlert = async (e: React.FormEvent) => {
@@ -372,14 +381,14 @@ export const ProductDetails: React.FC = () => {
         })
       });
 
-      const data = await res.json();
+      const data = await parseJsonSafe<any>(res, {});
       if (!res.ok) {
         throw new Error(data.message || 'Failed to register price drop alert.');
       }
 
       setPriceAlertSuccess(data.message || 'Price drop alert activated!');
       fetch(`/api/price-drop-alerts?productId=${product.id}&email=${encodeURIComponent(priceAlertEmail)}`)
-        .then(r => r.ok ? r.json() : { items: [] })
+        .then(r => r.ok ? parseJsonSafe(r, { items: [] }) : { items: [] })
         .then(d => setActivePriceAlerts(d.items || []))
         .catch(() => {});
     } catch (err: any) {
@@ -427,8 +436,10 @@ export const ProductDetails: React.FC = () => {
     try {
       const res = await fetch(`/api/reviews/${reviewId}/like`, { method: 'POST' });
       if (res.ok) {
-        const updatedReview = await res.json();
-        setReviews(reviews.map(r => r.id === reviewId ? updatedReview : r));
+        const updatedReview = await parseJsonOrNull<Review>(res);
+        if (updatedReview) {
+          setReviews(reviews.map(r => r.id === reviewId ? updatedReview : r));
+        }
       }
     } catch (e) {
       console.error(e);
@@ -461,7 +472,7 @@ export const ProductDetails: React.FC = () => {
 
       if (!res.ok) throw new Error('Failed to post review');
 
-      const data = await res.json();
+      const data = await parseJsonOrThrow<Review>(res, 'Failed to post review');
       setReviews([data, ...reviews]);
       setReviewTitle('');
       setReviewComment('');

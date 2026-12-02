@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Search, Globe, Sparkles, ExternalLink, AlertCircle, CheckCircle, TrendingDown, TrendingUp, HelpCircle } from 'lucide-react';
 import { Product, PriceComparisonResult } from '../types';
 import { useApp } from '../context/AppContext';
+import { parseJsonOrNull, parseJsonOrThrow } from '../utils/safeJson';
 
 interface PriceComparisonAgentProps {
   product: Product;
@@ -62,11 +63,11 @@ export const PriceComparisonAgent: React.FC<PriceComparisonAgentProps> = ({ prod
       });
 
       if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.message || 'Failed to analyze live web prices.');
+        const errData = await parseJsonOrNull<{ message?: string }>(response);
+        throw new Error(errData?.message || 'Failed to analyze live web prices.');
       }
 
-      const data: PriceComparisonResult = await response.json();
+      const data = await parseJsonOrThrow<PriceComparisonResult>(response, 'Failed to analyze live web prices.');
       setResult(data);
     } catch (err: any) {
       console.error(err);

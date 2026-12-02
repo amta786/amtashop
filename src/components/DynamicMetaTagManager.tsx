@@ -6,6 +6,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
+import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 
 interface DynamicMetaTagManagerProps {
   products?: Product[];
@@ -108,25 +109,22 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
       return;
     }
 
-    // Otherwise fetch product details directly from the API with abort support
-    const controller = new AbortController();
-    fetch(`/api/products/${encodeURIComponent(selectedProductId)}`, { signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw new Error('Product fetch failed');
-        return res.json();
-      })
-      .then((data: Product) => {
-        if (!controller.signal.aborted && data) {
+    // Otherwise fetch product details directly from the API cleanly
+    let cancelled = false;
+    fetch(`/api/products/${encodeURIComponent(selectedProductId)}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? parseJsonOrNull<Product>(res) : null))
+      .then((data: Product | null) => {
+        if (!cancelled && data) {
           setActiveProduct(data);
         }
       })
       .catch((err) => {
-        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        if (cancelled) return;
         console.warn('DynamicMetaTagManager: could not load product for SEO metadata:', err);
       });
 
     return () => {
-      controller.abort();
+      cancelled = true;
     };
   }, [currentView, selectedProductId, products]);
 
@@ -137,11 +135,11 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
       return;
     }
 
-    const controller = new AbortController();
-    fetch('/api/categories', { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : []))
+    let cancelled = false;
+    fetch('/api/categories')
+      .then((res) => (res.ok ? parseJsonSafe<any[]>(res, []) : []))
       .then((categories: any[]) => {
-        if (!controller.signal.aborted && Array.isArray(categories)) {
+        if (!cancelled && Array.isArray(categories)) {
           const match = categories.find(
             (c) => c.name.toLowerCase() === selectedCategory.toLowerCase() || c.slug === selectedCategory.toLowerCase()
           );
@@ -153,7 +151,7 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
       .catch(() => {});
 
     return () => {
-      controller.abort();
+      cancelled = true;
     };
   }, [selectedCategory]);
 

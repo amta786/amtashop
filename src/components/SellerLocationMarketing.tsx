@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { MapPin, Radio, Users, Send, Sparkles, Phone, MessageSquare, Check, ArrowRight, Compass, Shield, ShoppingBag, Info, Heart } from 'lucide-react';
 import { Product } from '../types';
 import { useApp } from '../context/AppContext';
+import { parseJsonOrThrow } from '../utils/safeJson';
 
 interface NearbyLead {
   id: string;
@@ -107,8 +108,8 @@ export const SellerLocationMarketing: React.FC<SellerLocationMarketingProps> = (
         })
       });
 
-      const data = await response.json();
-      setDraftMessage(data.message);
+      const data = await parseJsonOrThrow<{ message?: string }>(response, 'Failed to generate marketing copy');
+      setDraftMessage(data.message || '');
       addLog(`AI Campaign Draft compiled successfully for ${selectedLead.name}`, 'success');
     } catch (err) {
       console.error(err);

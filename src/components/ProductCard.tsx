@@ -26,6 +26,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
   const isStarred = wishlist.includes(product.id);
   const isCompared = compareList.includes(product.id);
   const finalPrice = product.price * (1 - product.discount / 100);
+  const createdMs = product.createdAt ? new Date(product.createdAt).getTime() : 0;
+  const isNewProduct = Number.isFinite(createdMs) && createdMs > 0 && (Date.now() - createdMs) < 7 * 24 * 60 * 60 * 1000;
 
   const handleAddToCartClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -71,13 +73,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
           loading="lazy"
         />
 
-        {/* Promo Discount Tag */}
-        {product.discount > 0 && (
-          <div className="absolute top-3 left-3 bg-red-500 text-white text-[10px] font-black px-2 py-1 rounded-md flex items-center gap-0.5 shadow-sm">
-            <Percent className="h-2.5 w-2.5" />
-            <span>{product.discount}% OFF</span>
-          </div>
-        )}
+        {/* Promo Discount & New Arrival Tags */}
+        <div className="absolute top-3 left-3 flex flex-col items-start gap-1">
+          {isNewProduct && (
+            <div className="bg-emerald-600 text-white text-[10px] font-black px-2 py-0.5 rounded-md shadow-sm tracking-wider uppercase font-mono">
+              NEW
+            </div>
+          )}
+          {product.discount > 0 && (
+            <div className="bg-red-500 text-white text-[10px] font-black px-2 py-1 rounded-md flex items-center gap-0.5 shadow-sm">
+              <Percent className="h-2.5 w-2.5" />
+              <span>{product.discount}% OFF</span>
+            </div>
+          )}
+        </div>
 
         {/* Action Badges on Top Right */}
         <div className="absolute top-3 right-3 flex items-center gap-1.5">

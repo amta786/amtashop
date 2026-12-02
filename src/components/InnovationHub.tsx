@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { 
@@ -15,6 +15,7 @@ import {
   Cpu, Zap, Server, Sliders, Film
 } from 'lucide-react';
 import { OmniVideoGenerator } from './OmniVideoGenerator';
+import { parseJsonOrNull, parseJsonOrThrow } from '../utils/safeJson';
 
 export const InnovationHub: React.FC = () => {
   const { 
@@ -43,37 +44,47 @@ export const InnovationHub: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
 
-  // Load products for local dropdowns, recommendations, comparison
-  useEffect(() => {
-    const controller = new AbortController();
-
-    const loadProducts = async (attempts = 3, delayMs = 500) => {
-      for (let i = 0; i < attempts; i++) {
-        if (controller.signal.aborted) return;
-        try {
-          const res = await fetch('/api/products?limit=50', { signal: controller.signal });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
-          if (!controller.signal.aborted) {
-            setProducts(data.items || []);
-            setLoadingProducts(false);
-          }
-          return;
-        } catch (err: any) {
-          if (controller.signal.aborted || err?.name === 'AbortError') return;
-          if (i === attempts - 1) {
-            console.warn('Could not load products for Innovation Hub after retries:', err?.message || err);
-            if (!controller.signal.aborted) setLoadingProducts(false);
-          } else {
-            await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
-          }
+  const loadProducts = useCallback(async (isCancelled?: () => boolean, attempts = 3, delayMs = 500) => {
+    for (let i = 0; i < attempts; i++) {
+      if (isCancelled?.()) return;
+      try {
+        const res = await fetch('/api/products?limit=500&sortBy=newest', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await parseJsonOrNull<{ items?: Product[] }>(res);
+        if (!data) throw new Error('Invalid JSON response');
+        if (!isCancelled?.()) {
+          setProducts(data.items || []);
+          setLoadingProducts(false);
+        }
+        return;
+      } catch (err: any) {
+        if (isCancelled?.()) return;
+        if (i === attempts - 1) {
+          console.warn('Could not load products for Innovation Hub after retries:', err?.message || err);
+          if (!isCancelled?.()) setLoadingProducts(false);
+        } else {
+          await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
         }
       }
-    };
-
-    loadProducts();
-    return () => controller.abort();
+    }
   }, []);
+
+  // Load products for local dropdowns, recommendations, comparison on mount, view entry, and user switch
+  useEffect(() => {
+    if (currentView !== 'copilot' && products.length > 0) return;
+    let cancelled = false;
+    loadProducts(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentView, user?.id, loadProducts]);
+
+  // Live refresh when sellers add/edit/delete products or stock updates
+  useEffect(() => {
+    const handleRefresh = () => loadProducts();
+    window.addEventListener('refresh-products', handleRefresh);
+    return () => window.removeEventListener('refresh-products', handleRefresh);
+  }, [loadProducts]);
 
   // Tabs structure
   const categories = [
@@ -143,17 +154,19 @@ export const InnovationHub: React.FC = () => {
   const [vultrBundleLoading, setVultrBundleLoading] = useState(false);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/vultr-inference/status', { signal: controller.signal })
-      .then(res => res.ok ? res.json() : null)
+    let cancelled = false;
+    fetch('/api/vultr-inference/status')
+      .then(res => (res.ok ? parseJsonOrNull(res) : null))
       .then(data => {
-        if (!controller.signal.aborted && data) setVultrStatus(data);
+        if (!cancelled && data) setVultrStatus(data);
       })
       .catch(err => {
-        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        if (cancelled) return;
         console.warn('Vultr status check skipped:', err?.message || err);
       });
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleRunVultrInference = async (promptText?: string) => {
@@ -170,7 +183,7 @@ export const InnovationHub: React.FC = () => {
           model: vultrModel
         })
       });
-      const data = await res.json();
+      const data = await parseJsonOrThrow<{ reply?: string }>(res, 'Vultr inference unavailable');
       setVultrOutput(data.reply || 'No response returned.');
     } catch (err) {
       console.error('Vultr inference error:', err);
@@ -191,8 +204,8 @@ export const InnovationHub: React.FC = () => {
           budget: Number(vultrBudget) || 250
         })
       });
-      const data = await res.json();
-      setVultrBundle(data);
+      const data = await parseJsonOrNull(res);
+      if (data) setVultrBundle(data);
     } catch (err) {
       console.error('Vultr bundle error:', err);
     } finally {
@@ -230,8 +243,8 @@ export const InnovationHub: React.FC = () => {
           chatHistory: chatHistory.slice(-6) // Send recent context
         })
       });
-      const data = await response.json();
-      setChatHistory(prev => [...prev, { role: 'model', content: data.message }]);
+      const data = await parseJsonOrThrow<{ message?: string }>(response, 'Copilot unavailable');
+      setChatHistory(prev => [...prev, { role: 'model', content: data.message || "I'm ready to help you shop!" }]);
     } catch (err) {
       console.error('Chat error:', err);
       setChatHistory(prev => [...prev, { role: 'model', content: "It seems my digital connection is fluttering, but I'm here. You can explore the direct departments or play with our smart tools below!" }]);
@@ -311,8 +324,8 @@ export const InnovationHub: React.FC = () => {
   const [loadingSummary, setLoadingSummary] = useState(false);
 
   useEffect(() => {
-    if (products.length > 0 && !summaryProduct) {
-      setSummaryProduct(products[0]);
+    if (products.length > 0) {
+      setSummaryProduct((prev) => (prev ? products.find(p => p.id === prev.id) || products[0] : products[0]));
     }
   }, [products]);
 
@@ -332,10 +345,12 @@ export const InnovationHub: React.FC = () => {
           product: summaryProduct
         })
       });
-      const data = await res.json();
-      setReviewSummary(data.summary);
-      setSummaryPros(data.pros || []);
-      setSummaryCons(data.cons || []);
+      const data = await parseJsonOrNull<{ summary?: string; pros?: string[]; cons?: string[] }>(res);
+      if (data) {
+        setReviewSummary(data.summary || null);
+        setSummaryPros(data.pros || []);
+        setSummaryCons(data.cons || []);
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -351,8 +366,8 @@ export const InnovationHub: React.FC = () => {
 
   useEffect(() => {
     if (products.length > 1) {
-      if (!compareA) setCompareA(products[0]);
-      if (!compareB) setCompareB(products[1]);
+      setCompareA((prev) => (prev ? products.find(p => p.id === prev.id) || products[0] : products[0]));
+      setCompareB((prev) => (prev ? products.find(p => p.id === prev.id) || products[1] : products[1]));
     }
   }, [products]);
 
@@ -370,8 +385,8 @@ export const InnovationHub: React.FC = () => {
           productsToCompare: [compareA, compareB]
         })
       });
-      const data = await res.json();
-      setCompareVerdict(data.verdict);
+      const data = await parseJsonOrThrow<{ verdict?: string }>(res, 'Comparison unavailable');
+      setCompareVerdict(data.verdict || null);
     } catch (err) {
       console.error(err);
       setCompareVerdict("Both products represent high-end craft within their specific budgets.");
@@ -394,7 +409,7 @@ export const InnovationHub: React.FC = () => {
 
   useEffect(() => {
     if (products.length > 0) {
-      setLiveShowcaseProduct(products[0]); // SonicWave Headphones
+      setLiveShowcaseProduct((prev) => (prev ? products.find(p => p.id === prev.id) || products[0] : products[0]));
     }
   }, [products]);
 
@@ -856,8 +871,8 @@ export const InnovationHub: React.FC = () => {
   const [copiedRef, setCopiedRef] = useState(false);
 
   useEffect(() => {
-    if (products.length > 0 && !referralProduct) {
-      setReferralProduct(products[0]);
+    if (products.length > 0) {
+      setReferralProduct((prev) => (prev ? products.find(p => p.id === prev.id) || products[0] : products[0]));
     }
   }, [products]);
 
@@ -1165,7 +1180,7 @@ export const InnovationHub: React.FC = () => {
                         onClick={() => {
                           vultrBundle.recommendedProductIds?.forEach((pid: string) => {
                             const p = products.find(prod => prod.id === pid);
-                            if (p) addToCart(p);
+                            if (p) addToCart(p.id, {}, 1, undefined, p);
                           });
                         }}
                         className="w-full py-2 bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-white text-white dark:text-neutral-900 font-bold rounded-lg text-xs cursor-pointer flex items-center justify-center gap-1.5 transition"
@@ -1707,7 +1722,14 @@ export const InnovationHub: React.FC = () => {
                   {activeLiveShowcaseProduct && (
                     <div className="z-10 bg-neutral-900/90 backdrop-blur border border-white/10 p-2.5 rounded-xl flex items-center justify-between gap-3 shadow-lg">
                       <div className="flex items-center gap-2">
-                        <img src={activeLiveShowcaseProduct.images[0]} alt={activeLiveShowcaseProduct.name} className="h-10 w-10 rounded-lg object-cover bg-neutral-800" />
+                        <img
+                          src={activeLiveShowcaseProduct.images?.[0] || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80'}
+                          alt={activeLiveShowcaseProduct.name}
+                          onError={(e) => {
+                            e.currentTarget.src = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+                          }}
+                          className="h-10 w-10 rounded-lg object-cover bg-neutral-800"
+                        />
                         <div className="min-w-0">
                           <p className="text-[10px] font-bold text-white truncate max-w-[120px]">{activeLiveShowcaseProduct.name}</p>
                           <p className="text-[10px] text-amber-400 font-bold mt-0.5">{formatPrice(activeLiveShowcaseProduct.price)}</p>

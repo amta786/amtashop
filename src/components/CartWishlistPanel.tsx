@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, Coupon } from '../types';
 import { X, Trash2, ArrowRight, Tag, Heart, ShoppingBag, Percent, RefreshCw, Sparkles, ShoppingCart, Check } from 'lucide-react';
+import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 
 interface CartWishlistPanelProps {
   isOpen: boolean;
@@ -53,30 +54,39 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
     ]));
 
     if (ids.length === 0) return;
-    const controller = new AbortController();
+    let cancelled = false;
 
-    Promise.all(
-      ids.map(id =>
-        fetch(`/api/products/${encodeURIComponent(id)}`, { signal: controller.signal })
-          .then(res => res.ok ? res.json() : null)
-          .catch(() => null)
+    const fetchMetadata = () => {
+      if (cancelled) return;
+      Promise.all(
+        ids.map(id =>
+          fetch(`/api/products/${encodeURIComponent(id)}`, { cache: 'no-store' })
+            .then(res => res.ok ? parseJsonOrNull<Product>(res) : null)
+            .catch(() => null)
+        )
       )
-    )
-      .then((prods: (Product | null)[]) => {
-        if (controller.signal.aborted) return;
-        const prodMap: Record<string, Product> = {};
-        prods.forEach(p => {
-          if (p && p.id) prodMap[p.id] = p;
+        .then((prods: (Product | null)[]) => {
+          if (cancelled) return;
+          const prodMap: Record<string, Product> = {};
+          prods.forEach(p => {
+            if (p && p.id) prodMap[p.id] = p;
+          });
+          setProducts(prev => ({ ...prev, ...prodMap }));
+        })
+        .catch(e => {
+          if (cancelled) return;
+          console.warn('Error loading panel product metadata:', e);
         });
-        setProducts(prev => ({ ...prev, ...prodMap }));
-      })
-      .catch(e => {
-        if (controller.signal.aborted || e?.name === 'AbortError') return;
-        console.warn('Error loading panel product metadata:', e);
-      });
+    };
 
-    return () => controller.abort();
-  }, [cart, savedForLater, wishlist]);
+    fetchMetadata();
+    window.addEventListener('refresh-products', fetchMetadata);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('refresh-products', fetchMetadata);
+    };
+  }, [cart, savedForLater, wishlist, isOpen]);
 
   if (!isOpen) return null;
 
@@ -113,11 +123,11 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
     try {
       const res = await fetch(`/api/coupons/validate?code=${couponCode}&subtotal=${subtotal}`);
       if (!res.ok) {
-        const data = await res.json();
+        const data = await parseJsonSafe<any>(res, {});
         throw new Error(data.message || 'Coupon code invalid');
       }
 
-      const { coupon } = await res.json();
+      const { coupon } = await parseJsonOrThrow<any>(res, 'Coupon validation failed');
       setAppliedCoupon(coupon);
       setCouponSuccess(`Promo code "${coupon.code}" successfully applied!`);
     } catch (err: any) {
