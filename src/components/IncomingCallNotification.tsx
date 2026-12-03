@@ -3,6 +3,7 @@ import { Video, PhoneCall, PhoneOff, Check, X, Bell, ShieldCheck, Sparkles, Volu
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 import { useApp } from '../context/AppContext';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
+import { normalizeSellerId } from '../utils/seller';
 
 export interface VideoCallSession {
   id: string;
@@ -85,28 +86,30 @@ export const IncomingCallNotification: React.FC = () => {
     }
   };
 
-  // Poll for incoming call requests targeting the seller
+  // Poll for incoming call requests targeting ONLY the logged-in seller who added the product
   useEffect(() => {
+    if (user?.role !== 'seller' || !user?.id) {
+      stopRingtone();
+      setPendingCalls([]);
+      return;
+    }
+
     let isMounted = true;
+    const currentSellerId = normalizeSellerId(user.id);
 
     const fetchPendingCalls = async () => {
       try {
-        const res = await fetch('/api/livekit/calls?status=requested');
+        const res = await fetch(`/api/livekit/calls?status=requested&sellerId=${encodeURIComponent(currentSellerId)}`);
         if (res.ok) {
           const calls: VideoCallSession[] = await parseJsonSafe<VideoCallSession[]>(res, []);
           if (isMounted) {
-            // Get current guest or logged-in user ID
-            const currentUserId = user?.id || localStorage.getItem('eco_guest_customer_id');
-            const isSellerRoleOrView = currentView === 'seller' || user?.role === 'seller' || user?.role === 'admin';
-
-            // Filter out calls where current user is the customer who requested it
-            // Only show calls to users in seller view, seller role, or non-matching customer ID
+            // Only show calls specifically routed to this product's owning seller (never self-calls or other sellers' calls)
             const newPending = calls.filter(c => {
               if (dismissedCallIds.includes(c.id)) return false;
-              if (c.customerId && currentUserId && c.customerId === currentUserId) return false;
-              return isSellerRoleOrView;
+              if (c.customerId && c.customerId === user.id) return false;
+              return normalizeSellerId(c.sellerId) === currentSellerId;
             });
-            
+
             setPendingCalls(prev => {
               const prevJson = JSON.stringify(prev);
               const newJson = JSON.stringify(newPending);
@@ -147,6 +150,9 @@ export const IncomingCallNotification: React.FC = () => {
   }, [dismissedCallIds, activeCallToAnswer, isMuted, user, currentView]);
 
   const handleAcceptCall = async (call: VideoCallSession) => {
+    if (user?.role !== 'seller' || !user?.id || normalizeSellerId(call.sellerId) !== normalizeSellerId(user.id)) {
+      return;
+    }
     stopRingtone();
     setActiveCallProduct(null);
     if (call.productId) {
@@ -159,11 +165,14 @@ export const IncomingCallNotification: React.FC = () => {
     }
 
     try {
-      await fetch(`/api/livekit/calls/${call.id}`, {
+      const res = await fetch(`/api/livekit/calls/${call.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'active' })
+        body: JSON.stringify({ status: 'active', actorId: user.id })
       });
+      if (!res.ok) {
+        return;
+      }
     } catch (e) {
       console.warn('Accept call error:', e);
     }
@@ -175,12 +184,15 @@ export const IncomingCallNotification: React.FC = () => {
   };
 
   const handleDeclineCall = async (call: VideoCallSession) => {
+    if (user?.role !== 'seller' || !user?.id || normalizeSellerId(call.sellerId) !== normalizeSellerId(user.id)) {
+      return;
+    }
     stopRingtone();
     try {
       await fetch(`/api/livekit/calls/${call.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'declined' })
+        body: JSON.stringify({ status: 'declined', actorId: user.id })
       });
     } catch (e) {
       console.warn('Decline call error:', e);

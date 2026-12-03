@@ -25,10 +25,16 @@ import {
   LayoutGrid,
   UserCheck,
   RefreshCw,
-  Radio
+  Radio,
+  Circle,
+  Square,
+  Mail,
+  Film,
+  Loader2
 } from 'lucide-react';
 import { Product, User } from '../types';
 import { parseJsonOrNull } from '../utils/safeJson';
+import { CallRecordingsPanel, VideoCallRecording } from './CallRecordingsPanel';
 
 interface LiveKitVideoCallModalProps {
   isOpen: boolean;
@@ -98,8 +104,18 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
   const [expandedView, setExpandedView] = useState(false);
   const [showProductSidebar, setShowProductSidebar] = useState(false);
   const [showChatSidebar, setShowChatSidebar] = useState(false);
+  const [showRecordingsSidebar, setShowRecordingsSidebar] = useState(false);
   const [cameraMode, setCameraMode] = useState<'webcam' | 'virtual' | 'screen'>('webcam');
   const [cameraNotice, setCameraNotice] = useState<string | null>(null);
+
+  // Temporary Call Recording States
+  const [isRecording, setIsRecording] = useState(false);
+  const [remoteRecordingBy, setRemoteRecordingBy] = useState<string | null>(null);
+  const [recordingDurationSec, setRecordingDurationSec] = useState(0);
+  const [isSavingRecording, setIsSavingRecording] = useState(false);
+  const [retentionHours, setRetentionHours] = useState<number>(24);
+  const [savedRecordings, setSavedRecordings] = useState<VideoCallRecording[]>([]);
+  const [recordingNotice, setRecordingNotice] = useState<string | null>(null);
 
   // Remote peer presence & media state
   const [remotePeer, setRemotePeer] = useState<RemotePeerInfo | null>(null);
@@ -136,6 +152,16 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
   const cameraActiveRef = useRef<boolean>(true);
   const screenSharingRef = useRef<boolean>(false);
   const remoteMutedRef = useRef<boolean>(false);
+
+  // Recording refs
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordingDrawIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordingAudioCtxRef = useRef<AudioContext | null>(null);
+  const recordingCompositeStreamRef = useRef<MediaStream | null>(null);
+  const recordingDurationRef = useRef<number>(0);
+  const recordingMimeTypeRef = useRef<string>('video/webm');
 
   useEffect(() => {
     micActiveRef.current = micActive;
@@ -215,7 +241,41 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
     }
   }, []);
 
+  const stopRecordingCaptureResources = useCallback(() => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (recordingDrawIntervalRef.current) {
+      clearInterval(recordingDrawIntervalRef.current);
+      recordingDrawIntervalRef.current = null;
+    }
+    if (recordingCompositeStreamRef.current) {
+      recordingCompositeStreamRef.current.getTracks().forEach((t) => {
+        try { t.stop(); } catch {}
+      });
+      recordingCompositeStreamRef.current = null;
+    }
+    if (recordingAudioCtxRef.current) {
+      try { recordingAudioCtxRef.current.close(); } catch {}
+      recordingAudioCtxRef.current = null;
+    }
+  }, []);
+
   const cleanupCallResources = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.onstop = null;
+        mediaRecorderRef.current.stop();
+      } catch {}
+    }
+    mediaRecorderRef.current = null;
+    recordedChunksRef.current = [];
+    stopRecordingCaptureResources();
+    setIsRecording(false);
+    setRemoteRecordingBy(null);
+    setRecordingDurationSec(0);
+
     if (wsRef.current) {
       try {
         if (wsRef.current.readyState === WebSocket.OPEN) {
@@ -231,7 +291,7 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
     setRemotePeer(null);
     setConnectedUsers(1);
     setRtcState('closed');
-  }, [closePeerConnection, stopMediaStream]);
+  }, [closePeerConnection, stopMediaStream, stopRecordingCaptureResources]);
 
   // Generate virtual video canvas stream when hardware camera is busy or blocked
   const createFallbackVideoStream = useCallback((titleName: string, subtitleLabel: string) => {
@@ -598,6 +658,10 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
     setRtcState('connecting');
 
     const participantName = currentUser?.name || (role === 'seller' ? 'Verified Seller Host' : 'Valued Customer');
+    const participantId =
+      role === 'seller'
+        ? (currentUser?.id || '')
+        : (currentUser?.id || (typeof window !== 'undefined' ? localStorage.getItem('eco_guest_customer_id') || '' : ''));
 
     const connectSignaling = () => {
       const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -611,6 +675,7 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
           type: 'join',
           roomName: targetRoom,
           peerId: myPeerIdRef.current,
+          participantId,
           role,
           name: participantName,
           callId,
@@ -803,8 +868,20 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
           return;
         }
 
+        if (msg.type === 'peer-recording-state') {
+          setRemoteRecordingBy(msg.isRecording ? (msg.byName || (msg.byRole === 'seller' ? 'Seller' : 'Customer')) : null);
+          return;
+        }
+
         if (msg.type === 'call-ended') {
           setCallStatus('ended');
+          closePeerConnection();
+          return;
+        }
+
+        if (msg.type === 'error') {
+          setCameraNotice(msg.message || 'Not authorized to join this private video call.');
+          setCallStatus('declined');
           closePeerConnection();
         }
       };
@@ -817,25 +894,51 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
     };
 
     const initCallSession = async () => {
+      let authorized = true;
       try {
-        await fetch('/api/livekit/token', {
+        const res = await fetch('/api/livekit/token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             roomName: targetRoom,
             participantName,
+            participantId,
+            callId,
             identity: myPeerIdRef.current,
             role,
             productId: product?.id
           })
         });
+        if (!res.ok) {
+          const errData = await parseJsonOrNull<any>(res);
+          authorized = false;
+          if (isMountedRef.current) {
+            setCameraNotice(errData?.message || 'Only the product seller and requesting buyer can join this video call.');
+            setCallStatus('declined');
+          }
+        }
       } catch (err) {
         console.warn('Video call metadata notice:', err);
       } finally {
         if (isMountedRef.current) {
           setLoading(false);
-          connectSignaling();
-          startLocalCamera();
+          if (authorized) {
+            connectSignaling();
+            startLocalCamera();
+            if (participantId) {
+              const recQuery = callId
+                ? `/api/livekit/recordings?actorId=${encodeURIComponent(participantId)}&callId=${encodeURIComponent(callId)}`
+                : `/api/livekit/recordings?actorId=${encodeURIComponent(participantId)}`;
+              fetch(recQuery)
+                .then((r) => (r.ok ? parseJsonOrNull<VideoCallRecording[]>(r) : null))
+                .then((recs) => {
+                  if (isMountedRef.current && Array.isArray(recs)) {
+                    setSavedRecordings(recs);
+                  }
+                })
+                .catch(() => {});
+            }
+          }
         }
       }
     };
@@ -851,18 +954,22 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
       clearInterval(timerInterval);
       cleanupCallResources();
     };
-  }, [isOpen, customRoomName, product?.id, role]);
+  }, [isOpen, customRoomName, product?.id, role, callId, currentUser?.id]);
 
   // Poll REST call status as backup (e.g. if seller explicitly declined from notification banner)
   useEffect(() => {
     if (!isOpen || !activeRoomName) return;
     let active = true;
+    const participantId =
+      role === 'seller'
+        ? (currentUser?.id || '')
+        : (currentUser?.id || (typeof window !== 'undefined' ? localStorage.getItem('eco_guest_customer_id') || '' : ''));
 
     const checkCallStatus = async () => {
       try {
         const queryUrl = callId
-          ? `/api/livekit/calls?callId=${encodeURIComponent(callId)}`
-          : `/api/livekit/calls?roomName=${encodeURIComponent(activeRoomName)}`;
+          ? `/api/livekit/calls?callId=${encodeURIComponent(callId)}&participantId=${encodeURIComponent(participantId)}`
+          : `/api/livekit/calls?roomName=${encodeURIComponent(activeRoomName)}&participantId=${encodeURIComponent(participantId)}`;
         const res = await fetch(queryUrl);
         if (res.ok && active) {
           const calls = await parseJsonOrNull<any[]>(res);
@@ -1035,13 +1142,288 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
     setInputMessage('');
   };
 
+  const getParticipantId = useCallback(() => {
+    return role === 'seller'
+      ? (currentUser?.id || '')
+      : (currentUser?.id || (typeof window !== 'undefined' ? localStorage.getItem('eco_guest_customer_id') || '' : ''));
+  }, [currentUser?.id, role]);
+
+  const startCallRecording = useCallback(async () => {
+    if (isRecording || isSavingRecording) return;
+    if (typeof MediaRecorder === 'undefined') {
+      setRecordingNotice('Video recording is not supported in this browser.');
+      return;
+    }
+    if (callStatus === 'declined' || callStatus === 'ended') {
+      setRecordingNotice('Cannot record after the call has ended.');
+      return;
+    }
+
+    try {
+      setRecordingNotice(null);
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280;
+      canvas.height = 720;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        setRecordingNotice('Unable to initialize recording canvas.');
+        return;
+      }
+
+      const drawTile = (
+        videoEl: HTMLVideoElement | null,
+        hasVideo: boolean,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        label: string
+      ) => {
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(x, y, w, h);
+        if (videoEl && hasVideo && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+          const vw = videoEl.videoWidth;
+          const vh = videoEl.videoHeight;
+          const scale = Math.max(w / vw, h / vh);
+          const sw = w / scale;
+          const sh = h / scale;
+          const sx = (vw - sw) / 2;
+          const sy = (vh - sh) / 2;
+          try {
+            ctx.drawImage(videoEl, sx, sy, sw, sh, x, y, w, h);
+          } catch {}
+        } else {
+          ctx.fillStyle = '#1f2937';
+          ctx.beginPath();
+          ctx.arc(x + w / 2, y + h / 2 - 20, 48, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 34px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText((label || '?').charAt(0).toUpperCase(), x + w / 2, y + h / 2 - 8);
+        }
+
+        ctx.fillStyle = 'rgba(0,0,0,0.68)';
+        ctx.fillRect(x + 12, y + h - 42, Math.min(w - 24, 340), 30);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 15px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(label, x + 22, y + h - 22);
+      };
+
+      const renderCompositeFrame = () => {
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, 1280, 720);
+
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(32, 34, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f4f4f5';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`REC • ${product?.name || '1-on-1 Consultation'}`, 48, 40);
+        ctx.fillStyle = '#a1a1aa';
+        ctx.font = '14px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(new Date().toLocaleTimeString(), 1256, 40);
+
+        const localLabel = `You (${role === 'seller' ? 'Seller' : 'Customer'})`;
+        const peerLabel = remotePeerRef.current?.name
+          ? `${remotePeerRef.current.name} (${remotePeerRef.current.role === 'seller' ? 'Seller' : 'Customer'})`
+          : role === 'customer'
+          ? 'Seller Studio'
+          : 'Customer';
+
+        drawTile(
+          remoteVideoRef.current,
+          Boolean(remotePeerRef.current && remoteStreamRef.current && remotePeerRef.current.cameraActive !== false),
+          20,
+          64,
+          610,
+          620,
+          peerLabel
+        );
+        drawTile(
+          localVideoRef.current,
+          Boolean(mediaStreamRef.current && cameraActiveRef.current),
+          650,
+          64,
+          610,
+          620,
+          localLabel
+        );
+      };
+
+      renderCompositeFrame();
+      recordingDrawIntervalRef.current = setInterval(renderCompositeFrame, 66);
+
+      const canvasStream = canvas.captureStream(15);
+      const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
+
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const audioCtx = new AudioCtx();
+          recordingAudioCtxRef.current = audioCtx;
+          const dest = audioCtx.createMediaStreamDestination();
+          let audioSources = 0;
+
+          if (mediaStreamRef.current && mediaStreamRef.current.getAudioTracks().length > 0) {
+            const localAudioOnly = new MediaStream(mediaStreamRef.current.getAudioTracks());
+            audioCtx.createMediaStreamSource(localAudioOnly).connect(dest);
+            audioSources++;
+          }
+          if (remoteStreamRef.current && remoteStreamRef.current.getAudioTracks().length > 0) {
+            const remoteAudioOnly = new MediaStream(remoteStreamRef.current.getAudioTracks());
+            audioCtx.createMediaStreamSource(remoteAudioOnly).connect(dest);
+            audioSources++;
+          }
+          if (audioSources > 0) {
+            dest.stream.getAudioTracks().forEach((t) => tracks.push(t));
+          }
+        }
+      } catch (audioErr) {
+        console.warn('[Recording] Audio mix fallback to video-only:', audioErr);
+      }
+
+      const compositeStream = new MediaStream(tracks);
+      recordingCompositeStreamRef.current = compositeStream;
+
+      const mimeCandidates = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm',
+        'video/mp4'
+      ];
+      const chosenMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+      recordingMimeTypeRef.current = (chosenMime || 'video/webm').split(';')[0];
+
+      const recorder = chosenMime
+        ? new MediaRecorder(compositeStream, { mimeType: chosenMime, videoBitsPerSecond: 1_200_000 })
+        : new MediaRecorder(compositeStream, { videoBitsPerSecond: 1_200_000 });
+
+      recordedChunksRef.current = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          recordedChunksRef.current.push(e.data);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recordingDurationRef.current = 0;
+      setRecordingDurationSec(0);
+      setIsRecording(true);
+      sendSignal({ type: 'recording-state', isRecording: true });
+
+      recordingTimerRef.current = setInterval(() => {
+        recordingDurationRef.current += 1;
+        setRecordingDurationSec((prev) => prev + 1);
+      }, 1000);
+
+      recorder.start(1000);
+    } catch (err: any) {
+      console.error('[Recording] Start failed:', err);
+      stopRecordingCaptureResources();
+      setIsRecording(false);
+      setRecordingNotice(err?.message || 'Unable to start call recording.');
+    }
+  }, [callStatus, isRecording, isSavingRecording, product?.name, role, sendSignal, stopRecordingCaptureResources]);
+
+  const stopCallRecording = useCallback(async (): Promise<VideoCallRecording | null> => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive') {
+      setIsRecording(false);
+      stopRecordingCaptureResources();
+      return null;
+    }
+
+    const durationToSave = Math.max(1, recordingDurationRef.current);
+    const mimeType = recordingMimeTypeRef.current || 'video/webm';
+
+    setIsRecording(false);
+    setIsSavingRecording(true);
+    sendSignal({ type: 'recording-state', isRecording: false });
+
+    const blob = await new Promise<Blob>((resolve) => {
+      recorder.onstop = () => {
+        resolve(new Blob(recordedChunksRef.current, { type: mimeType }));
+      };
+      try {
+        recorder.stop();
+      } catch {
+        resolve(new Blob(recordedChunksRef.current, { type: mimeType }));
+      }
+    });
+
+    mediaRecorderRef.current = null;
+    recordedChunksRef.current = [];
+    stopRecordingCaptureResources();
+
+    if (!blob || blob.size === 0) {
+      setIsSavingRecording(false);
+      setRecordingNotice('Recording captured 0 bytes — try recording for at least 1–2 seconds.');
+      return null;
+    }
+
+    try {
+      const actorId = getParticipantId();
+      const res = await fetch('/api/livekit/recordings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': mimeType,
+          'x-call-id': callId || '',
+          'x-room-name': activeRoomName || '',
+          'x-actor-id': actorId,
+          'x-actor-role': role,
+          'x-duration-sec': String(durationToSave),
+          'x-retention-hours': String(retentionHours)
+        },
+        body: blob
+      });
+
+      const data = await parseJsonOrNull<VideoCallRecording & { message?: string }>(res);
+      if (!res.ok || !data?.id) {
+        if (isMountedRef.current) {
+          setRecordingNotice(data?.message || 'Failed to save temporary call recording.');
+        }
+        return null;
+      }
+
+      if (isMountedRef.current) {
+        setSavedRecordings((prev) => [data, ...prev.filter((r) => r.id !== data.id)]);
+        setShowRecordingsSidebar(true);
+        setShowChatSidebar(false);
+        setShowProductSidebar(false);
+        setRecordingNotice(`Recording saved temporarily for ${retentionHours}h. Send it to Seller or Customer Mail ID from the Recordings panel.`);
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('call-recording-saved', { detail: data }));
+      }
+      return data;
+    } catch (err: any) {
+      if (isMountedRef.current) {
+        setRecordingNotice(err?.message || 'Network error while saving recording.');
+      }
+      return null;
+    } finally {
+      if (isMountedRef.current) {
+        setIsSavingRecording(false);
+      }
+    }
+  }, [activeRoomName, callId, getParticipantId, retentionHours, role, sendSignal, stopRecordingCaptureResources]);
+
   const handleEndCall = async () => {
+    if (isRecording) {
+      await stopCallRecording();
+    }
+    const participantId = getParticipantId();
     sendSignal({ type: 'end-call', callId });
     if (callId) {
       fetch(`/api/livekit/calls/${callId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'ended' })
+        body: JSON.stringify({ status: 'ended', actorId: participantId })
       }).catch(() => {});
     }
     cleanupCallResources();
@@ -1090,12 +1472,14 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
               {callStatus === 'ended'
                 ? 'Call Session Ended'
                 : callStatus === 'declined'
-                ? 'Seller Currently Busy'
+                ? (cameraNotice ? 'Call Access Restricted' : 'Seller Currently Busy')
                 : `Waiting for ${role === 'customer' ? 'Seller' : 'Customer'} to join...`}
             </p>
             {!compact && (
               <p className="text-[11px] text-neutral-400 leading-relaxed">
-                {role === 'customer'
+                {callStatus === 'declined' && cameraNotice
+                  ? cameraNotice
+                  : role === 'customer'
                   ? 'Live invitation sent to the Seller Studio. Their live camera feed will appear here as soon as they answer.'
                   : 'Waiting for the customer to connect to this WebRTC video room.'}
               </p>
@@ -1234,6 +1618,17 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {(isRecording || remoteRecordingBy) && (
+              <div className="px-2.5 py-1 rounded-lg bg-red-600/20 border border-red-500/40 text-red-300 text-[11px] font-bold flex items-center gap-1.5 animate-pulse">
+                <span className="w-2 h-2 rounded-full bg-red-500" />
+                <span>
+                  {isRecording
+                    ? `REC ${formatTime(recordingDurationSec)}`
+                    : `${remoteRecordingBy} Recording`}
+                </span>
+              </div>
+            )}
+
             <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-neutral-800 rounded-lg text-xs font-semibold text-neutral-300 border border-neutral-700">
               <Users className="h-3.5 w-3.5 text-emerald-400" />
               <span>{connectedUsers} Connected</span>
@@ -1257,6 +1652,19 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
           </div>
         </div>
 
+        {recordingNotice && (
+          <div className="px-4 py-1.5 bg-emerald-950/80 border-b border-emerald-800/70 text-emerald-200 text-xs flex items-center justify-between gap-2">
+            <span>{recordingNotice}</span>
+            <button
+              type="button"
+              onClick={() => setRecordingNotice(null)}
+              className="text-emerald-400 hover:text-white text-[11px] font-bold cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {/* CALL STATUS BANNER FOR CUSTOMER & SELLER */}
         {role === 'customer' ? (
           <div className={`px-4 py-2 border-b text-xs font-bold flex items-center justify-between transition-colors ${
@@ -1276,7 +1684,7 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
                   : remotePeer
                   ? `${remoteName} joined the room — establishing video feed...`
                   : callStatus === 'declined'
-                  ? 'Seller is currently occupied. You can leave a message in the call chat.'
+                  ? (cameraNotice || 'Seller is currently occupied. You can leave a message in the call chat.')
                   : 'Ringing Seller Studio... Video call invitation sent to seller.'}
               </span>
             </div>
@@ -1567,8 +1975,82 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5">
+                {/* Temporary Recording Controls */}
+                {!isRecording && (
+                  <select
+                    value={retentionHours}
+                    onChange={(e) => setRetentionHours(Number(e.target.value))}
+                    disabled={isSavingRecording}
+                    title="Temporary storage retention duration"
+                    className="hidden md:block px-2 py-2.5 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-200 text-[11px] font-bold cursor-pointer focus:outline-hidden"
+                  >
+                    <option value={1}>Save 1h</option>
+                    <option value={6}>Save 6h</option>
+                    <option value={24}>Save 24h</option>
+                    <option value={72}>Save 72h</option>
+                  </select>
+                )}
+
                 <button
-                  onClick={() => setShowChatSidebar(!showChatSidebar)}
+                  type="button"
+                  onClick={isRecording ? () => void stopCallRecording() : () => void startCallRecording()}
+                  disabled={isSavingRecording || callStatus === 'declined' || callStatus === 'ended'}
+                  className={`p-3 rounded-xl transition flex items-center gap-1.5 cursor-pointer font-bold text-xs disabled:opacity-50 ${
+                    isRecording
+                      ? 'bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-600/30 animate-pulse'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-white'
+                  }`}
+                  title={isRecording ? 'Stop & Save Temporary Recording' : 'Start Recording Call'}
+                >
+                  {isSavingRecording ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span className="hidden lg:inline">Saving...</span>
+                    </>
+                  ) : isRecording ? (
+                    <>
+                      <Square className="h-4 w-4 fill-current" />
+                      <span className="hidden sm:inline">Stop ({formatTime(recordingDurationSec)})</span>
+                    </>
+                  ) : (
+                    <>
+                      <Circle className="h-4 w-4 text-red-500 fill-red-500" />
+                      <span className="hidden lg:inline">Record</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showRecordingsSidebar;
+                    setShowRecordingsSidebar(next);
+                    if (next) {
+                      setShowChatSidebar(false);
+                      setShowProductSidebar(false);
+                    }
+                  }}
+                  className={`p-3 rounded-xl transition relative flex items-center gap-1.5 cursor-pointer ${
+                    showRecordingsSidebar
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-white'
+                  }`}
+                  title="Saved Recordings & Email Sharing"
+                >
+                  <Mail className="h-5 w-5" />
+                  {savedRecordings.length > 0 && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 bg-emerald-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                      {savedRecordings.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  onClick={() => {
+                    const next = !showChatSidebar;
+                    setShowChatSidebar(next);
+                    if (next) setShowRecordingsSidebar(false);
+                  }}
                   className={`p-3 rounded-xl transition relative flex items-center gap-1.5 cursor-pointer ${
                     showChatSidebar
                       ? 'bg-emerald-600 text-white'
@@ -1586,7 +2068,11 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
 
                 {product && (
                   <button
-                    onClick={() => setShowProductSidebar(!showProductSidebar)}
+                    onClick={() => {
+                      const next = !showProductSidebar;
+                      setShowProductSidebar(next);
+                      if (next) setShowRecordingsSidebar(false);
+                    }}
                     className={`p-3 rounded-xl transition flex items-center gap-1.5 cursor-pointer ${
                       showProductSidebar
                         ? 'bg-amber-600 text-white'
@@ -1611,6 +2097,41 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
             </div>
 
           </div>
+
+          {/* SIDEBAR: TEMPORARY CALL RECORDINGS & EMAIL SHARING */}
+          {showRecordingsSidebar && (
+            <div className="w-full md:w-96 bg-neutral-900 border-l border-neutral-800 flex flex-col shrink-0 h-full overflow-hidden">
+              <div className="p-3 border-b border-neutral-800 flex items-center justify-between">
+                <h4 className="text-xs font-bold text-neutral-200 flex items-center gap-1.5">
+                  <Film className="h-4 w-4 text-emerald-400" />
+                  Temporary Call Recordings ({savedRecordings.length})
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setShowRecordingsSidebar(false)}
+                  className="text-neutral-500 hover:text-white text-xs cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 p-3 overflow-y-auto space-y-3">
+                <CallRecordingsPanel
+                  recordings={savedRecordings}
+                  actorId={getParticipantId()}
+                  defaultRole={role}
+                  defaultEmail={currentUser?.email || ''}
+                  dark={true}
+                  onRecordingUpdated={(updated) => {
+                    setSavedRecordings((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+                  }}
+                  onRecordingDeleted={(deletedId) => {
+                    setSavedRecordings((prev) => prev.filter((r) => r.id !== deletedId));
+                  }}
+                />
+              </div>
+            </div>
+          )}
 
           {/* SIDEBAR: PRODUCT DETAILS & PURCHASING CARD */}
           {showProductSidebar && product && (

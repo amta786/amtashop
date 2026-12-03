@@ -9,7 +9,9 @@ import { Product, Review } from '../types';
 import { Star, ChevronLeft, Heart, ShoppingCart, Truck, ShieldAlert, BadgeCheck, ThumbsUp, MessageSquare, ArrowLeft, Play, Video, VideoOff, Cpu, Zap, Sparkles, CheckCircle2, PhoneCall, Radio, ArrowLeftRight, Bell, BellRing, TrendingDown, DollarSign, Mail, AlertCircle, Trash2, Sliders, X, Share2, Copy, Check, Link, ExternalLink, Film } from 'lucide-react';
 import { PriceComparisonAgent } from './PriceComparisonAgent';
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
+import { CallRecordingsPanel, VideoCallRecording } from './CallRecordingsPanel';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
+import { normalizeSellerId } from '../utils/seller';
 
 const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
 
@@ -43,10 +45,45 @@ export const ProductDetails: React.FC = () => {
   // Seller presence real-time readiness
   const [isSellerReadyForCall, setIsSellerReadyForCall] = useState<boolean>(true);
   const [sellerPresenceNotice, setSellerPresenceNotice] = useState<string | null>(null);
+  const [productRecordings, setProductRecordings] = useState<VideoCallRecording[]>([]);
+
+  const productSellerId = normalizeSellerId(product?.sellerId || 'user_seller');
+  const isProductOwner = Boolean(user?.id && normalizeSellerId(user.id) === productSellerId);
+  const isNonBuyerRole = Boolean(user && (user.role === 'seller' || user.role === 'admin'));
+  const customerActorId =
+    user?.id || (typeof window !== 'undefined' ? localStorage.getItem('eco_guest_customer_id') || '' : '');
+
+  useEffect(() => {
+    if (!product?.id || !customerActorId || isNonBuyerRole) {
+      setProductRecordings([]);
+      return;
+    }
+    let cancelled = false;
+    const loadRecordings = async () => {
+      try {
+        const res = await fetch(
+          `/api/livekit/recordings?actorId=${encodeURIComponent(customerActorId)}&productId=${encodeURIComponent(product.id)}`
+        );
+        if (!cancelled && res.ok) {
+          const data = await parseJsonOrNull<VideoCallRecording[]>(res);
+          if (!cancelled && Array.isArray(data)) {
+            setProductRecordings(data);
+          }
+        }
+      } catch {}
+    };
+    loadRecordings();
+    const onSaved = () => loadRecordings();
+    window.addEventListener('call-recording-saved', onSaved);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('call-recording-saved', onSaved);
+    };
+  }, [product?.id, customerActorId, isNonBuyerRole, isLiveVideoCallOpen]);
 
   useEffect(() => {
     if (!product?.id) return;
-    const sellerId = product.sellerId || 'user_seller';
+    const sellerId = normalizeSellerId(product.sellerId || 'user_seller');
     let cancelled = false;
 
     const checkPresence = () => {
@@ -75,13 +112,26 @@ export const ProductDetails: React.FC = () => {
   const handleInitiateVideoCall = async () => {
     if (!product) return;
 
-    // Synchronously activate presence and open modal
-    setIsSellerReadyForCall(true);
-    setSellerPresenceNotice(null);
+    if (isProductOwner) {
+      showToast({
+        type: 'warning',
+        title: 'Your Listed Product',
+        message: 'You added this product. Only prospective buyers can initiate a 1-on-1 video call with you here.'
+      });
+      return;
+    }
 
+    if (isNonBuyerRole) {
+      showToast({
+        type: 'warning',
+        title: 'Customer Account Required',
+        message: 'Please sign in with a customer account (or browse as a buyer) to request a purchase video call with the product seller.'
+      });
+      return;
+    }
+
+    setSellerPresenceNotice(null);
     const room = `consultation_${product.id}_${Math.floor(1000 + Math.random() * 9000)}`;
-    setCurrentCallRoomName(room);
-    setIsLiveVideoCallOpen(true);
 
     let customerId = user?.id;
     if (!customerId) {
@@ -92,34 +142,40 @@ export const ProductDetails: React.FC = () => {
       }
     }
 
-    // Activate seller presence on backend
     try {
-      fetch('/api/seller/presence', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sellerId: product.sellerId || 'user_seller', isReadyForCall: true })
-      }).catch(() => {});
-
       const res = await fetch('/api/livekit/calls', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           roomName: room,
-          sellerId: product.sellerId || 'user_seller',
-          sellerName: 'Verified Store Host',
           customerId: customerId,
           customerName: user?.name || 'Valued Customer',
+          customerEmail: user?.email || '',
           productId: product.id,
           productName: product.name
         })
       });
 
-      if (res.ok) {
-        const data = await parseJsonOrNull<any>(res);
-        if (data?.id) setCurrentCallSessionId(data.id);
+      const data = await parseJsonOrNull<any>(res);
+      if (!res.ok || !data?.id) {
+        showToast({
+          type: 'warning',
+          title: 'Video Call Unavailable',
+          message: data?.message || 'Unable to start a video call for this product right now.'
+        });
+        return;
       }
+
+      setCurrentCallSessionId(data.id);
+      setCurrentCallRoomName(data.roomName || room);
+      setIsLiveVideoCallOpen(true);
     } catch (err) {
       console.warn('Call request initiation note:', err);
+      showToast({
+        type: 'warning',
+        title: 'Connection Error',
+        message: 'Could not reach the video call service. Please try again.'
+      });
     }
   };
 
@@ -764,11 +820,31 @@ export const ProductDetails: React.FC = () => {
                   {t('product.add_to_cart')}
                 </button>
 
-                {isSellerReadyForCall ? (
+                {isProductOwner ? (
+                  <button
+                    type="button"
+                    onClick={handleInitiateVideoCall}
+                    className="py-3 px-5 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer border border-neutral-200 dark:border-neutral-700 shrink-0"
+                    title="You added this product — buyers can video call you from this page"
+                  >
+                    <Video className="h-4 w-4 text-emerald-500" />
+                    <span className="tracking-tight">Your Listing (Buyer Calls Enabled)</span>
+                  </button>
+                ) : isNonBuyerRole ? (
+                  <button
+                    type="button"
+                    onClick={handleInitiateVideoCall}
+                    className="py-3 px-5 bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer border border-neutral-200 dark:border-neutral-700 shrink-0"
+                    title="Video calls are reserved for customers preparing to purchase this product"
+                  >
+                    <VideoOff className="h-4 w-4 text-neutral-400" />
+                    <span className="tracking-tight">Customer-Only Video Call</span>
+                  </button>
+                ) : isSellerReadyForCall ? (
                   <button
                     onClick={handleInitiateVideoCall}
                     className="py-3 px-5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-xl transition-all duration-300 flex items-center justify-center gap-2.5 cursor-pointer shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-500/40 hover:ring-emerald-400 hover:scale-[1.02] active:scale-[0.98] shrink-0 group"
-                    title="Connect face-to-face with the verified seller via 1-on-1 LiveKit HD video call"
+                    title="Connect face-to-face with the verified seller who added this product"
                   >
                     <div className="relative flex items-center justify-center">
                       <Video className="h-4 w-4 text-emerald-100 group-hover:scale-110 transition-transform" />
@@ -844,6 +920,30 @@ export const ProductDetails: React.FC = () => {
                   <Share2 className="h-5 w-5" />
                 </button>
               </div>
+
+              {productRecordings.length > 0 && customerActorId && (
+                <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-neutral-800 dark:text-neutral-200 flex items-center gap-1.5">
+                      <Film className="w-4 h-4 text-emerald-500" />
+                      Temporary Call Recordings ({productRecordings.length})
+                    </span>
+                    <span className="text-[10px] font-mono text-amber-500">Auto-expiring</span>
+                  </div>
+                  <CallRecordingsPanel
+                    recordings={productRecordings}
+                    actorId={customerActorId}
+                    defaultRole="customer"
+                    defaultEmail={user?.email || ''}
+                    onRecordingUpdated={(updated) => {
+                      setProductRecordings((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+                    }}
+                    onRecordingDeleted={(deletedId) => {
+                      setProductRecordings((prev) => prev.filter((r) => r.id !== deletedId));
+                    }}
+                  />
+                </div>
+              )}
 
               {/* Social Media Sharing Button Group */}
               <div className="pt-4 mt-2 border-t border-neutral-100 dark:border-neutral-800/80 space-y-3">

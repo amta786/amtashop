@@ -6,9 +6,12 @@
 import dotenv from 'dotenv';
 dotenv.config({ override: true });
 import http from 'http';
+import fs from 'fs';
+import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import express from 'express';
 import path from 'path';
+import nodemailer from 'nodemailer';
 import { createServer as createViteServer } from 'vite';
 import { DatasheetService } from './src/services/datasheet.service';
 import { PaymentService } from './src/services/payment/payment.service';
@@ -663,6 +666,9 @@ async function startServer() {
 
       const sanitizedData = {
         ...productData,
+        sellerId: productData.sellerId && String(productData.sellerId).trim() && String(productData.sellerId).trim() !== 'seller_1'
+          ? String(productData.sellerId).trim()
+          : 'user_seller',
         name: String(productData.name).trim(),
         description: productData.description ? String(productData.description).trim() : 'No description provided.',
         price: numPrice,
@@ -2921,8 +2927,10 @@ Provide strict JSON response:
     roomName: string;
     sellerId?: string;
     sellerName?: string;
+    sellerEmail?: string;
     customerId?: string;
     customerName?: string;
+    customerEmail?: string;
     productId?: string;
     productName?: string;
     status: 'requested' | 'active' | 'declined' | 'ended';
@@ -2938,10 +2946,17 @@ Provide strict JSON response:
     'seller_1': { isReadyForCall: true, lastUpdated: new Date().toISOString() }
   };
 
+  const normalizeSellerId = (id?: string | null): string => {
+    const raw = String(id || '').trim();
+    if (!raw || raw === 'seller_1') return 'user_seller';
+    return raw;
+  };
+
   // Authoritative WebSocket room signaling state for real WebRTC video/audio & in-call chat
   interface VideoSignalPeer {
     ws: WebSocket;
     peerId: string;
+    userId: string;
     roomName: string;
     role: 'seller' | 'customer';
     name: string;
@@ -2962,42 +2977,149 @@ Provide strict JSON response:
   const videoSignalRooms = new Map<string, Map<string, VideoSignalPeer>>();
   const videoRoomChatHistory = new Map<string, VideoRoomChatMessage[]>();
 
+  const findAuthorizedCallForRoom = (callId?: string | null, roomName?: string | null): VideoCallSessionRecord | undefined => {
+    if (callId) {
+      const byId = activeVideoCalls.find((c) => c.id === String(callId));
+      if (byId) return byId;
+    }
+    if (roomName) {
+      const activeOrRequested = activeVideoCalls.find(
+        (c) => c.roomName === String(roomName) && (c.status === 'requested' || c.status === 'active')
+      );
+      if (activeOrRequested) return activeOrRequested;
+      return activeVideoCalls.find((c) => c.roomName === String(roomName));
+    }
+    return undefined;
+  };
+
+  const isCallParticipantIdentity = (
+    callRecord: VideoCallSessionRecord,
+    participantId?: string | null
+  ): boolean => {
+    const cleanId = String(participantId || '').trim();
+    if (!cleanId) return false;
+    return (
+      normalizeSellerId(cleanId) === normalizeSellerId(callRecord.sellerId) ||
+      cleanId === String(callRecord.customerId || '')
+    );
+  };
+
+  const validateCallParticipant = (
+    callRecord: VideoCallSessionRecord | undefined,
+    role: 'seller' | 'customer',
+    participantId?: string | null
+  ): { ok: boolean; status: number; message?: string } => {
+    if (!callRecord) {
+      return {
+        ok: false,
+        status: 403,
+        message: 'Video calls are only allowed for an active product inquiry started by a customer.'
+      };
+    }
+    if (callRecord.status === 'declined' || callRecord.status === 'ended') {
+      return {
+        ok: false,
+        status: 403,
+        message: 'This video call session has already ended.'
+      };
+    }
+    const cleanParticipantId = String(participantId || '').trim();
+    if (!cleanParticipantId) {
+      return {
+        ok: false,
+        status: 403,
+        message: 'Participant identity is required to join this private video call.'
+      };
+    }
+
+    const callSellerId = normalizeSellerId(callRecord.sellerId);
+    if (role === 'seller') {
+      if (normalizeSellerId(cleanParticipantId) !== callSellerId) {
+        return {
+          ok: false,
+          status: 403,
+          message: 'Only the seller who added this product can join as the seller.'
+        };
+      }
+      const userRecord = DatasheetService.getRecord('users', cleanParticipantId);
+      if (userRecord && userRecord.role !== 'seller') {
+        return {
+          ok: false,
+          status: 403,
+          message: 'Only the product seller account can answer this video call.'
+        };
+      }
+      return { ok: true, status: 200 };
+    }
+
+    if (normalizeSellerId(cleanParticipantId) === callSellerId) {
+      return {
+        ok: false,
+        status: 403,
+        message: 'The seller who added this product cannot join as the purchasing customer.'
+      };
+    }
+    if (!callRecord.customerId || cleanParticipantId !== String(callRecord.customerId)) {
+      return {
+        ok: false,
+        status: 403,
+        message: 'Only the customer requesting to purchase this product can join this video call.'
+      };
+    }
+    const callerUser = DatasheetService.getRecord('users', cleanParticipantId);
+    if (callerUser && callerUser.role !== 'customer') {
+      return {
+        ok: false,
+        status: 403,
+        message: 'Only customer accounts or guest buyers can join the buyer side of this video call.'
+      };
+    }
+    return { ok: true, status: 200 };
+  };
+
   // GET Seller Call Presence Status
   app.get('/api/seller/presence', (req, res) => {
-    const sellerId = String(req.query.sellerId || 'user_seller');
-    const presence = sellerPresenceState[sellerId] || sellerPresenceState['user_seller'] || { isReadyForCall: true, lastUpdated: new Date().toISOString() };
+    const sellerId = normalizeSellerId(String(req.query.sellerId || 'user_seller'));
+    const presence = sellerPresenceState[sellerId] || { isReadyForCall: true, lastUpdated: new Date().toISOString() };
     res.json({ sellerId, isReadyForCall: presence.isReadyForCall, lastUpdated: presence.lastUpdated });
   });
 
   // POST / UPDATE Seller Call Presence Status
   app.post('/api/seller/presence', (req, res) => {
     const { sellerId = 'user_seller', isReadyForCall } = req.body;
+    const normalizedSellerId = normalizeSellerId(sellerId);
     const readyBool = isReadyForCall !== undefined ? Boolean(isReadyForCall) : true;
 
     const nowIso = new Date().toISOString();
-    sellerPresenceState[sellerId] = {
+    sellerPresenceState[normalizedSellerId] = {
       isReadyForCall: readyBool,
       lastUpdated: nowIso
     };
 
-    // Sync with default user_seller alias
-    if (sellerId === 'user_seller' || sellerId === 'seller_1') {
-      sellerPresenceState['user_seller'] = { isReadyForCall: readyBool, lastUpdated: nowIso };
+    if (normalizedSellerId === 'user_seller') {
       sellerPresenceState['seller_1'] = { isReadyForCall: readyBool, lastUpdated: nowIso };
     }
 
-    console.log(`[Seller Presence] Seller ${sellerId} updated video call readiness: ${readyBool ? 'READY' : 'UNAVAILABLE'}`);
-    res.json({ sellerId, isReadyForCall: readyBool, lastUpdated: nowIso });
+    console.log(`[Seller Presence] Seller ${normalizedSellerId} updated video call readiness: ${readyBool ? 'READY' : 'UNAVAILABLE'}`);
+    res.json({ sellerId: normalizedSellerId, isReadyForCall: readyBool, lastUpdated: nowIso });
   });
 
   // Generate LiveKit Room Token + WebRTC Signaling Endpoint metadata
   app.post('/api/livekit/token', async (req, res) => {
     try {
-      const { roomName, participantName, identity, role, productId } = req.body;
+      const { roomName, participantName, identity, role, productId, callId, participantId } = req.body;
+      const requestedRole: 'seller' | 'customer' = role === 'seller' ? 'seller' : 'customer';
 
-      const room = roomName || `consultation_${productId || 'general'}_${Math.floor(Math.random() * 1000)}`;
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+      const callRecord = findAuthorizedCallForRoom(callId, roomName);
+      const authCheck = validateCallParticipant(callRecord, requestedRole, participantId);
+      if (!authCheck.ok) {
+        return res.status(authCheck.status).json({ message: authCheck.message });
+      }
+
+      const room = callRecord!.roomName || roomName || `consultation_${productId || 'general'}_${Math.floor(Math.random() * 1000)}`;
       const pIdentity = identity || `user_${Math.random().toString(36).substring(2, 8)}`;
-      const pName = participantName || (role === 'seller' ? 'Seller Host' : 'Customer');
+      const pName = participantName || (requestedRole === 'seller' ? 'Seller Host' : 'Customer');
 
       const apiKey = process.env.LIVEKIT_API_KEY || process.env.OPENVDU_API_KEY || 'devkey';
       const apiSecret = process.env.LIVEKIT_API_SECRET || process.env.OPENVDU_API_SECRET || 'secret123456789012345678901234567890';
@@ -3006,7 +3128,7 @@ Provide strict JSON response:
       const at = new AccessToken(apiKey, apiSecret, {
         identity: pIdentity,
         name: pName,
-        metadata: JSON.stringify({ role: role || 'customer', productId, createdAt: new Date().toISOString() })
+        metadata: JSON.stringify({ role: requestedRole, productId: callRecord!.productId || productId, createdAt: new Date().toISOString() })
       });
 
       at.addGrant({
@@ -3035,91 +3157,158 @@ Provide strict JSON response:
     }
   });
 
-  // List Active Video Calls
+  // List Active Video Calls (strictly scoped to the owning seller or requesting customer)
   app.get('/api/livekit/calls', (req, res) => {
-    const { sellerId, customerId, productId, status, callId, roomName } = req.query;
+    const { sellerId, customerId, productId, status, callId, roomName, participantId } = req.query;
+
+    if (!callId && !roomName && !sellerId && !customerId) {
+      return res.json([]);
+    }
+
     let filtered = [...activeVideoCalls];
 
     if (callId) {
       const match = filtered.find(c => c.id === String(callId));
-      return res.json(match ? [match] : []);
+      if (!match) return res.json([]);
+      if (participantId && !isCallParticipantIdentity(match, String(participantId))) {
+        return res.status(403).json({ message: 'Not authorized to access this video call session.' });
+      }
+      return res.json([match]);
     }
 
     if (roomName) {
       filtered = filtered.filter(c => c.roomName === String(roomName));
+      if (participantId) {
+        filtered = filtered.filter(c => isCallParticipantIdentity(c, String(participantId)));
+      }
     }
 
     if (sellerId) {
-      const targetSeller = String(sellerId);
-      filtered = filtered.filter(c =>
-        !c.sellerId ||
-        c.sellerId === targetSeller ||
-        c.sellerId === 'user_seller' ||
-        c.sellerId === 'seller_1' ||
-        targetSeller === 'user_seller' ||
-        targetSeller === 'seller_1'
-      );
+      const targetSeller = normalizeSellerId(String(sellerId));
+      filtered = filtered.filter(c => normalizeSellerId(c.sellerId) === targetSeller);
     }
     if (customerId) filtered = filtered.filter(c => c.customerId === String(customerId));
+    if (participantId) {
+      filtered = filtered.filter(c => isCallParticipantIdentity(c, String(participantId)));
+    }
     if (productId) filtered = filtered.filter(c => c.productId === String(productId));
     if (status) filtered = filtered.filter(c => c.status === String(status));
 
     res.json(filtered);
   });
 
-  // Initiate / Request a Video Call
-  app.post('/api/livekit/calls', (req, res) => {
-    const { roomName, sellerId, sellerName, customerId, customerName, productId, productName, status: requestedStatus } = req.body;
+  // Initiate / Request a Video Call (strictly from a purchasing customer to the seller who added the product)
+  app.post('/api/livekit/calls', async (req, res) => {
+    const { roomName, customerId, customerName, productId, status: requestedStatus } = req.body;
 
-    // Ensure target seller is marked ready for video calls
-    const targetSellerKey = sellerId || 'user_seller';
-    sellerPresenceState[targetSellerKey] = {
-      isReadyForCall: true,
-      lastUpdated: new Date().toISOString()
-    };
+    if (!productId || !String(productId).trim()) {
+      return res.status(400).json({ message: 'A valid product is required to start a seller video call.' });
+    }
 
-    // Check if there's already an active or pending call for the exact room or product/customer combo
+    await DatasheetService.syncProductsFromPostgreSQLIfNeeded();
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+
+    let product = DatasheetService.getRecord('products', String(productId).trim());
+    if (!product) {
+      await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
+      product = DatasheetService.getRecord('products', String(productId).trim());
+    }
+    if (!product) {
+      return res.status(404).json({ message: 'Product not found. Video call must be linked to an active product.' });
+    }
+
+    const authoritativeSellerId = normalizeSellerId(product.sellerId || 'user_seller');
+    const cleanCustomerId = String(customerId || '').trim();
+    if (!cleanCustomerId) {
+      return res.status(400).json({ message: 'Buyer identification is required to request a product video call.' });
+    }
+
+    if (normalizeSellerId(cleanCustomerId) === authoritativeSellerId) {
+      return res.status(403).json({ message: 'You cannot initiate a buyer video call on your own product listing.' });
+    }
+
+    const callerUser = DatasheetService.getRecord('users', cleanCustomerId);
+    if (callerUser && callerUser.role !== 'customer') {
+      return res.status(403).json({
+        message: 'Video calls can only be initiated by a customer preparing to purchase this product.'
+      });
+    }
+
+    const sellerUser = DatasheetService.getRecord('users', authoritativeSellerId);
+    const resolvedSellerName = sellerUser?.name || 'Verified Store Host';
+    const resolvedCustomerName = callerUser?.name || String(customerName || '').trim() || 'Valued Customer';
+    const resolvedSellerEmail = sellerUser?.email || (authoritativeSellerId === 'user_seller' ? 'seller@ecommerce.com' : '');
+    const resolvedCustomerEmail = callerUser?.email || (String(req.body.customerEmail || '').trim()) || (cleanCustomerId === 'user_customer' ? 'customer@ecommerce.com' : '');
+
+    // Check if there's already an active or pending call for the exact product seller + purchasing customer
     const existingIndex = activeVideoCalls.findIndex(c =>
       (c.status === 'requested' || c.status === 'active') &&
-      ((roomName && c.roomName === roomName) || (productId && c.productId === productId && c.customerId === customerId))
+      c.productId === product.id &&
+      c.customerId === cleanCustomerId &&
+      normalizeSellerId(c.sellerId) === authoritativeSellerId &&
+      (!roomName || c.roomName === roomName)
     );
 
     if (existingIndex !== -1) {
       activeVideoCalls[existingIndex].createdAt = new Date().toISOString();
+      if (!activeVideoCalls[existingIndex].sellerEmail && resolvedSellerEmail) {
+        activeVideoCalls[existingIndex].sellerEmail = resolvedSellerEmail;
+      }
+      if (!activeVideoCalls[existingIndex].customerEmail && resolvedCustomerEmail) {
+        activeVideoCalls[existingIndex].customerEmail = resolvedCustomerEmail;
+      }
       console.log(`[VideoCall] Refreshed existing call session: ${activeVideoCalls[existingIndex].id}`);
       return res.json(activeVideoCalls[existingIndex]);
     }
 
     const newCall: VideoCallSessionRecord = {
       id: `call_${Math.random().toString(36).substring(2, 9)}`,
-      roomName: roomName || `consultation_${productId || 'prod'}_${Date.now()}`,
-      sellerId: sellerId || 'user_seller',
-      sellerName: sellerName || 'Verified Store Host',
-      customerId: customerId || 'cust_guest',
-      customerName: customerName || 'Valued Customer',
-      productId,
-      productName: productName || 'Store Item',
+      roomName: roomName || `consultation_${product.id}_${Date.now()}`,
+      sellerId: authoritativeSellerId,
+      sellerName: resolvedSellerName,
+      sellerEmail: resolvedSellerEmail || undefined,
+      customerId: cleanCustomerId,
+      customerName: resolvedCustomerName,
+      customerEmail: resolvedCustomerEmail || undefined,
+      productId: product.id,
+      productName: product.name || 'Store Item',
       status: requestedStatus === 'active' ? 'active' : 'requested',
       createdAt: new Date().toISOString()
     };
 
     activeVideoCalls.unshift(newCall);
-    // Keep registry bounded to latest 50 calls
     if (activeVideoCalls.length > 50) {
       activeVideoCalls.length = 50;
     }
-    console.log(`[VideoCall] Created new call invitation ${newCall.id} (room=${newCall.roomName}) for seller ${newCall.sellerId} from ${newCall.customerName}`);
+    console.log(`[VideoCall] Created new call invitation ${newCall.id} (room=${newCall.roomName}) for product owner seller ${newCall.sellerId} from customer ${newCall.customerName} (${newCall.customerId})`);
     res.status(201).json(newCall);
   });
 
-  // Update Call Status (Accept, Decline, End)
+  // Update Call Status (Accept, Decline, End) with strict participant verification
   app.put('/api/livekit/calls/:id', (req, res) => {
     const { id } = req.params;
-    const { status } = req.body;
+    const { status, actorId } = req.body;
 
     const callIndex = activeVideoCalls.findIndex(c => c.id === id);
     if (callIndex === -1) {
       return res.status(404).json({ message: 'Video call session not found' });
+    }
+
+    const call = activeVideoCalls[callIndex];
+    const cleanActorId = String(actorId || '').trim();
+    if (!cleanActorId) {
+      return res.status(403).json({ message: 'Participant identity is required to update this video call.' });
+    }
+
+    const isOwningSeller = normalizeSellerId(cleanActorId) === normalizeSellerId(call.sellerId);
+    const isCallingCustomer = cleanActorId === String(call.customerId || '');
+
+    if (status === 'active' || status === 'declined') {
+      if (!isOwningSeller) {
+        return res.status(403).json({ message: 'Only the seller who added this product can accept or decline this video call.' });
+      }
+    } else if (!isOwningSeller && !isCallingCustomer) {
+      return res.status(403).json({ message: 'Only participants in this call can update its status.' });
     }
 
     if (status) {
@@ -3127,6 +3316,593 @@ Provide strict JSON response:
     }
 
     res.json(activeVideoCalls[callIndex]);
+  });
+
+  // --- TEMPORARY VIDEO CALL RECORDINGS & EMAIL DELIVERY APIs ---
+
+  interface RecordingEmailLog {
+    id: string;
+    recipientType: 'seller' | 'customer' | 'both';
+    recipientEmail: string;
+    deliveryMode: 'smtp' | 'resend' | 'preview_outbox';
+    sentAt: string;
+    message: string;
+  }
+
+  interface VideoCallRecordingRecord {
+    id: string;
+    callId: string;
+    roomName: string;
+    productId: string;
+    productName: string;
+    sellerId: string;
+    sellerName: string;
+    sellerEmail?: string;
+    customerId: string;
+    customerName: string;
+    customerEmail?: string;
+    recordedByUserId: string;
+    recordedByRole: 'seller' | 'customer';
+    fileName: string;
+    mimeType: string;
+    fileSizeBytes: number;
+    durationSec: number;
+    retentionHours: number;
+    createdAt: string;
+    expiresAt: string;
+    emailLogs: RecordingEmailLog[];
+  }
+
+  const TEMP_RECORDINGS_DIR = path.resolve(process.cwd(), 'datasheet', 'temp-recordings');
+  const TEMP_RECORDINGS_INDEX_PATH = path.resolve(TEMP_RECORDINGS_DIR, 'recordings-index.json');
+  const RECORDING_SHARE_SECRET = process.env.RECORDING_SHARE_SECRET || crypto.randomBytes(32).toString('hex');
+
+  const ensureTempRecordingsDir = () => {
+    if (!fs.existsSync(TEMP_RECORDINGS_DIR)) {
+      fs.mkdirSync(TEMP_RECORDINGS_DIR, { recursive: true });
+    }
+  };
+
+  const resolveRecordingFilePath = (fileName: string): string | null => {
+    const safeName = path.basename(String(fileName || '').trim());
+    if (!safeName || safeName === 'recordings-index.json') return null;
+    const resolved = path.resolve(TEMP_RECORDINGS_DIR, safeName);
+    if (!resolved.startsWith(TEMP_RECORDINGS_DIR + path.sep)) {
+      return null;
+    }
+    return resolved;
+  };
+
+  const loadRecordingsFromDisk = (): VideoCallRecordingRecord[] => {
+    try {
+      ensureTempRecordingsDir();
+      if (!fs.existsSync(TEMP_RECORDINGS_INDEX_PATH)) return [];
+      const raw = fs.readFileSync(TEMP_RECORDINGS_INDEX_PATH, 'utf-8');
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
+  let videoCallRecordings: VideoCallRecordingRecord[] = loadRecordingsFromDisk();
+
+  const persistRecordingsIndex = () => {
+    try {
+      ensureTempRecordingsDir();
+      fs.writeFileSync(TEMP_RECORDINGS_INDEX_PATH, JSON.stringify(videoCallRecordings, null, 2), 'utf-8');
+    } catch (err) {
+      console.warn('[Recordings] Failed to persist index:', err);
+    }
+  };
+
+  const cleanupExpiredRecordings = (): number => {
+    const now = Date.now();
+    let removed = 0;
+    const retained: VideoCallRecordingRecord[] = [];
+    for (const rec of videoCallRecordings) {
+      const expiresMs = new Date(rec.expiresAt).getTime();
+      const filePath = resolveRecordingFilePath(rec.fileName);
+      const fileExists = Boolean(filePath && fs.existsSync(filePath));
+      if (!Number.isFinite(expiresMs) || expiresMs <= now || !fileExists) {
+        if (filePath && fs.existsSync(filePath)) {
+          try {
+            fs.unlinkSync(filePath);
+          } catch {}
+        }
+        removed++;
+      } else {
+        retained.push(rec);
+      }
+    }
+    if (removed > 0) {
+      videoCallRecordings = retained;
+      persistRecordingsIndex();
+      console.log(`[Recordings] Cleaned up ${removed} expired temporary call recording(s).`);
+    }
+    return removed;
+  };
+
+  cleanupExpiredRecordings();
+  setInterval(cleanupExpiredRecordings, 60 * 1000).unref();
+
+  const createRecordingShareToken = (recording: VideoCallRecordingRecord): string => {
+    const exp = new Date(recording.expiresAt).getTime();
+    const payload = `${recording.id}.${exp}`;
+    const sig = crypto.createHmac('sha256', RECORDING_SHARE_SECRET).update(payload).digest('hex');
+    return `${exp}.${sig}`;
+  };
+
+  const verifyRecordingShareToken = (recording: VideoCallRecordingRecord, token?: string | null): boolean => {
+    const raw = String(token || '').trim();
+    const parts = raw.split('.');
+    if (parts.length !== 2) return false;
+    const exp = Number(parts[0]);
+    const sig = parts[1];
+    if (!Number.isFinite(exp) || exp <= Date.now()) return false;
+    const expected = crypto.createHmac('sha256', RECORDING_SHARE_SECRET).update(`${recording.id}.${exp}`).digest('hex');
+    const sigBuf = Buffer.from(sig, 'utf8');
+    const expBuf = Buffer.from(expected, 'utf8');
+    if (sigBuf.length !== expBuf.length) return false;
+    return crypto.timingSafeEqual(sigBuf, expBuf);
+  };
+
+  const escapeHtmlText = (input: string): string =>
+    String(input || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const isValidEmailAddress = (value?: string | null): boolean => {
+    const clean = String(value || '').trim();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) && clean.length <= 254;
+  };
+
+  const serializeRecordingForClient = (rec: VideoCallRecordingRecord, origin: string) => {
+    const token = createRecordingShareToken(rec);
+    const baseWatch = `${origin}/api/livekit/recordings/${encodeURIComponent(rec.id)}/video?token=${encodeURIComponent(token)}`;
+    return {
+      ...rec,
+      remainingMs: Math.max(0, new Date(rec.expiresAt).getTime() - Date.now()),
+      videoUrl: `/api/livekit/recordings/${encodeURIComponent(rec.id)}/video?token=${encodeURIComponent(token)}`,
+      downloadUrl: `/api/livekit/recordings/${encodeURIComponent(rec.id)}/video?token=${encodeURIComponent(token)}&download=1`,
+      shareUrl: baseWatch
+    };
+  };
+
+  const getRequestOrigin = (req: express.Request): string => {
+    const configuredAppUrl = String(process.env.APP_URL || '').trim().replace(/\/$/, '');
+    if (configuredAppUrl && /^https?:\/\//i.test(configuredAppUrl) && !configuredAppUrl.includes('MY_APP_URL')) {
+      return configuredAppUrl;
+    }
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
+    const host = (req.get('x-forwarded-host') || req.get('host') || 'localhost:3000').split(',')[0].trim();
+    return `${proto === 'https' ? 'https' : 'http'}://${host}`;
+  };
+
+  // Save a temporary video call recording (JSON base64 or raw video/* body)
+  app.post(
+    '/api/livekit/recordings',
+    express.raw({ type: ['video/*', 'application/octet-stream'], limit: '95mb' }),
+    async (req, res) => {
+      try {
+        cleanupExpiredRecordings();
+
+        const isBinaryUpload = Buffer.isBuffer(req.body);
+        const callId = String((isBinaryUpload ? req.headers['x-call-id'] : req.body?.callId) || '').trim();
+        const roomName = String((isBinaryUpload ? req.headers['x-room-name'] : req.body?.roomName) || '').trim();
+        const actorId = String((isBinaryUpload ? req.headers['x-actor-id'] : req.body?.actorId) || '').trim();
+        const rawRole = String((isBinaryUpload ? req.headers['x-actor-role'] : req.body?.actorRole) || '').trim();
+        const actorRole: 'seller' | 'customer' = rawRole === 'seller' ? 'seller' : 'customer';
+        const durationSec = Math.max(0, Math.round(Number((isBinaryUpload ? req.headers['x-duration-sec'] : req.body?.durationSec) || 0)));
+        const retentionHoursRaw = Number((isBinaryUpload ? req.headers['x-retention-hours'] : req.body?.retentionHours) || 24);
+        const retentionMinutesRaw = Number((isBinaryUpload ? req.headers['x-retention-minutes'] : req.body?.retentionMinutes) || 0);
+        const rawMimeType = String((isBinaryUpload ? req.headers['content-type'] : req.body?.mimeType) || 'video/webm')
+          .split(';')[0]
+          .trim()
+          .toLowerCase();
+
+        const allowedMimeTypes = new Set(['video/webm', 'video/mp4', 'video/x-matroska']);
+        const safeMimeType = allowedMimeTypes.has(rawMimeType) ? rawMimeType : 'video/webm';
+        const fileExt = safeMimeType === 'video/mp4' ? 'mp4' : 'webm';
+
+        if (!actorId) {
+          return res.status(403).json({ message: 'Participant identity is required to save a video call recording.' });
+        }
+
+        const callRecord = findAuthorizedCallForRoom(callId, roomName);
+        const authCheck = validateCallParticipant(callRecord, actorRole, actorId);
+        if (!authCheck.ok || !callRecord) {
+          return res.status(403).json({
+            message: authCheck.message || 'Only the product seller and requesting buyer can save recordings of this call.'
+          });
+        }
+
+        let videoBuffer: Buffer;
+        if (isBinaryUpload) {
+          videoBuffer = req.body;
+        } else {
+          const rawData = String(req.body?.videoData || '');
+          const base64Part = rawData.includes(',') ? rawData.split(',')[1] : rawData;
+          videoBuffer = Buffer.from(base64Part, 'base64');
+        }
+
+        if (!videoBuffer || videoBuffer.length === 0) {
+          return res.status(400).json({ message: 'Recorded video stream is empty.' });
+        }
+        if (videoBuffer.length > 90 * 1024 * 1024) {
+          return res.status(413).json({ message: 'Recording exceeds the 90MB temporary upload limit.' });
+        }
+
+        await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+        const authoritativeSellerId = normalizeSellerId(callRecord.sellerId);
+        const sellerUser = DatasheetService.getRecord('users', authoritativeSellerId);
+        const customerUser = callRecord.customerId ? DatasheetService.getRecord('users', callRecord.customerId) : undefined;
+
+        const recId = `rec_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        const fileName = `${recId}.${fileExt}`;
+        const targetPath = resolveRecordingFilePath(fileName);
+        if (!targetPath) {
+          return res.status(500).json({ message: 'Invalid storage path for temporary recording.' });
+        }
+
+        ensureTempRecordingsDir();
+        fs.writeFileSync(targetPath, videoBuffer);
+
+        const clampedHours = Number.isFinite(retentionHoursRaw)
+          ? Math.min(72, Math.max(1, Math.round(retentionHoursRaw)))
+          : 24;
+        const ttlMs =
+          Number.isFinite(retentionMinutesRaw) && retentionMinutesRaw > 0
+            ? Math.min(72 * 60, Math.max(1, Math.round(retentionMinutesRaw))) * 60 * 1000
+            : clampedHours * 60 * 60 * 1000;
+
+        const nowMs = Date.now();
+        const newRecording: VideoCallRecordingRecord = {
+          id: recId,
+          callId: callRecord.id,
+          roomName: callRecord.roomName,
+          productId: callRecord.productId || '',
+          productName: callRecord.productName || 'Product Consultation',
+          sellerId: authoritativeSellerId,
+          sellerName: callRecord.sellerName || sellerUser?.name || 'Verified Seller',
+          sellerEmail: callRecord.sellerEmail || sellerUser?.email || (authoritativeSellerId === 'user_seller' ? 'seller@ecommerce.com' : ''),
+          customerId: String(callRecord.customerId || ''),
+          customerName: callRecord.customerName || customerUser?.name || 'Valued Customer',
+          customerEmail: callRecord.customerEmail || customerUser?.email || (callRecord.customerId === 'user_customer' ? 'customer@ecommerce.com' : ''),
+          recordedByUserId: actorId,
+          recordedByRole: actorRole,
+          fileName,
+          mimeType: safeMimeType,
+          fileSizeBytes: videoBuffer.length,
+          durationSec,
+          retentionHours: clampedHours,
+          createdAt: new Date(nowMs).toISOString(),
+          expiresAt: new Date(nowMs + ttlMs).toISOString(),
+          emailLogs: []
+        };
+
+        videoCallRecordings.unshift(newRecording);
+        persistRecordingsIndex();
+
+        console.log(`[Recordings] Saved temporary recording ${recId} (${(videoBuffer.length / (1024 * 1024)).toFixed(2)} MB, expires ${newRecording.expiresAt})`);
+        res.status(201).json(serializeRecordingForClient(newRecording, getRequestOrigin(req)));
+      } catch (err: any) {
+        console.error('[Recordings] Save recording error:', err);
+        res.status(500).json({ message: err?.message || 'Failed to save temporary call recording.' });
+      }
+    }
+  );
+
+  // List non-expired temporary recordings strictly scoped to the requesting call participant
+  app.get('/api/livekit/recordings', (req, res) => {
+    cleanupExpiredRecordings();
+    const actorId = String(req.query.actorId || '').trim();
+    const callId = String(req.query.callId || '').trim();
+    const productId = String(req.query.productId || '').trim();
+
+    if (!actorId) {
+      return res.status(403).json({ message: 'Participant identity is required to list call recordings.' });
+    }
+
+    let matches = videoCallRecordings.filter((rec) =>
+      normalizeSellerId(actorId) === normalizeSellerId(rec.sellerId) ||
+      actorId === String(rec.customerId || '')
+    );
+
+    if (callId) {
+      matches = matches.filter((rec) => rec.callId === callId);
+    }
+    if (productId) {
+      matches = matches.filter((rec) => rec.productId === productId);
+    }
+
+    const origin = getRequestOrigin(req);
+    res.json(matches.map((rec) => serializeRecordingForClient(rec, origin)));
+  });
+
+  // Stream or download a temporary recording (authorized by participant actorId or signed expiring share token)
+  app.get('/api/livekit/recordings/:id/video', (req, res) => {
+    cleanupExpiredRecordings();
+    const { id } = req.params;
+    const actorId = String(req.query.actorId || '').trim();
+    const token = String(req.query.token || '').trim();
+    const download = String(req.query.download || '') === '1';
+
+    const rec = videoCallRecordings.find((r) => r.id === id);
+    if (!rec) {
+      return res.status(404).json({ message: 'Temporary recording not found or has expired.' });
+    }
+
+    const isParticipant = Boolean(
+      actorId && (
+        normalizeSellerId(actorId) === normalizeSellerId(rec.sellerId) ||
+        actorId === String(rec.customerId || '')
+      )
+    );
+    const hasValidToken = verifyRecordingShareToken(rec, token);
+
+    if (!isParticipant && !hasValidToken) {
+      return res.status(403).json({ message: 'Not authorized to access this temporary video recording.' });
+    }
+
+    const filePath = resolveRecordingFilePath(rec.fileName);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ message: 'Recording file no longer exists on server.' });
+    }
+
+    const stat = fs.statSync(filePath);
+    const total = stat.size;
+    const ext = rec.mimeType === 'video/mp4' ? 'mp4' : 'webm';
+    const safeDownloadName = `call_recording_${rec.id}.${ext}`;
+
+    res.setHeader('Content-Type', rec.mimeType || 'video/webm');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (download) {
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName}"`);
+    }
+
+    const range = req.headers.range;
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = Math.max(0, parseInt(parts[0], 10) || 0);
+      const end = parts[1] ? Math.min(total - 1, parseInt(parts[1], 10)) : total - 1;
+      if (start >= total || end < start) {
+        return res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+      }
+      const chunkSize = end - start + 1;
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Content-Length': chunkSize
+      });
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+    } else {
+      res.writeHead(200, { 'Content-Length': total });
+      fs.createReadStream(filePath).pipe(res);
+    }
+  });
+
+  // Delete a temporary recording immediately (authorized call participants only)
+  app.delete('/api/livekit/recordings/:id', (req, res) => {
+    cleanupExpiredRecordings();
+    const { id } = req.params;
+    const actorId = String(req.query.actorId || req.body?.actorId || '').trim();
+    const recIndex = videoCallRecordings.findIndex((r) => r.id === id);
+
+    if (recIndex === -1) {
+      return res.status(404).json({ message: 'Recording not found or already expired.' });
+    }
+
+    const rec = videoCallRecordings[recIndex];
+    const isParticipant = Boolean(
+      actorId && (
+        normalizeSellerId(actorId) === normalizeSellerId(rec.sellerId) ||
+        actorId === String(rec.customerId || '')
+      )
+    );
+    if (!isParticipant) {
+      return res.status(403).json({ message: 'Only participants of this call can delete its recording.' });
+    }
+
+    const filePath = resolveRecordingFilePath(rec.fileName);
+    if (filePath && fs.existsSync(filePath)) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch {}
+    }
+    videoCallRecordings.splice(recIndex, 1);
+    persistRecordingsIndex();
+    res.json({ success: true, id });
+  });
+
+  // Send temporary recording link & video attachment to Seller or Customer email ID
+  app.post('/api/livekit/recordings/:id/send-email', async (req, res) => {
+    try {
+      cleanupExpiredRecordings();
+      const { id } = req.params;
+      const { actorId, recipientType = 'customer', recipientEmail, sellerEmail, customerEmail } = req.body || {};
+
+      const cleanActorId = String(actorId || '').trim();
+      const rec = videoCallRecordings.find((r) => r.id === id);
+      if (!rec) {
+        return res.status(404).json({ message: 'Temporary recording not found or has already expired.' });
+      }
+
+      const isParticipant = Boolean(
+        cleanActorId && (
+          normalizeSellerId(cleanActorId) === normalizeSellerId(rec.sellerId) ||
+          cleanActorId === String(rec.customerId || '')
+        )
+      );
+      if (!isParticipant) {
+        return res.status(403).json({ message: 'Only the seller or buyer in this call can email the recording.' });
+      }
+
+      const resolvedType: 'seller' | 'customer' | 'both' =
+        recipientType === 'seller' || recipientType === 'both' ? recipientType : 'customer';
+
+      const targets: { type: 'seller' | 'customer'; email: string }[] = [];
+      if (resolvedType === 'seller' || resolvedType === 'both') {
+        const targetSellerEmail = String(
+          resolvedType === 'seller' ? (recipientEmail || sellerEmail || rec.sellerEmail || '') : (sellerEmail || rec.sellerEmail || '')
+        ).trim();
+        if (!isValidEmailAddress(targetSellerEmail)) {
+          return res.status(400).json({ message: 'Please provide a valid seller email address.' });
+        }
+        targets.push({ type: 'seller', email: targetSellerEmail });
+      }
+      if (resolvedType === 'customer' || resolvedType === 'both') {
+        const targetCustomerEmail = String(
+          resolvedType === 'customer' ? (recipientEmail || customerEmail || rec.customerEmail || '') : (customerEmail || rec.customerEmail || '')
+        ).trim();
+        if (!isValidEmailAddress(targetCustomerEmail)) {
+          return res.status(400).json({ message: 'Please provide a valid customer email address.' });
+        }
+        targets.push({ type: 'customer', email: targetCustomerEmail });
+      }
+
+      const origin = getRequestOrigin(req);
+      const serialized = serializeRecordingForClient(rec, origin);
+      const filePath = resolveRecordingFilePath(rec.fileName);
+      const canAttachVideo = Boolean(filePath && fs.existsSync(filePath) && rec.fileSizeBytes <= 18 * 1024 * 1024);
+
+      const expiresFormatted = new Date(rec.expiresAt).toLocaleString();
+      const subject = `Product Video Call Recording: ${rec.productName}`;
+      const plainBody = [
+        `Hello,`,
+        ``,
+        `Here is your temporary 1-on-1 video consultation recording for "${rec.productName}".`,
+        `Seller: ${rec.sellerName}`,
+        `Customer: ${rec.customerName}`,
+        `Duration: ${rec.durationSec}s`,
+        `Available Until: ${expiresFormatted}`,
+        ``,
+        `Watch Recording: ${serialized.shareUrl}`,
+        `Download Video: ${serialized.downloadUrl}`
+      ].join('\n');
+
+      const htmlBody = `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #18181b;">
+          <h2 style="margin-bottom: 8px;">1-on-1 Video Call Recording Ready</h2>
+          <p style="color: #52525b; font-size: 14px;">
+            Your temporary recording for <strong>${escapeHtmlText(rec.productName)}</strong> between
+            <strong>${escapeHtmlText(rec.sellerName)}</strong> and <strong>${escapeHtmlText(rec.customerName)}</strong> is ready.
+          </p>
+          <div style="background: #f4f4f5; padding: 14px; border-radius: 10px; margin: 16px 0; font-size: 13px;">
+            <div><strong>Duration:</strong> ${rec.durationSec} seconds</div>
+            <div><strong>Expires:</strong> ${escapeHtmlText(expiresFormatted)} (temporary storage)</div>
+          </div>
+          <p style="margin: 20px 0;">
+            <a href="${escapeHtmlText(serialized.shareUrl)}" style="display: inline-block; background: #059669; color: #ffffff; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: bold; margin-right: 10px;">
+              Watch Video Recording
+            </a>
+            <a href="${escapeHtmlText(serialized.downloadUrl)}" style="display: inline-block; background: #18181b; color: #ffffff; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: bold;">
+              Download Video
+            </a>
+          </p>
+          <p style="color: #71717a; font-size: 12px;">
+            This temporary link and stored video file will automatically expire and be removed after ${rec.retentionHours} hours.
+          </p>
+        </div>
+      `;
+
+      const smtpHost = String(process.env.SMTP_HOST || '').trim();
+      const smtpPort = Number(process.env.SMTP_PORT || 587);
+      const smtpUser = String(process.env.SMTP_USER || '').trim();
+      const smtpPass = String(process.env.SMTP_PASS || '').trim();
+      const smtpFrom = String(process.env.SMTP_FROM || smtpUser || 'no-reply@localhost').trim();
+      const resendKey = String(process.env.RESEND_API_KEY || '').trim();
+
+      let deliveryMode: 'smtp' | 'resend' | 'preview_outbox' = 'preview_outbox';
+      let deliveryMessage = '';
+
+      const recipientEmailsList = targets.map((t) => t.email);
+
+      if (smtpHost && smtpUser && smtpPass) {
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: Number.isFinite(smtpPort) ? smtpPort : 587,
+          secure: smtpPort === 465,
+          auth: { user: smtpUser, pass: smtpPass }
+        });
+
+        await transporter.sendMail({
+          from: smtpFrom,
+          to: recipientEmailsList.join(', '),
+          subject,
+          text: plainBody,
+          html: htmlBody,
+          attachments: canAttachVideo && filePath
+            ? [{
+                filename: rec.fileName,
+                path: filePath,
+                contentType: rec.mimeType || 'video/webm'
+              }]
+            : undefined
+        });
+
+        deliveryMode = 'smtp';
+        deliveryMessage = `Video recording sent via SMTP to ${recipientEmailsList.join(', ')}${canAttachVideo ? ' (with video attachment & expiring link)' : ' (with expiring link)'}.`;
+      } else if (resendKey) {
+        const resendRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            from: smtpFrom,
+            to: recipientEmailsList,
+            subject,
+            text: plainBody,
+            html: htmlBody
+          })
+        });
+        if (!resendRes.ok) {
+          const errText = await resendRes.text();
+          throw new Error(`Email provider error: ${errText}`);
+        }
+        deliveryMode = 'resend';
+        deliveryMessage = `Video recording sent to ${recipientEmailsList.join(', ')} with temporary watch & download links.`;
+      } else {
+        deliveryMode = 'preview_outbox';
+        deliveryMessage = `Email prepared for ${recipientEmailsList.join(', ')}. Configure SMTP or Resend secrets for automatic background dispatch, or use "Open in Mail App" / Copy Link below.`;
+      }
+
+      for (const t of targets) {
+        if (t.type === 'seller') rec.sellerEmail = t.email;
+        if (t.type === 'customer') rec.customerEmail = t.email;
+        rec.emailLogs.unshift({
+          id: `mail_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          recipientType: t.type,
+          recipientEmail: t.email,
+          deliveryMode,
+          sentAt: new Date().toISOString(),
+          message: deliveryMessage
+        });
+      }
+      if (rec.emailLogs.length > 20) rec.emailLogs.length = 20;
+      persistRecordingsIndex();
+
+      const mailtoUrl = `mailto:${encodeURIComponent(recipientEmailsList.join(','))}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(plainBody)}`;
+
+      res.json({
+        success: true,
+        deliveryMode,
+        message: deliveryMessage,
+        recipients: recipientEmailsList,
+        watchUrl: serialized.shareUrl,
+        downloadUrl: serialized.downloadUrl,
+        mailtoUrl,
+        recording: serializeRecordingForClient(rec, origin)
+      });
+    } catch (err: any) {
+      console.error('[Recordings] Send email error:', err);
+      res.status(500).json({ message: err?.message || 'Failed to send video recording email.' });
+    }
   });
 
   // --- OMNIROUTER & ALTERNATIVE VIDEO GENERATION API ENDPOINTS ---
@@ -3739,9 +4515,24 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
       if (msg.type === 'join') {
         const roomName = String(msg.roomName || '').trim();
         const peerId = String(msg.peerId || `peer_${Math.random().toString(36).substring(2, 9)}`);
+        const participantId = String(msg.participantId || '').trim();
         const role: 'seller' | 'customer' = msg.role === 'seller' ? 'seller' : 'customer';
         const name = String(msg.name || (role === 'seller' ? 'Verified Seller' : 'Customer'));
         if (!roomName) return;
+
+        const callRecord = findAuthorizedCallForRoom(msg.callId, roomName);
+        const authCheck = validateCallParticipant(callRecord, role, participantId);
+        if (!authCheck.ok) {
+          sendSignal(ws, {
+            type: 'error',
+            code: 'UNAUTHORIZED_CALL',
+            message: authCheck.message || 'Not authorized to join this video call.'
+          });
+          try {
+            ws.close(1008, 'Unauthorized call participant');
+          } catch {}
+          return;
+        }
 
         // Clean up any previous room membership for this socket
         cleanupCurrentPeer();
@@ -3750,6 +4541,21 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
         if (!room) {
           room = new Map();
           videoSignalRooms.set(roomName, room);
+        }
+
+        // Prevent a third/unrelated session from occupying the same role if another userId already holds it
+        for (const [existingPid, existingPeer] of room.entries()) {
+          if (existingPeer.role === role && existingPeer.userId !== participantId && existingPid !== peerId) {
+            sendSignal(ws, {
+              type: 'error',
+              code: 'UNAUTHORIZED_CALL',
+              message: 'Another participant already holds this role in the 1-on-1 video call.'
+            });
+            try {
+              ws.close(1008, 'Role already occupied');
+            } catch {}
+            return;
+          }
         }
 
         // Replace stale connection with same peerId if reconnecting
@@ -3764,6 +4570,7 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
         const peer: VideoSignalPeer = {
           ws,
           peerId,
+          userId: participantId,
           roomName,
           role,
           name,
@@ -3777,10 +4584,7 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
         room.set(peerId, peer);
         currentPeer = peer;
 
-        // Mark matching call active when seller (or both participants) are in the room
-        const callRecord = activeVideoCalls.find(c =>
-          (msg.callId && c.id === msg.callId) || c.roomName === roomName
-        );
+        // Mark matching call active when the product seller (or both participants) are in the room
         if (callRecord && callRecord.status === 'requested' && (role === 'seller' || room.size >= 2)) {
           callRecord.status = 'active';
         }
@@ -3803,7 +4607,7 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
           callStatus: callRecord?.status
         }, peerId);
 
-        console.log(`[VideoSignal] ${role} (${name}, ${peerId}) joined room "${roomName}" (peers: ${room.size})`);
+        console.log(`[VideoSignal] ${role} (${name}, userId=${participantId}, ${peerId}) joined room "${roomName}" (peers: ${room.size})`);
         return;
       }
 
@@ -3887,11 +4691,25 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
         return;
       }
 
+      if (msg.type === 'recording-state') {
+        broadcastToRoom(currentPeer.roomName, {
+          type: 'peer-recording-state',
+          isRecording: Boolean(msg.isRecording),
+          byPeerId: currentPeer.peerId,
+          byRole: currentPeer.role,
+          byName: currentPeer.name
+        }, currentPeer.peerId);
+        return;
+      }
+
       if (msg.type === 'end-call') {
         const callRecord = activeVideoCalls.find(c =>
           (msg.callId && c.id === msg.callId) || c.roomName === currentPeer?.roomName
         );
         if (callRecord) {
+          if (!isCallParticipantIdentity(callRecord, currentPeer.userId)) {
+            return;
+          }
           callRecord.status = 'ended';
         }
         broadcastToRoom(currentPeer.roomName, {

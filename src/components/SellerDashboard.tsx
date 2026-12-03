@@ -11,12 +11,13 @@ import { SellerLocationMarketing } from './SellerLocationMarketing';
 import { SellerLiveStudio } from './SellerLiveStudio';
 import { S3ImageUploader } from './S3ImageUploader';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
+import { normalizeSellerId } from '../utils/seller';
 
 const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
 
 export const SellerDashboard: React.FC = () => {
   const { formatPrice, showToast, user, setView, setSelectedCategory, setSearchQuery } = useApp();
-  const activeSellerId = user?.id || 'user_seller';
+  const activeSellerId = normalizeSellerId(user?.id || 'user_seller');
   const [products, setProducts] = useState<Product[]>([]);
   const [allCatalogProducts, setAllCatalogProducts] = useState<Product[]>([]);
   const [catalogScope, setCatalogScope] = useState<'mine' | 'all'>('mine');
@@ -153,7 +154,7 @@ export const SellerDashboard: React.FC = () => {
       .then(res => res.ok ? parseJsonSafe<{ items?: Product[] }>(res, { items: [] }) : { items: [] })
       .then(data => {
         const allItems: Product[] = data.items || [];
-        const myItems = allItems.filter((p) => (p.sellerId || 'user_seller') === activeSellerId);
+        const myItems = allItems.filter((p) => normalizeSellerId(p.sellerId) === activeSellerId);
         setAllCatalogProducts(allItems);
         setProducts(myItems);
         if (!userSelectedScopeRef.current) {
@@ -619,7 +620,7 @@ export const SellerDashboard: React.FC = () => {
                   </thead>
                   <tbody>
                     {displayedSellerCatalog.map((prod) => {
-                      const isOwnedByCurrentSeller = (prod.sellerId || 'user_seller') === activeSellerId || user?.role === 'admin';
+                      const isOwnedByCurrentSeller = normalizeSellerId(prod.sellerId) === activeSellerId || user?.role === 'admin';
                       return (
                       <tr key={prod.id} className="border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50/50">
                         <td className="py-3 px-4">

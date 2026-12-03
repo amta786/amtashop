@@ -6,9 +6,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { Video, VideoOff, Users, Heart, Send, Sparkles, Radio, Play, Square, Award, MessageSquare, ShoppingCart, HelpCircle, PhoneCall } from 'lucide-react';
+import { Video, VideoOff, Users, Heart, Send, Sparkles, Radio, Play, Square, Award, MessageSquare, ShoppingCart, HelpCircle, PhoneCall, Film } from 'lucide-react';
 import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
+import { CallRecordingsPanel, VideoCallRecording } from './CallRecordingsPanel';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
+import { normalizeSellerId } from '../utils/seller';
 
 interface SellerLiveStudioProps {
   products: Product[];
@@ -30,7 +32,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
     showToast
   } = useApp();
 
-  const activeSellerId = user?.id || 'user_seller';
+  const activeSellerId = normalizeSellerId(user?.id || 'user_seller');
 
   const [useWebcam, setUseWebcam] = useState(false);
   const [webcamActive, setWebcamActive] = useState(false);
@@ -43,13 +45,14 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   const [isLiveKitModalOpen, setIsLiveKitModalOpen] = useState(false);
 
   // Seller Bargain negotiation states
-  const [sellerBargainTab, setSellerBargainTab] = useState<'comments' | 'bargains' | 'calls'>('comments');
+  const [sellerBargainTab, setSellerBargainTab] = useState<'comments' | 'bargains' | 'calls' | 'recordings'>('comments');
   const [activeSellerBargainId, setActiveSellerBargainId] = useState<string | null>(null);
   const [counterPriceInput, setCounterPriceInput] = useState('');
   const [privateBargainMsgInput, setPrivateBargainMsgInput] = useState('');
   
-  // Real-time Video Call Invitations
+  // Real-time Video Call Invitations & Temporary Recordings
   const [videoCallsList, setVideoCallsList] = useState<any[]>([]);
+  const [sellerRecordings, setSellerRecordings] = useState<VideoCallRecording[]>([]);
   const [selectedCall, setSelectedCall] = useState<any | null>(null);
   const [selectedCallRoom, setSelectedCallRoom] = useState<string | null>(null);
 
@@ -93,29 +96,54 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   };
 
   useEffect(() => {
+    if (user?.role !== 'seller' || !user?.id) {
+      setVideoCallsList([]);
+      setSellerRecordings([]);
+      return;
+    }
+
     let isMounted = true;
     const fetchCalls = async () => {
       try {
-        const res = await fetch('/api/livekit/calls');
+        const res = await fetch(`/api/livekit/calls?sellerId=${encodeURIComponent(activeSellerId)}`);
         if (res.ok) {
           const data = await parseJsonOrNull<any[]>(res);
           if (isMounted && Array.isArray(data)) {
+            const ownCalls = data.filter(c => normalizeSellerId(c.sellerId) === activeSellerId);
             setVideoCallsList(prev => {
               const prevJson = JSON.stringify(prev);
-              const newJson = JSON.stringify(data);
-              return prevJson === newJson ? prev : data;
+              const newJson = JSON.stringify(ownCalls);
+              return prevJson === newJson ? prev : ownCalls;
             });
           }
         }
       } catch (e) {}
     };
+    const fetchRecordings = async () => {
+      try {
+        const res = await fetch(`/api/livekit/recordings?actorId=${encodeURIComponent(activeSellerId)}`);
+        if (res.ok) {
+          const data = await parseJsonOrNull<VideoCallRecording[]>(res);
+          if (isMounted && Array.isArray(data)) {
+            setSellerRecordings(data);
+          }
+        }
+      } catch {}
+    };
     fetchCalls();
-    const interval = setInterval(fetchCalls, 3000);
+    fetchRecordings();
+    const interval = setInterval(() => {
+      fetchCalls();
+      fetchRecordings();
+    }, 5000);
+    const onRecordingSaved = () => fetchRecordings();
+    window.addEventListener('call-recording-saved', onRecordingSaved);
     return () => {
       isMounted = false;
       clearInterval(interval);
+      window.removeEventListener('call-recording-saved', onRecordingSaved);
     };
-  }, []);
+  }, [activeSellerId, user?.id, user?.role]);
 
   const releaseStudioPreviewWebcam = () => {
     if (videoRef.current && videoRef.current.srcObject) {
@@ -128,15 +156,28 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   };
 
   const handleAcceptStudioCall = async (call: any) => {
+    if (user?.role !== 'seller' || !user?.id || normalizeSellerId(call?.sellerId) !== activeSellerId) {
+      showToast({
+        type: 'warning',
+        title: 'Access Restricted',
+        message: 'Only the seller who added this product can answer this customer video call.'
+      });
+      return;
+    }
     releaseStudioPreviewWebcam();
     window.dispatchEvent(new CustomEvent('video-call-handled', { detail: { callId: call.id } }));
 
     try {
-      await fetch(`/api/livekit/calls/${call.id}`, {
+      const res = await fetch(`/api/livekit/calls/${call.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'active' })
+        body: JSON.stringify({ status: 'active', actorId: user.id })
       });
+      if (!res.ok) {
+        const err = await parseJsonOrNull<any>(res);
+        showToast({ type: 'warning', title: 'Call Error', message: err?.message || 'Cannot join this video call.' });
+        return;
+      }
     } catch (e) {}
     setSelectedCall(call);
     setSelectedCallRoom(call.roomName);
@@ -144,11 +185,12 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
   };
 
   const handleDeclineStudioCall = async (callId: string) => {
+    if (user?.role !== 'seller' || !user?.id) return;
     try {
       await fetch(`/api/livekit/calls/${callId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'declined' })
+        body: JSON.stringify({ status: 'declined', actorId: user.id })
       });
       setVideoCallsList(prev => prev.map(c => c.id === callId ? { ...c, status: 'declined' } : c));
     } catch (e) {}
@@ -449,24 +491,32 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
               <Video className="h-4 w-4 text-emerald-100" />
               <span>📞 Answer Customer Call ({videoCallsList.filter(c => c.status === 'requested').length})</span>
             </button>
-          ) : (
+          ) : videoCallsList.some(c => c.status === 'active') ? (
             <button
               onClick={() => {
-                releaseStudioPreviewWebcam();
                 const latestActive = videoCallsList.find(c => c.status === 'active');
-                if (latestActive) {
-                  setSelectedCall(latestActive);
-                  setSelectedCallRoom(latestActive.roomName);
-                } else {
-                  setSelectedCall(null);
-                  setSelectedCallRoom(null);
-                }
-                setIsLiveKitModalOpen(true);
+                if (latestActive) handleAcceptStudioCall(latestActive);
               }}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20 transition"
             >
               <Video className="h-4 w-4 text-emerald-200" />
-              <span>Launch Video Consultation Room</span>
+              <span>Re-Join Active Customer Call</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setSellerBargainTab('calls');
+                showToast({
+                  type: 'info',
+                  title: 'Waiting for Buyer Call',
+                  message: '1-on-1 video calls connect only when a customer browsing your product requests a consultation.'
+                });
+              }}
+              className="px-4 py-2 bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-600 dark:text-neutral-300 font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer border border-neutral-200 dark:border-neutral-700 transition"
+            >
+              <PhoneCall className="h-4 w-4 text-neutral-400" />
+              <span>Buyer Call Queue (0)</span>
             </button>
           )}
 
@@ -705,6 +755,23 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
               {videoCallsList.filter(c => c.status === 'requested').length > 0 && (
                 <span className="px-1.5 py-0.5 bg-emerald-500 text-white font-mono font-bold text-[8px] rounded-full animate-pulse">
                   {videoCallsList.filter(c => c.status === 'requested').length}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setSellerBargainTab('recordings')}
+              className={`flex-1 py-2.5 text-[10px] font-black uppercase font-mono tracking-wider transition flex items-center justify-center gap-1.5 ${
+                sellerBargainTab === 'recordings'
+                  ? 'bg-white dark:bg-neutral-950 text-emerald-600 dark:text-emerald-400 border-b-2 border-emerald-500'
+                  : 'text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'
+              }`}
+            >
+              <Film className="h-3.5 w-3.5" />
+              Recordings
+              {sellerRecordings.length > 0 && (
+                <span className="px-1.5 py-0.5 bg-emerald-600 text-white font-mono font-bold text-[8px] rounded-full">
+                  {sellerRecordings.length}
                 </span>
               )}
             </button>
@@ -1008,7 +1075,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
                 })()
               )}
             </div>
-          ) : (
+          ) : sellerBargainTab === 'calls' ? (
             /* Video Call Invitations Panel */
             <div className="flex-1 flex flex-col justify-between overflow-hidden h-full p-3 space-y-3">
               <div className="flex justify-between items-center pb-2 border-b border-neutral-100 dark:border-neutral-800">
@@ -1096,6 +1163,30 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+          ) : (
+            /* Temporary Call Recordings & Email Delivery Panel */
+            <div className="flex-1 flex flex-col overflow-hidden h-full p-3 space-y-3">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-100 dark:border-neutral-800">
+                <span className="text-[10px] font-black font-mono uppercase tracking-widest text-neutral-400">
+                  Temporary Call Recordings ({sellerRecordings.length})
+                </span>
+                <span className="text-[9px] font-mono text-amber-500">Auto-expiring storage</span>
+              </div>
+              <div className="flex-1 overflow-y-auto max-h-[340px] pr-1">
+                <CallRecordingsPanel
+                  recordings={sellerRecordings}
+                  actorId={activeSellerId}
+                  defaultRole="seller"
+                  defaultEmail={user?.email || ''}
+                  onRecordingUpdated={(updated) => {
+                    setSellerRecordings((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+                  }}
+                  onRecordingDeleted={(deletedId) => {
+                    setSellerRecordings((prev) => prev.filter((r) => r.id !== deletedId));
+                  }}
+                />
               </div>
             </div>
           )}
