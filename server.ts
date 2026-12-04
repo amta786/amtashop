@@ -129,28 +129,51 @@ async function startServer() {
   // Database Health & Status Endpoint
   app.get('/api/db/status', async (req, res) => {
     try {
-      const { poolProxy } = await import('./src/db/index.ts');
+      const { poolProxy, getActiveDatabaseInfo } = await import('./src/db/index.ts');
+      const dbMeta = getActiveDatabaseInfo();
+      const dbIdentityRes = await (poolProxy as any).query('SELECT current_database() AS db_name');
       const usersRes = await (poolProxy as any).query('SELECT COUNT(*) FROM users');
       const productsRes = await (poolProxy as any).query('SELECT COUNT(*) FROM products');
       const ordersRes = await (poolProxy as any).query('SELECT COUNT(*) FROM orders');
+      let paymentsCount = 0;
+      try {
+        const paymentsRes = await (poolProxy as any).query('SELECT COUNT(*) FROM payments');
+        paymentsCount = parseInt(paymentsRes.rows[0].count, 10);
+      } catch {
+        paymentsCount = 0;
+      }
 
-      const isSupabase = Boolean(process.env.SUPABASE_URL || (process.env.SQL_HOST && process.env.SQL_HOST.includes('supabase')));
+      const activeHost = dbMeta.host || '';
+      const isSupabase = activeHost.includes('supabase');
+      const isLayerbase = activeHost.includes('layerbase');
 
       res.json({
         status: 'connected',
-        provider: isSupabase ? 'Supabase PostgreSQL' : 'Google Cloud SQL',
-        supabaseUrl: process.env.SUPABASE_URL || null,
+        provider: isSupabase
+          ? 'Supabase PostgreSQL'
+          : isLayerbase
+            ? 'Layerbase PostgreSQL'
+            : dbMeta.activeTarget === 'primary'
+              ? 'External PostgreSQL'
+              : 'Google Cloud SQL',
+        activeTarget: dbMeta.activeTarget,
+        database: dbIdentityRes.rows?.[0]?.db_name || dbMeta.database,
+        host: dbMeta.host,
+        sslEnabled: dbMeta.sslEnabled,
+        isPrimaryConfigured: dbMeta.isPrimaryConfigured,
+        isPrimaryFailed: dbMeta.isPrimaryFailed,
+        lastPrimaryError: dbMeta.lastPrimaryError,
         counts: {
           users: parseInt(usersRes.rows[0].count, 10),
           products: parseInt(productsRes.rows[0].count, 10),
           orders: parseInt(ordersRes.rows[0].count, 10),
+          payments: paymentsCount,
         }
       });
     } catch (err: any) {
       res.status(500).json({
         status: 'error',
-        message: err.message || 'Database connection error',
-        details: err
+        message: err.message || 'Database connection error'
       });
     }
   });
@@ -226,7 +249,7 @@ async function startServer() {
 
     // Update password if it was out of sync
     if (user.password !== rawPassword) {
-      DatasheetService.updateRecord('users', user.id, { password: rawPassword });
+      await DatasheetService.updateRecordAsync('users', user.id, { password: rawPassword });
     }
 
     // Omit password
@@ -333,10 +356,14 @@ async function startServer() {
   });
 
   // User Profile Addresses
-  app.post('/api/users/:userId/address', (req, res) => {
+  app.post('/api/users/:userId/address', async (req, res) => {
     const { userId } = req.params;
     const addressData = req.body;
-    const user = DatasheetService.getRecord('users', userId);
+    let user = DatasheetService.getRecord('users', userId);
+    if (!user) {
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true);
+      user = DatasheetService.getRecord('users', userId);
+    }
     
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -348,7 +375,7 @@ async function startServer() {
     };
 
     const updatedAddresses = [...(user.addresses || []), newAddress];
-    DatasheetService.updateRecord('users', userId, { addresses: updatedAddresses });
+    await DatasheetService.updateRecordAsync('users', userId, { addresses: updatedAddresses });
 
     res.status(201).json(newAddress);
   });
@@ -1438,7 +1465,7 @@ Respond strictly in JSON format matching the schema.`;
       const oldStatus = order.orderStatus;
       const nextStatus = markAsShipped && oldStatus === 'processing' ? 'shipped' : oldStatus;
 
-      const updatedOrder = DatasheetService.updateRecord('orders', orderId, {
+      const updatedOrder = await DatasheetService.updateRecordAsync('orders', orderId, {
         orderStatus: nextStatus,
         shippingCarrier: shipment.carrier,
         shippingService: shipment.service,
@@ -1541,17 +1568,17 @@ Respond strictly in JSON format matching the schema.`;
     }
 
     // Deduct stock for all items in order
-    items.forEach((item: any) => {
+    for (const item of items) {
       const product = DatasheetService.getRecord('products', item.productId) as Product | null;
       if (product) {
         const newStock = Math.max(0, product.stock - item.quantity);
-        DatasheetService.updateRecord('products', product.id, { stock: newStock });
+        await DatasheetService.updateRecordAsync('products', product.id, { stock: newStock });
         broadcastCatalogUpdate('stock-updated', product.id);
       }
-    });
+    }
 
     // Generate draft Order in database
-    const draftOrder = DatasheetService.createRecord('orders', {
+    const draftOrder = await DatasheetService.createRecordAsync('orders', {
       userId: userId || null,
       guestEmail,
       currency: currency || 'USD',
@@ -1579,7 +1606,7 @@ Respond strictly in JSON format matching the schema.`;
     try {
       // Call payment service strategy
       const paymentOrder = await PaymentService.createOrder(gateway, draftOrder);
-      DatasheetService.updateRecord('orders', draftOrder.id, {
+      await DatasheetService.updateRecordAsync('orders', draftOrder.id, {
         gatewayOrderId: paymentOrder.id,
         paymentMode: paymentOrder.mode || 'sandbox'
       });
@@ -1591,13 +1618,13 @@ Respond strictly in JSON format matching the schema.`;
     } catch (e: any) {
       console.error('Payment order creation failed:', e);
       // Restore stock on order creation failure
-      items.forEach((item: any) => {
+      for (const item of items) {
         const product = DatasheetService.getRecord('products', item.productId) as Product | null;
         if (product) {
-          DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+          await DatasheetService.updateRecordAsync('products', product.id, { stock: product.stock + item.quantity });
           broadcastCatalogUpdate('stock-updated', product.id);
         }
-      });
+      }
       res.status(500).json({ message: e.message || 'Payment Order initialization failed' });
     }
   });
@@ -1677,14 +1704,14 @@ Respond strictly in JSON format matching the schema.`;
       if (verifyResult.success) {
         // If stock was restored on an earlier failed attempt before retry succeeded, re-deduct stock now
         if (!order.stockDeducted) {
-          order.items.forEach(item => {
+          for (const item of order.items) {
             const product = DatasheetService.getRecord('products', item.productId) as Product | null;
             if (product) {
               const newStock = Math.max(0, product.stock - item.quantity);
-              DatasheetService.updateRecord('products', product.id, { stock: newStock });
+              await DatasheetService.updateRecordAsync('products', product.id, { stock: newStock });
               broadcastCatalogUpdate('stock-updated', product.id);
             }
-          });
+          }
         }
 
         // Provision Envia Shipping label/tracking automatically upon verified payment
@@ -1707,8 +1734,8 @@ Respond strictly in JSON format matching the schema.`;
           enviaShipmentId = enviaLabel.shipmentId;
         }
 
-        // Update Order record
-        DatasheetService.updateRecord('orders', orderId, {
+        // Update Order record and wait for PostgreSQL persistence
+        await DatasheetService.updateRecordAsync('orders', orderId, {
           paymentStatus: 'paid',
           stockDeducted: true,
           trackingCarrier: assignedCarrier,
@@ -1773,20 +1800,20 @@ Respond strictly in JSON format matching the schema.`;
 
         // Final failed attempt: restore inventory stock count
         if (order.stockDeducted) {
-          order.items.forEach(item => {
+          for (const item of order.items) {
             const product = DatasheetService.getRecord('products', item.productId) as Product | null;
             if (product) {
-              DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+              await DatasheetService.updateRecordAsync('products', product.id, { stock: product.stock + item.quantity });
               broadcastCatalogUpdate('stock-updated', product.id);
             }
-          });
+          }
         }
 
         const alreadyHasFailureEntry =
           order.trackingHistory?.[0]?.status === 'Payment Failed' &&
           order.trackingHistory?.[0]?.description?.includes(failureReason);
 
-        DatasheetService.updateRecord('orders', orderId, {
+        await DatasheetService.updateRecordAsync('orders', orderId, {
           paymentStatus: 'failed',
           stockDeducted: false,
           trackingHistory: alreadyHasFailureEntry
@@ -1819,13 +1846,13 @@ Respond strictly in JSON format matching the schema.`;
 
       const shouldDeferRestore = Boolean(deferStockRestore);
       if (!shouldDeferRestore && order.stockDeducted) {
-        order.items.forEach(item => {
+        for (const item of order.items) {
           const product = DatasheetService.getRecord('products', item.productId) as Product | null;
           if (product) {
-            DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+            await DatasheetService.updateRecordAsync('products', product.id, { stock: product.stock + item.quantity });
           }
-        });
-        DatasheetService.updateRecord('orders', orderId, { stockDeducted: false, paymentStatus: 'failed' });
+        }
+        await DatasheetService.updateRecordAsync('orders', orderId, { stockDeducted: false, paymentStatus: 'failed' });
       }
       res.status(500).json({
         message: shouldDeferRestore
@@ -1852,16 +1879,16 @@ Respond strictly in JSON format matching the schema.`;
     }
 
     if (order.stockDeducted) {
-      order.items.forEach(item => {
+      for (const item of order.items) {
         const product = DatasheetService.getRecord('products', item.productId) as Product | null;
         if (product) {
-          DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+          await DatasheetService.updateRecordAsync('products', product.id, { stock: product.stock + item.quantity });
           broadcastCatalogUpdate('stock-updated', product.id);
         }
-      });
+      }
     }
 
-    DatasheetService.updateRecord('orders', orderId, {
+    await DatasheetService.updateRecordAsync('orders', orderId, {
       paymentStatus: 'failed',
       stockDeducted: false,
       trackingHistory: [
@@ -1957,7 +1984,8 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   // Order Endpoints
-  app.get('/api/orders', (req, res) => {
+  app.get('/api/orders', async (req, res) => {
+    await DatasheetService.syncOrdersFromPostgreSQLIfNeeded();
     const { userId } = req.query;
     
     const filters = (order: Order) => {
@@ -1973,7 +2001,8 @@ Respond strictly in JSON format matching the schema.`;
     res.json(result);
   });
 
-  app.get('/api/orders/:id', (req, res) => {
+  app.get('/api/orders/:id', async (req, res) => {
+    await DatasheetService.syncOrdersFromPostgreSQLIfNeeded();
     const order = DatasheetService.getRecord('orders', req.params.id);
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
@@ -1981,8 +2010,12 @@ Respond strictly in JSON format matching the schema.`;
     res.json(order);
   });
 
-  app.post('/api/orders/:id/cancel', (req, res) => {
-    const order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+  app.post('/api/orders/:id/cancel', async (req, res) => {
+    let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    if (!order) {
+      await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+      order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    }
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
@@ -1992,18 +2025,18 @@ Respond strictly in JSON format matching the schema.`;
     }
 
     if (order.stockDeducted) {
-      order.items.forEach(item => {
+      for (const item of order.items) {
         const product = DatasheetService.getRecord('products', item.productId) as Product | null;
         if (product) {
-          DatasheetService.updateRecord('products', product.id, { stock: product.stock + item.quantity });
+          await DatasheetService.updateRecordAsync('products', product.id, { stock: product.stock + item.quantity });
           broadcastCatalogUpdate('stock-updated', product.id);
         }
-      });
+      }
     }
 
     const oldStatus = order.orderStatus;
 
-    DatasheetService.updateRecord('orders', req.params.id, {
+    await DatasheetService.updateRecordAsync('orders', req.params.id, {
       orderStatus: 'cancelled',
       stockDeducted: false,
       trackingHistory: [
@@ -2026,9 +2059,13 @@ Respond strictly in JSON format matching the schema.`;
     res.json({ message: 'Order cancelled successfully', success: true });
   });
 
-  app.put('/api/orders/:id/status', (req, res) => {
+  app.put('/api/orders/:id/status', async (req, res) => {
     const { status, description, trackingCarrier, trackingNumber } = req.body;
-    const order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    if (!order) {
+      await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+      order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    }
     
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
@@ -2045,7 +2082,7 @@ Respond strictly in JSON format matching the schema.`;
       ...order.trackingHistory
     ];
 
-    const updated = DatasheetService.updateRecord('orders', req.params.id, {
+    const updated = await DatasheetService.updateRecordAsync('orders', req.params.id, {
       orderStatus: status,
       trackingCarrier: trackingCarrier !== undefined ? trackingCarrier : order.trackingCarrier,
       trackingNumber: trackingNumber !== undefined ? trackingNumber : order.trackingNumber,
@@ -2067,8 +2104,12 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   // Simulation endpoint for testing live order status progression
-  app.post('/api/orders/:id/simulate-next-status', (req, res) => {
-    const order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+  app.post('/api/orders/:id/simulate-next-status', async (req, res) => {
+    let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    if (!order) {
+      await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+      order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    }
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
@@ -2090,7 +2131,7 @@ Respond strictly in JSON format matching the schema.`;
       ...order.trackingHistory
     ];
 
-    const updated = DatasheetService.updateRecord('orders', req.params.id, {
+    const updated = await DatasheetService.updateRecordAsync('orders', req.params.id, {
       orderStatus: newStatus,
       trackingHistory
     });
@@ -2115,7 +2156,7 @@ Respond strictly in JSON format matching the schema.`;
     res.json(reviews);
   });
 
-  app.post('/api/reviews', (req, res) => {
+  app.post('/api/reviews', async (req, res) => {
     const { productId, userId, userName, rating, title, comment } = req.body;
 
     // Detect verified purchase by checking customer orders
@@ -2140,7 +2181,7 @@ Respond strictly in JSON format matching the schema.`;
     // Recalculate average product rating
     const { items: allReviews } = DatasheetService.listRecords('reviews', (r) => r.productId === productId);
     const avgRating = parseFloat((allReviews.reduce((sum, r) => sum + r.rating, 0) / allReviews.length).toFixed(1));
-    DatasheetService.updateRecord('products', productId, {
+    await DatasheetService.updateRecordAsync('products', productId, {
       rating: avgRating,
       reviewsCount: allReviews.length
     });

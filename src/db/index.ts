@@ -1,9 +1,21 @@
+const stripQuotes = (val?: string): string => {
+  if (!val) return '';
+  const trimmed = val.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+};
+
 // First, preserve the platform-injected environment variables before we load .env overrides
-const systemSqlHost = process.env.SQL_HOST;
-const systemSqlUser = process.env.SQL_USER;
-const systemSqlPassword = process.env.SQL_PASSWORD;
-const systemSqlDbName = process.env.SQL_DB_NAME;
-const systemSqlPort = process.env.SQL_PORT;
+const systemSqlHost = stripQuotes(process.env.SQL_HOST);
+const systemSqlUser = stripQuotes(process.env.SQL_USER);
+const systemSqlPassword = stripQuotes(process.env.SQL_PASSWORD);
+const systemSqlDbName = stripQuotes(process.env.SQL_DB_NAME);
+const systemSqlPort = stripQuotes(process.env.SQL_PORT);
 
 import dotenv from 'dotenv';
 dotenv.config({ override: true });
@@ -18,7 +30,117 @@ let activePool: any = null;
 let primaryPool: any = null;
 let backupPool: any = null;
 let isPrimaryFailed = false;
+let lastPrimaryError: string | null = null;
 let initialized = false;
+
+let activeDbMeta = {
+  primaryHost: '' as string,
+  primaryDatabase: '' as string,
+  primaryPort: 5432,
+  primarySsl: false,
+  isPrimaryConfigured: false,
+};
+
+const safeDecodeURIComponent = (str: string): string => {
+  try {
+    return decodeURIComponent(str);
+  } catch {
+    return str;
+  }
+};
+
+export interface ParsedDatabaseUrl {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+  sslMode: string | null;
+}
+
+/**
+ * Safely parse postgres:// or postgresql:// URLs even when passwords contain
+ * unencoded '@' or ':' characters or surrounding quotes.
+ */
+export const parseDatabaseUrl = (rawUrl: string): ParsedDatabaseUrl | null => {
+  const cleaned = stripQuotes(rawUrl);
+  if (!cleaned) return null;
+
+  const schemeMatch = cleaned.match(/^postgres(?:ql)?:\/\/(.*)$/i);
+  if (!schemeMatch) {
+    try {
+      const parsed = new URL(cleaned);
+      const sslMode = parsed.searchParams.get('sslmode');
+      return {
+        host: parsed.hostname,
+        port: parsed.port ? parseInt(parsed.port, 10) : 5432,
+        user: parsed.username ? safeDecodeURIComponent(parsed.username) : 'postgres',
+        password: parsed.password ? safeDecodeURIComponent(parsed.password) : '',
+        database: parsed.pathname && parsed.pathname.length > 1 ? safeDecodeURIComponent(parsed.pathname.slice(1)) : 'postgres',
+        sslMode,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  let rest = schemeMatch[1];
+  let sslMode: string | null = null;
+
+  const queryIdx = rest.indexOf('?');
+  if (queryIdx !== -1) {
+    const queryStr = rest.slice(queryIdx + 1);
+    rest = rest.slice(0, queryIdx);
+    const params = new URLSearchParams(queryStr);
+    sslMode = params.get('sslmode');
+  }
+
+  const slashIdx = rest.indexOf('/');
+  const authority = slashIdx !== -1 ? rest.slice(0, slashIdx) : rest;
+  const dbPart = slashIdx !== -1 ? rest.slice(slashIdx + 1) : '';
+  const database = dbPart ? safeDecodeURIComponent(dbPart.split('/')[0]) : 'postgres';
+
+  let user = 'postgres';
+  let password = '';
+  let hostPort = authority;
+
+  const atIdx = authority.lastIndexOf('@');
+  if (atIdx !== -1) {
+    const userInfo = authority.slice(0, atIdx);
+    hostPort = authority.slice(atIdx + 1);
+    const colonIdx = userInfo.indexOf(':');
+    if (colonIdx !== -1) {
+      user = safeDecodeURIComponent(userInfo.slice(0, colonIdx));
+      password = safeDecodeURIComponent(userInfo.slice(colonIdx + 1));
+    } else {
+      user = safeDecodeURIComponent(userInfo);
+    }
+  }
+
+  let host = hostPort;
+  let port = 5432;
+  if (hostPort.startsWith('[')) {
+    const closeBracket = hostPort.indexOf(']');
+    if (closeBracket !== -1) {
+      host = hostPort.slice(1, closeBracket);
+      const afterBracket = hostPort.slice(closeBracket + 1);
+      if (afterBracket.startsWith(':')) {
+        const parsedPort = parseInt(afterBracket.slice(1), 10);
+        if (!Number.isNaN(parsedPort)) port = parsedPort;
+      }
+    }
+  } else {
+    const lastColon = hostPort.lastIndexOf(':');
+    if (lastColon !== -1) {
+      host = hostPort.slice(0, lastColon);
+      const parsedPort = parseInt(hostPort.slice(lastColon + 1), 10);
+      if (!Number.isNaN(parsedPort)) port = parsedPort;
+    }
+  }
+
+  if (!host.trim()) return null;
+  return { host: host.trim(), port, user, password, database, sslMode };
+};
 
 // Initialize both pools (primary/custom and backup/platform)
 export const initPools = () => {
@@ -28,8 +150,8 @@ export const initPools = () => {
   // 1. Create the backup pool (the platform-injected Cloud SQL database, which is guaranteed to work)
   if (systemSqlHost) {
     const isUnixSocket = systemSqlHost.startsWith('/');
-    const port = isUnixSocket 
-      ? 5432 
+    const port = isUnixSocket
+      ? 5432
       : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432);
 
     backupPool = new Pool({
@@ -47,28 +169,34 @@ export const initPools = () => {
   }
 
   // 2. Create the primary pool if DATABASE_URL, SQL_HOST, or SUPABASE_URL is provided
-  let customHost = process.env.SQL_HOST;
-  const databaseUrl = process.env.DATABASE_URL;
-  const supabaseUrl = process.env.SUPABASE_URL;
+  let customHost = stripQuotes(process.env.SQL_HOST);
+  const databaseUrl = stripQuotes(process.env.DATABASE_URL);
+  const supabaseUrl = stripQuotes(process.env.SUPABASE_URL);
 
-  let dbUser = process.env.SQL_USER || process.env.SQL_ADMIN_USER || 'postgres';
-  let dbPassword = process.env.SUPABASE_DB_PASSWORD || process.env.SQL_PASSWORD || process.env.SQL_ADMIN_PASSWORD || '';
-  let dbName = process.env.SQL_DB_NAME || 'postgres';
-  let dbPort = process.env.SQL_PORT ? parseInt(process.env.SQL_PORT, 10) : 5432;
+  let dbUser = stripQuotes(process.env.SQL_USER) || stripQuotes(process.env.SQL_ADMIN_USER) || 'postgres';
+  let dbPassword =
+    stripQuotes(process.env.SUPABASE_DB_PASSWORD) ||
+    stripQuotes(process.env.SQL_PASSWORD) ||
+    stripQuotes(process.env.SQL_ADMIN_PASSWORD) ||
+    '';
+  let dbName = stripQuotes(process.env.SQL_DB_NAME) || 'postgres';
+  let dbPort = process.env.SQL_PORT ? parseInt(stripQuotes(process.env.SQL_PORT), 10) : 5432;
+  let urlSslMode: string | null = null;
 
-  if (databaseUrl && databaseUrl.trim() !== '') {
-    try {
-      const parsed = new URL(databaseUrl.trim());
-      customHost = parsed.hostname;
-      if (parsed.port) dbPort = parseInt(parsed.port, 10);
-      if (parsed.username) dbUser = decodeURIComponent(parsed.username);
-      if (parsed.password) dbPassword = decodeURIComponent(parsed.password);
-      if (parsed.pathname && parsed.pathname.length > 1) dbName = parsed.pathname.substring(1);
-    } catch (e) {
-      console.error('[PostgreSQL] Error parsing DATABASE_URL:', e);
+  if (databaseUrl !== '') {
+    const parsed = parseDatabaseUrl(databaseUrl);
+    if (parsed) {
+      customHost = parsed.host;
+      dbPort = parsed.port || dbPort;
+      if (parsed.user) dbUser = parsed.user;
+      if (parsed.password) dbPassword = parsed.password;
+      if (parsed.database) dbName = parsed.database;
+      urlSslMode = parsed.sslMode;
+    } else {
+      console.error('[PostgreSQL] Error parsing DATABASE_URL');
     }
   } else if (!customHost && supabaseUrl) {
-    const cleanedUrl = supabaseUrl.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    const cleanedUrl = supabaseUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     if (cleanedUrl.includes('supabase')) {
       const projectRef = cleanedUrl.replace(/\.supabase\.co$/, '').replace(/^(api\.|app\.|db\.)?/, '');
       customHost = `db.${projectRef}.supabase.co`;
@@ -77,26 +205,51 @@ export const initPools = () => {
     }
   }
 
-  const isInvalidHost = Boolean(customHost && (customHost.includes('wyvqkawspjbswrznikoe') || !customHost.trim()));
-
+  const isInvalidHost = !customHost || !customHost.trim();
   const isSupabase = Boolean(
     !isInvalidHost &&
-    ((customHost && customHost.includes('supabase')) || 
-    (databaseUrl && databaseUrl.includes('supabase')) || 
-    supabaseUrl)
+      (customHost.includes('supabase') || databaseUrl.includes('supabase') || supabaseUrl)
   );
   const hasSupabasePassword = Boolean(dbPassword && dbPassword.trim() !== '');
-  
+
+  const isLocalHost =
+    customHost.startsWith('/') ||
+    customHost === 'localhost' ||
+    customHost === '127.0.0.1';
+
+  const explicitSslDisable =
+    urlSslMode === 'disable' ||
+    stripQuotes(process.env.SQL_SSL).toLowerCase() === 'false';
+
+  const useSsl =
+    !explicitSslDisable &&
+    (isSupabase ||
+      ['require', 'prefer', 'verify-ca', 'verify-full', 'no-verify'].includes(urlSslMode || '') ||
+      stripQuotes(process.env.SQL_SSL).toLowerCase() === 'true' ||
+      (!isLocalHost && Boolean(customHost)));
+
   const hasPrimary = Boolean(
-    backupPool ? (!isInvalidHost && customHost && customHost !== systemSqlHost) : (customHost && !isInvalidHost)
+    backupPool
+      ? (!isInvalidHost && customHost !== systemSqlHost) ||
+          (!isInvalidHost && dbName !== systemSqlDbName && Boolean(dbName))
+      : !isInvalidHost
   );
 
   if (hasPrimary) {
     if (isSupabase && !hasSupabasePassword) {
-      console.warn('[Supabase Setup] SUPABASE_DB_PASSWORD / DATABASE_URL password is not set or empty in .env. Automatically falling back to platform-provided Google Cloud SQL database.');
+      lastPrimaryError = 'Supabase database password is not set';
+      console.warn('[Supabase Setup] SUPABASE_DB_PASSWORD / DATABASE_URL password is not set or empty. Falling back to platform-provided Google Cloud SQL database.');
       activePool = backupPool;
       return;
     }
+
+    activeDbMeta = {
+      primaryHost: customHost,
+      primaryDatabase: dbName,
+      primaryPort: dbPort,
+      primarySsl: useSsl,
+      isPrimaryConfigured: true,
+    };
 
     primaryPool = new Pool({
       host: customHost,
@@ -104,13 +257,15 @@ export const initPools = () => {
       password: dbPassword,
       database: dbName,
       port: dbPort,
-      ssl: isSupabase ? { rejectUnauthorized: false } : false,
-      connectionTimeoutMillis: 5000,
+      ssl: useSsl ? { rejectUnauthorized: false } : false,
+      connectionTimeoutMillis: 8000,
     });
 
     primaryPool.on('error', (err: any) => {
-      console.warn('[PostgreSQL] Primary Pool error encountered. Permanently falling back to Backup Pool:', err?.message || err);
-      if (!isPrimaryFailed) {
+      const msg = err?.message || String(err);
+      lastPrimaryError = msg;
+      console.warn('[PostgreSQL] Primary Pool error encountered. Falling back to Backup Pool:', msg);
+      if (!isPrimaryFailed && backupPool) {
         isPrimaryFailed = true;
         activePool = backupPool;
       }
@@ -120,6 +275,25 @@ export const initPools = () => {
   } else {
     activePool = backupPool;
   }
+};
+
+export const getActiveDatabaseInfo = () => {
+  initPools();
+  const usingPrimary = Boolean(primaryPool && activePool === primaryPool && !isPrimaryFailed);
+  return {
+    activeTarget: usingPrimary ? 'primary' : backupPool ? 'backup' : 'none',
+    isPrimaryConfigured: activeDbMeta.isPrimaryConfigured,
+    isPrimaryFailed,
+    lastPrimaryError,
+    host: usingPrimary
+      ? activeDbMeta.primaryHost
+      : systemSqlHost
+        ? (systemSqlHost.startsWith('/') ? 'Google Cloud SQL (Unix Socket)' : systemSqlHost)
+        : 'none',
+    database: usingPrimary ? activeDbMeta.primaryDatabase : (systemSqlDbName || 'unknown'),
+    port: usingPrimary ? activeDbMeta.primaryPort : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432),
+    sslEnabled: usingPrimary ? activeDbMeta.primarySsl : false,
+  };
 };
 
 // Create a Proxy that transparently delegates all calls to the active pool.
@@ -136,7 +310,9 @@ export const poolProxy = new Proxy({}, {
           try {
             return await pool.query(...args);
           } catch (err: any) {
-            console.warn('[PostgreSQL] Primary Pool query failed. Automatically falling back to Backup Pool. Error:', err.message || err);
+            lastPrimaryError = err?.message || String(err);
+            console.warn('[PostgreSQL] Primary Pool query failed. Falling back to Backup Pool. Error:', lastPrimaryError);
+            if (!backupPool) throw err;
             isPrimaryFailed = true;
             activePool = backupPool;
             return await backupPool.query(...args);
@@ -167,7 +343,9 @@ export const poolProxy = new Proxy({}, {
             });
             return client;
           } catch (err: any) {
-            console.warn('[PostgreSQL] Primary Pool connection failed. Automatically falling back to Backup Pool. Error:', err.message || err);
+            lastPrimaryError = err?.message || String(err);
+            console.warn('[PostgreSQL] Primary Pool connection failed. Falling back to Backup Pool. Error:', lastPrimaryError);
+            if (!backupPool) throw err;
             isPrimaryFailed = true;
             activePool = backupPool;
             const bClient = await backupPool.connect(...args);
@@ -217,19 +395,22 @@ export const ensureDatabaseSchema = async () => {
   try {
     initPools();
     
-    // Attempt with admin credentials first if available to ensure DDL permissions
+    // Attempt with admin credentials only when operating on the platform backup database
     let ddlPool = poolProxy as any;
-    if (systemSqlHost && process.env.SQL_ADMIN_USER && process.env.SQL_ADMIN_PASSWORD) {
+    let isTempAdminPool = false;
+    const usingPrimary = Boolean(primaryPool && activePool === primaryPool && !isPrimaryFailed);
+    if (!usingPrimary && systemSqlHost && process.env.SQL_ADMIN_USER && process.env.SQL_ADMIN_PASSWORD) {
       try {
         const isUnixSocket = systemSqlHost.startsWith('/');
         ddlPool = new Pool({
           host: systemSqlHost,
           user: process.env.SQL_ADMIN_USER,
           password: process.env.SQL_ADMIN_PASSWORD,
-          database: process.env.SQL_DB_NAME || systemSqlDbName,
+          database: systemSqlDbName,
           port: isUnixSocket ? 5432 : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432),
           connectionTimeoutMillis: 8000,
         });
+        isTempAdminPool = true;
       } catch {
         ddlPool = poolProxy as any;
       }
@@ -342,9 +523,12 @@ export const ensureDatabaseSchema = async () => {
     }
 
     // Grant permissions if admin pool was used
-    if (ddlPool !== poolProxy) {
+    if (isTempAdminPool) {
       try {
         await ddlPool.query("GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ai_studio_app_user;");
+      } catch {}
+      try {
+        await ddlPool.end();
       } catch {}
     }
   } catch (err: any) {

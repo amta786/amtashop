@@ -201,6 +201,48 @@
       "createdAt": "2026-07-14T02:18:59.946Z"
     },
     {
+      "id": "prod_frp1updi4",
+      "name": "ffffffffgggggggsssvbvbv",
+      "description": "ererer",
+      "images": [
+        "/api/media/file/med_1796265081500_idacq"
+      ],
+      "price": 12,
+      "discount": 0,
+      "category": "Electronics",
+      "brand": "smsrii",
+      "sku": "APX-160",
+      "stock": 5,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "electronics",
+        "smsrii"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "APX-160",
+        "Brand Manufacturer": "smsrii"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller",
+      "createdAt": "2026-12-03T02:32:55.872Z"
+    },
+    {
       "id": "prod_face_serum",
       "name": "GlowRadiance Hydrating Vitamin C Serum",
       "description": "Revitalize dull skin with our award-winning, organic 15% Vitamin C serum. Enhanced with botanical Hyaluronic Acid and Vitamin E to brighten skin tone, reduce fine lines, and hydrate deeply.",
@@ -450,48 +492,6 @@
       },
       "sellerId": "user_ewd6c0r2d",
       "createdAt": "2026-12-02T10:52:43.926Z"
-    },
-    {
-      "id": "prod_frp1updi4",
-      "name": "ffffffffgggggggsssvbvbv",
-      "description": "ererer",
-      "images": [
-        "/api/media/file/med_1796265081500_idacq"
-      ],
-      "price": 12,
-      "discount": 0,
-      "category": "Electronics",
-      "brand": "smsrii",
-      "sku": "APX-160",
-      "stock": 5,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [
-        "electronics",
-        "smsrii"
-      ],
-      "specifications": {
-        "Origin": "Imported",
-        "Model SKU": "APX-160",
-        "Brand Manufacturer": "smsrii"
-      },
-      "variants": [
-        {
-          "name": "Model Options",
-          "options": [
-            "Standard Edition"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.5,
-        "dimensions": "15 x 15 x 15 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day default seller warranty.",
-        "cost": 0
-      },
-      "sellerId": "user_seller",
-      "createdAt": "2026-12-03T02:32:55.872Z"
     }
   ],
   "categories": [
@@ -632,6 +632,19 @@
       "loyaltyTier": "Bronze"
     },
     {
+      "id": "user_2mzcnedr1",
+      "name": "afraeaea",
+      "email": "customer6766@ecommerce.com",
+      "password": "customer123",
+      "role": "customer",
+      "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60",
+      "addresses": [],
+      "createdAt": "2026-12-03T19:58:03.634Z",
+      "totalSpent": 0,
+      "totalEarned": 0,
+      "loyaltyTier": "Bronze"
+    },
+    {
       "id": "user_0vspwj7oy",
       "name": "basha ali",
       "email": "basha.ayth@gmail.com",
@@ -656,6 +669,28 @@
       "totalSpent": 12,
       "totalEarned": 0,
       "loyaltyTier": "Bronze"
+    },
+    {
+      "name": "PG Verify User",
+      "email": "verify_pg_1796357826417@example.com",
+      "password": "testpass123",
+      "role": "customer",
+      "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60",
+      "addresses": [
+        {
+          "name": "Home",
+          "street": "123 Test St",
+          "city": "Austin",
+          "state": "TX",
+          "postalCode": "78701",
+          "country": "US",
+          "phone": "555-0100",
+          "type": "shipping",
+          "id": "addr_a6es64b"
+        }
+      ],
+      "createdAt": "2026-12-04T04:17:06.454Z",
+      "id": "user_2d4jn1z74"
     }
   ],
   "orders": [
