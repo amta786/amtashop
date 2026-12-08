@@ -45,16 +45,13 @@ export class RazorpayGateway implements PaymentGateway {
       } catch (e: any) {
         const rzpErr = e?.error || {};
         const statusCode = Number(e?.statusCode || 0);
-        const errCode = String(rzpErr.code || e?.code || 'GATEWAY_ERROR');
-        const errDesc = String(rzpErr.description || e?.description || e?.message || 'Gateway request unavailable');
+        const errDesc = String(rzpErr.description || e?.description || e?.message || '');
 
-        if (statusCode === 401 || errDesc.toLowerCase().includes('authentication failed')) {
+        if (statusCode === 401 || errDesc.toLowerCase().includes('authentication')) {
           failedRazorpayCredentialKeys.add(credentialCacheKey);
         }
 
-        console.info(
-          `[RazorpayCreateOrder] Live API unavailable (${errCode}${statusCode ? ` ${statusCode}` : ''}: ${errDesc}); using sandbox checkout mode.`
-        );
+        console.log('[Razorpay] Live gateway credentials rejected or unavailable; continuing in sandbox checkout mode.');
       }
     }
 

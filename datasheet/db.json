@@ -201,28 +201,28 @@
       "createdAt": "2026-07-14T02:18:59.946Z"
     },
     {
-      "id": "prod_frp1updi4",
-      "name": "ffffffffgggggggsssvbvbv",
-      "description": "ererer",
+      "id": "prod_tzr7fg6lg",
+      "name": "awf premium",
+      "description": "welcome test",
       "images": [
-        "/api/media/file/med_1796265081500_idacq"
+        "/api/media/file/med_1796197024619_flv72"
       ],
-      "price": 12,
+      "price": 145,
       "discount": 0,
       "category": "Electronics",
-      "brand": "smsrii",
-      "sku": "APX-160",
-      "stock": 5,
+      "brand": "best famous",
+      "sku": "APX-78798",
+      "stock": 9,
       "rating": 4.5,
       "reviewsCount": 0,
       "tags": [
         "electronics",
-        "smsrii"
+        "best famous"
       ],
       "specifications": {
         "Origin": "Imported",
-        "Model SKU": "APX-160",
-        "Brand Manufacturer": "smsrii"
+        "Model SKU": "APX-78798",
+        "Brand Manufacturer": "best famous"
       },
       "variants": [
         {
@@ -239,8 +239,9 @@
         "returnPolicy": "30-day default seller warranty.",
         "cost": 0
       },
-      "sellerId": "user_seller",
-      "createdAt": "2026-12-03T02:32:55.872Z"
+      "sellerId": "user_ewd6c0r2d",
+      "videoUrl": "best welcome",
+      "createdAt": "2026-12-02T07:38:59.361Z"
     },
     {
       "id": "prod_face_serum",
@@ -325,48 +326,6 @@
       "createdAt": "2026-12-01T14:32:57.215Z"
     },
     {
-      "id": "prod_wn3gzj5sa",
-      "name": "Urban Commuter Hybrid Bicycle",
-      "description": "Experience a smooth and effortless ride with this versatile urban commuter hybrid bicycle. Designed for both daily city commuting and weekend recreational rides, it features a durable lightweight frame, reliable multi-speed gearing, and responsive brakes for ultimate control and safety on any road surface.",
-      "images": [
-        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
-      ],
-      "price": 299.99,
-      "discount": 0,
-      "category": "Home & Living",
-      "brand": "Generic",
-      "sku": "GEN-203",
-      "stock": 8,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [
-        "home & living",
-        "generic"
-      ],
-      "specifications": {
-        "Origin": "Imported",
-        "Model SKU": "GEN-203",
-        "Brand Manufacturer": "Generic"
-      },
-      "variants": [
-        {
-          "name": "Model Options",
-          "options": [
-            "Standard Edition"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.5,
-        "dimensions": "15 x 15 x 15 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day default seller warranty.",
-        "cost": 0
-      },
-      "sellerId": "user_seller",
-      "createdAt": "2026-07-14T02:27:42.579Z"
-    },
-    {
       "id": "prod_9bxl9mp8e",
       "name": "aswk",
       "description": "we",
@@ -409,49 +368,6 @@
       "createdAt": "2026-12-01T15:35:08.543Z"
     },
     {
-      "id": "prod_tzr7fg6lg",
-      "name": "awf premium",
-      "description": "welcome test",
-      "images": [
-        "/api/media/file/med_1796197024619_flv72"
-      ],
-      "price": 145,
-      "discount": 0,
-      "category": "Electronics",
-      "brand": "best famous",
-      "sku": "APX-78798",
-      "stock": 10,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [
-        "electronics",
-        "best famous"
-      ],
-      "specifications": {
-        "Origin": "Imported",
-        "Model SKU": "APX-78798",
-        "Brand Manufacturer": "best famous"
-      },
-      "variants": [
-        {
-          "name": "Model Options",
-          "options": [
-            "Standard Edition"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.5,
-        "dimensions": "15 x 15 x 15 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day default seller warranty.",
-        "cost": 0
-      },
-      "sellerId": "user_ewd6c0r2d",
-      "videoUrl": "best welcome",
-      "createdAt": "2026-12-02T07:38:59.361Z"
-    },
-    {
       "id": "prod_u8tbmd5tx",
       "name": "fgfgdfsdsds",
       "description": "hhhhhhhhhhhhjhjhjhjh",
@@ -463,7 +379,7 @@
       "category": "Electronics",
       "brand": "jhjhjhjhjhjh",
       "sku": "APX-734989",
-      "stock": 10,
+      "stock": 9,
       "rating": 4.5,
       "reviewsCount": 0,
       "tags": [
@@ -492,6 +408,90 @@
       },
       "sellerId": "user_ewd6c0r2d",
       "createdAt": "2026-12-02T10:52:43.926Z"
+    },
+    {
+      "id": "prod_wn3gzj5sa",
+      "name": "Urban Commuter Hybrid Bicycle",
+      "description": "Experience a smooth and effortless ride with this versatile urban commuter hybrid bicycle. Designed for both daily city commuting and weekend recreational rides, it features a durable lightweight frame, reliable multi-speed gearing, and responsive brakes for ultimate control and safety on any road surface.",
+      "images": [
+        "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+      ],
+      "price": 299.99,
+      "discount": 0,
+      "category": "Home & Living",
+      "brand": "Generic",
+      "sku": "GEN-203",
+      "stock": 7,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "home & living",
+        "generic"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "GEN-203",
+        "Brand Manufacturer": "Generic"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller",
+      "createdAt": "2026-07-14T02:27:42.579Z"
+    },
+    {
+      "id": "prod_frp1updi4",
+      "name": "ffffffffgggggggsssvbvbv",
+      "description": "ererer",
+      "images": [
+        "/api/media/file/med_1796265081500_idacq"
+      ],
+      "price": 12,
+      "discount": 0,
+      "category": "Electronics",
+      "brand": "smsrii",
+      "sku": "APX-160",
+      "stock": 5,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "electronics",
+        "smsrii"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "APX-160",
+        "Brand Manufacturer": "smsrii"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller",
+      "createdAt": "2026-12-03T02:32:55.872Z"
     }
   ],
   "categories": [
@@ -552,32 +552,6 @@
       "loyaltyTier": "Bronze"
     },
     {
-      "id": "user_customer",
-      "name": "Jane Doe",
-      "email": "customer@ecommerce.com",
-      "password": "customer123",
-      "role": "customer",
-      "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60",
-      "phone": "+1 (555) 123-4567",
-      "addresses": [
-        {
-          "id": "addr_customer_home",
-          "name": "Jane Doe (Home)",
-          "street": "742 Evergreen Terrace",
-          "city": "Springfield",
-          "state": "IL",
-          "postalCode": "62704",
-          "country": "United States",
-          "phone": "+1 (555) 123-4567",
-          "type": "shipping"
-        }
-      ],
-      "createdAt": "2026-07-11T05:43:15.721Z",
-      "totalSpent": 0,
-      "totalEarned": 0,
-      "loyaltyTier": "Bronze"
-    },
-    {
       "id": "user_610sazvi5",
       "name": "User +918499014851",
       "email": "user_918499014851@otp-login.com",
@@ -590,32 +564,6 @@
       "totalSpent": 299.99,
       "totalEarned": 0,
       "loyaltyTier": "Silver"
-    },
-    {
-      "id": "user_seller",
-      "name": "AWF Merchant Co.",
-      "email": "seller@ecommerce.com",
-      "password": "seller123",
-      "role": "seller",
-      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
-      "phone": "+1 (555) 041-9988",
-      "addresses": [
-        {
-          "id": "addr_seller_wh",
-          "name": "East Coast Distribution Center",
-          "street": "450 Logistics Blvd",
-          "city": "Newark",
-          "state": "NJ",
-          "postalCode": "07101",
-          "country": "United States",
-          "phone": "+1 (555) 041-9988",
-          "type": "shipping"
-        }
-      ],
-      "createdAt": "2026-07-11T05:43:15.721Z",
-      "totalSpent": 0,
-      "totalEarned": 1919.0699999999997,
-      "loyaltyTier": "Bronze"
     },
     {
       "id": "user_a9tj7a7pu",
@@ -658,6 +606,58 @@
       "loyaltyTier": "Bronze"
     },
     {
+      "id": "user_seller",
+      "name": "AWF Merchant Co.",
+      "email": "seller@ecommerce.com",
+      "password": "seller123",
+      "role": "seller",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
+      "phone": "+1 (555) 041-9988",
+      "addresses": [
+        {
+          "id": "addr_seller_wh",
+          "name": "East Coast Distribution Center",
+          "street": "450 Logistics Blvd",
+          "city": "Newark",
+          "state": "NJ",
+          "postalCode": "07101",
+          "country": "United States",
+          "phone": "+1 (555) 041-9988",
+          "type": "shipping"
+        }
+      ],
+      "createdAt": "2026-07-11T05:43:15.721Z",
+      "totalSpent": 0,
+      "totalEarned": 2209.58,
+      "loyaltyTier": "Bronze"
+    },
+    {
+      "id": "user_customer",
+      "name": "Jane Doe",
+      "email": "customer@ecommerce.com",
+      "password": "customer123",
+      "role": "customer",
+      "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60",
+      "phone": "+1 (555) 123-4567",
+      "addresses": [
+        {
+          "id": "addr_customer_home",
+          "name": "Jane Doe (Home)",
+          "street": "742 Evergreen Terrace",
+          "city": "Springfield",
+          "state": "IL",
+          "postalCode": "62704",
+          "country": "United States",
+          "phone": "+1 (555) 123-4567",
+          "type": "shipping"
+        }
+      ],
+      "createdAt": "2026-07-11T05:43:15.721Z",
+      "totalSpent": 468.99,
+      "totalEarned": 0,
+      "loyaltyTier": "Silver"
+    },
+    {
       "id": "user_ewd6c0r2d",
       "name": "amar",
       "email": "admin1264@ecommerce.com",
@@ -667,30 +667,8 @@
       "addresses": [],
       "createdAt": "2026-12-01T14:29:55.718Z",
       "totalSpent": 12,
-      "totalEarned": 0,
+      "totalEarned": 141.3,
       "loyaltyTier": "Bronze"
-    },
-    {
-      "name": "PG Verify User",
-      "email": "verify_pg_1796357826417@example.com",
-      "password": "testpass123",
-      "role": "customer",
-      "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60",
-      "addresses": [
-        {
-          "name": "Home",
-          "street": "123 Test St",
-          "city": "Austin",
-          "state": "TX",
-          "postalCode": "78701",
-          "country": "US",
-          "phone": "555-0100",
-          "type": "shipping",
-          "id": "addr_a6es64b"
-        }
-      ],
-      "createdAt": "2026-12-04T04:17:06.454Z",
-      "id": "user_2d4jn1z74"
     }
   ],
   "orders": [
@@ -4183,6 +4161,88 @@
         }
       ],
       "createdAt": "2026-12-01T15:03:13.806Z"
+    },
+    {
+      "id": "orde_amkm4y52g",
+      "userId": "user_customer",
+      "items": [
+        {
+          "productId": "prod_u8tbmd5tx",
+          "name": "fgfgdfsdsds",
+          "price": 12,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "/api/media/file/med_1796208681782_n8t2s"
+        },
+        {
+          "productId": "prod_wn3gzj5sa",
+          "name": "Urban Commuter Hybrid Bicycle",
+          "price": 299.99,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80"
+        },
+        {
+          "productId": "prod_tzr7fg6lg",
+          "name": "awf premium",
+          "price": 145,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "/api/media/file/med_1796197024619_flv72"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "yuyuyuyuy",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "89987878776",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "Jane Doe",
+        "street": "yuyuyuyuy",
+        "city": "Springfield",
+        "state": "IL",
+        "postalCode": "62704",
+        "country": "United States",
+        "phone": "89987878776",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 38.844150000000006,
+      "shippingCost": 0,
+      "totalAmount": 495.83415,
+      "trackingNumber": "ENV-USP-78115485",
+      "trackingCarrier": "USPS (Envia)",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-12-07T02:13:44.606Z",
+          "description": "Payment successfully captured. Envia shipment #ENV-USP-78115485 prepared (USPS (Envia)).",
+          "trackUrl": "https://ship.envia.com/tracking?tracking=ENV-USP-78115485"
+        },
+        {
+          "status": "Processing",
+          "date": "2026-12-07T02:13:44.183Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-12-07T02:13:44.184Z"
     }
   ],
   "coupons": [
