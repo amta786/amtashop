@@ -13,6 +13,7 @@ import { CallRecordingsPanel, VideoCallRecording } from './CallRecordingsPanel';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 import { normalizeSellerId } from '../utils/seller';
 import { FALLBACK_PRODUCT_IMAGE, getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
+import { findFallbackProductById } from '../data/fallbackCatalog';
 
 export const ProductDetails: React.FC = () => {
   const {
@@ -309,37 +310,47 @@ export const ProductDetails: React.FC = () => {
     let cancelled = false;
     setLoading(true);
 
+    const hydrateProduct = (data: Product, silent: boolean) => {
+      setProduct(data);
+      if (!silent) {
+        setActiveImage(data.images?.[0] || FALLBACK_PRODUCT_IMAGE);
+        setViewingVideo(false);
+
+        const initialVars: Record<string, string> = {};
+        if (data.variants && data.variants.length > 0) {
+          data.variants.forEach((v) => {
+            if (v.options && v.options.length > 0) {
+              initialVars[v.name] = v.options[0];
+            }
+          });
+        }
+        setSelectedVariants(initialVars);
+      }
+    };
+
     const fetchProductDetailsWithRetry = async (silent = false, attempts = 3, delayMs = 500) => {
       for (let i = 0; i < attempts; i++) {
         if (cancelled) return;
         try {
           const [prodRes, reviewsRes] = await Promise.all([
             fetch(`/api/products/${encodeURIComponent(selectedProductId)}`, { cache: 'no-store' }),
-            fetch(`/api/reviews/${encodeURIComponent(selectedProductId)}`, { cache: 'no-store' })
+            fetch(`/api/reviews/${encodeURIComponent(selectedProductId)}`, { cache: 'no-store' }).catch(() => null)
           ]);
 
-          if (prodRes.ok) {
-            const data = await parseJsonOrNull<Product>(prodRes);
-            if (!cancelled && data) {
-              setProduct(data);
-              if (!silent) {
-                setActiveImage(data.images?.[0] || FALLBACK_PRODUCT_IMAGE);
-                setViewingVideo(false);
-
-                const initialVars: Record<string, string> = {};
-                if (data.variants && data.variants.length > 0) {
-                  data.variants.forEach((v) => {
-                    if (v.options && v.options.length > 0) {
-                      initialVars[v.name] = v.options[0];
-                    }
-                  });
-                }
-                setSelectedVariants(initialVars);
-              }
-            }
+          if (!prodRes.ok) {
+            throw new Error(`HTTP ${prodRes.status}`);
           }
 
-          if (reviewsRes.ok) {
+          const data = await parseJsonOrNull<Product>(prodRes);
+          if (!data || !data.id) {
+            throw new Error('Transient non-JSON product response');
+          }
+
+          if (!cancelled) {
+            hydrateProduct(data, silent);
+          }
+
+          if (reviewsRes && reviewsRes.ok) {
             const reviewData = await parseJsonSafe<Review[]>(reviewsRes, []);
             if (!cancelled) {
               setReviews(Array.isArray(reviewData) ? reviewData : []);
@@ -353,9 +364,15 @@ export const ProductDetails: React.FC = () => {
         } catch (err: any) {
           if (cancelled) return;
           if (i === attempts - 1) {
-            console.warn('Could not load product details after retries:', err?.message || err);
-            if (!cancelled && !silent) {
-              setLoading(false);
+            console.warn('Could not load product details after retries, checking fallback catalog:', err?.message || err);
+            const fallbackProd = findFallbackProductById(selectedProductId);
+            if (!cancelled) {
+              if (fallbackProd) {
+                hydrateProduct(fallbackProd, silent);
+              }
+              if (!silent) {
+                setLoading(false);
+              }
             }
           } else {
             await new Promise((r) => setTimeout(r, delayMs * (i + 1)));

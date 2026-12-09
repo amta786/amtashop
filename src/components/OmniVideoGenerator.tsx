@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 import { parseJsonOrNull, parseJsonOrThrow } from '../utils/safeJson';
 import { FALLBACK_PRODUCT_IMAGE, getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
+import { getCachedCatalogProducts } from '../data/fallbackCatalog';
 
 export interface GeneratedVideoItem {
   id: string;
@@ -280,21 +281,24 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
     if (showSpinner) setIsLoadingProducts(true);
     try {
       const res = await fetch('/api/products?limit=500&sortBy=newest', { cache: 'no-store' });
-      if (res.ok) {
-        const data = await parseJsonOrNull<any>(res);
-        if (data) {
-          const list = Array.isArray(data)
-            ? data
-            : Array.isArray(data?.items)
-              ? data.items
-              : Array.isArray(data?.products)
-                ? data.products
-                : [];
-          setCatalogProducts(list);
-        }
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
       }
+      const data = await parseJsonOrNull<any>(res);
+      if (!data) {
+        throw new Error('Transient non-JSON catalog response');
+      }
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data?.products)
+            ? data.products
+            : [];
+      setCatalogProducts(list.length > 0 ? list : getCachedCatalogProducts());
     } catch (err) {
-      console.warn('Failed to load store products for image picker:', err);
+      console.warn('Failed to load store products for image picker, using fallback catalog:', err);
+      setCatalogProducts(getCachedCatalogProducts());
     } finally {
       if (showSpinner) setIsLoadingProducts(false);
     }

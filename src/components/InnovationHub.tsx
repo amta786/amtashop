@@ -17,6 +17,7 @@ import {
 import { OmniVideoGenerator } from './OmniVideoGenerator';
 import { parseJsonOrNull, parseJsonOrThrow } from '../utils/safeJson';
 import { BUNDLED_IMAGES, getFallbackImage, makeAvatarDataUri, resolveImageUrl } from '../utils/imageFallback';
+import { getCachedCatalogProducts } from '../data/fallbackCatalog';
 
 export const InnovationHub: React.FC = () => {
   const { 
@@ -52,17 +53,20 @@ export const InnovationHub: React.FC = () => {
         const res = await fetch('/api/products?limit=500&sortBy=newest', { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await parseJsonOrNull<{ items?: Product[] }>(res);
-        if (!data) throw new Error('Invalid JSON response');
+        if (!data || !Array.isArray(data.items)) throw new Error('Invalid JSON response');
         if (!isCancelled?.()) {
-          setProducts(data.items || []);
+          setProducts(data.items.length > 0 ? data.items : getCachedCatalogProducts());
           setLoadingProducts(false);
         }
         return;
       } catch (err: any) {
         if (isCancelled?.()) return;
         if (i === attempts - 1) {
-          console.warn('Could not load products for Innovation Hub after retries:', err?.message || err);
-          if (!isCancelled?.()) setLoadingProducts(false);
+          console.warn('Could not load products for Innovation Hub after retries, using fallback catalog:', err?.message || err);
+          if (!isCancelled?.()) {
+            setProducts(getCachedCatalogProducts());
+            setLoadingProducts(false);
+          }
         } else {
           await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
         }

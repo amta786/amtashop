@@ -12,7 +12,9 @@ const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
 const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
 const bucketName = process.env.AWS_S3_BUCKET_NAME || process.env.AWS_BUCKET_NAME || 'my-product-media-bucket';
 
-const LOCAL_MEDIA_DIR = path.join(process.cwd(), 'datasheet', 'media');
+const BUNDLED_MEDIA_DIR = path.join(process.cwd(), 'datasheet', 'media');
+const TMP_MEDIA_DIR = path.join('/tmp', 'datasheet', 'media');
+let writableMediaDir = process.env.VERCEL ? TMP_MEDIA_DIR : BUNDLED_MEDIA_DIR;
 
 export const isS3Configured = (): boolean => {
   return Boolean(
@@ -35,8 +37,8 @@ export const getS3ConfigInfo = () => {
 export const localMediaStore = new Map<string, { buffer: Buffer; contentType: string }>();
 
 function ensureLocalMediaDir() {
-  if (!fs.existsSync(LOCAL_MEDIA_DIR)) {
-    fs.mkdirSync(LOCAL_MEDIA_DIR, { recursive: true });
+  if (!fs.existsSync(writableMediaDir)) {
+    fs.mkdirSync(writableMediaDir, { recursive: true });
   }
 }
 
@@ -45,13 +47,28 @@ export function saveLocalMediaBuffer(mediaId: string, buffer: Buffer, contentTyp
   localMediaStore.set(safeId, { buffer, contentType });
   try {
     ensureLocalMediaDir();
-    fs.writeFileSync(path.join(LOCAL_MEDIA_DIR, safeId), buffer);
+    fs.writeFileSync(path.join(writableMediaDir, safeId), buffer);
     fs.writeFileSync(
-      path.join(LOCAL_MEDIA_DIR, `${safeId}.meta.json`),
+      path.join(writableMediaDir, `${safeId}.meta.json`),
       JSON.stringify({ contentType, savedAt: new Date().toISOString() }),
       'utf-8'
     );
   } catch (err) {
+    if (writableMediaDir !== TMP_MEDIA_DIR) {
+      writableMediaDir = TMP_MEDIA_DIR;
+      try {
+        ensureLocalMediaDir();
+        fs.writeFileSync(path.join(writableMediaDir, safeId), buffer);
+        fs.writeFileSync(
+          path.join(writableMediaDir, `${safeId}.meta.json`),
+          JSON.stringify({ contentType, savedAt: new Date().toISOString() }),
+          'utf-8'
+        );
+        return;
+      } catch {
+        // Fallback silently to in-memory store
+      }
+    }
     console.warn(`[Local Media] Could not persist ${safeId} to disk:`, err);
   }
 }
@@ -61,26 +78,29 @@ export function getLocalMediaBuffer(mediaId: string): { buffer: Buffer; contentT
   const cached = localMediaStore.get(safeId);
   if (cached) return cached;
 
-  try {
-    const filePath = path.join(LOCAL_MEDIA_DIR, safeId);
-    if (fs.existsSync(filePath)) {
-      const buffer = fs.readFileSync(filePath);
-      let contentType = 'image/jpeg';
-      const metaPath = path.join(LOCAL_MEDIA_DIR, `${safeId}.meta.json`);
-      if (fs.existsSync(metaPath)) {
-        try {
-          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'));
-          if (meta?.contentType) contentType = meta.contentType;
-        } catch {
-          // Ignore malformed meta file
+  const candidateDirs = [writableMediaDir, TMP_MEDIA_DIR, BUNDLED_MEDIA_DIR];
+  for (const dir of candidateDirs) {
+    try {
+      const filePath = path.join(dir, safeId);
+      if (fs.existsSync(filePath)) {
+        const buffer = fs.readFileSync(filePath);
+        let contentType = 'image/jpeg';
+        const metaPath = path.join(dir, `${safeId}.meta.json`);
+        if (fs.existsSync(metaPath)) {
+          try {
+            const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'));
+            if (meta?.contentType) contentType = meta.contentType;
+          } catch {
+            // Ignore malformed meta file
+          }
         }
+        const entry = { buffer, contentType };
+        localMediaStore.set(safeId, entry);
+        return entry;
       }
-      const entry = { buffer, contentType };
-      localMediaStore.set(safeId, entry);
-      return entry;
+    } catch (err) {
+      console.warn(`[Local Media] Could not read ${safeId} from ${dir}:`, err);
     }
-  } catch (err) {
-    console.warn(`[Local Media] Could not read ${safeId} from disk:`, err);
   }
 
   return undefined;
@@ -89,13 +109,15 @@ export function getLocalMediaBuffer(mediaId: string): { buffer: Buffer; contentT
 export function deleteLocalMediaBuffer(mediaId: string): void {
   const safeId = path.basename(mediaId);
   localMediaStore.delete(safeId);
-  try {
-    const filePath = path.join(LOCAL_MEDIA_DIR, safeId);
-    const metaPath = path.join(LOCAL_MEDIA_DIR, `${safeId}.meta.json`);
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
-  } catch (err) {
-    console.warn(`[Local Media] Could not delete ${safeId} from disk:`, err);
+  for (const dir of [writableMediaDir, TMP_MEDIA_DIR, BUNDLED_MEDIA_DIR]) {
+    try {
+      const filePath = path.join(dir, safeId);
+      const metaPath = path.join(dir, `${safeId}.meta.json`);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
+    } catch (err) {
+      console.warn(`[Local Media] Could not delete ${safeId} from ${dir}:`, err);
+    }
   }
 }
 

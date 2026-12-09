@@ -151,48 +151,6 @@
       "createdAt": "2026-07-14T02:18:59.954Z"
     },
     {
-      "id": "prod_5rz9bwg16",
-      "name": "Aasasasasa",
-      "description": "asssssssssssssssssssssssssssssssss",
-      "images": [
-        "/images/anc-headphones.jpg"
-      ],
-      "price": 24,
-      "discount": 0,
-      "category": "Electronics",
-      "brand": "dadadada",
-      "sku": "APX-945",
-      "stock": 9,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [
-        "electronics",
-        "dadadada"
-      ],
-      "specifications": {
-        "Origin": "Imported",
-        "Model SKU": "APX-945",
-        "Brand Manufacturer": "dadadada"
-      },
-      "variants": [
-        {
-          "name": "Model Options",
-          "options": [
-            "Standard Edition"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.5,
-        "dimensions": "15 x 15 x 15 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day default seller warranty.",
-        "cost": 0
-      },
-      "sellerId": "user_seller",
-      "createdAt": "2026-12-09T10:12:33.825Z"
-    },
-    {
       "id": "prod_wn3gzj5sa",
       "name": "Urban Commuter Hybrid Bicycle",
       "description": "Experience a smooth and effortless ride with this versatile urban commuter hybrid bicycle. Designed for both daily city commuting and weekend recreational rides, it features a durable lightweight frame, reliable multi-speed gearing, and responsive brakes for ultimate control and safety on any road surface.",
@@ -233,6 +191,48 @@
       },
       "sellerId": "user_seller",
       "createdAt": "2026-07-14T02:27:42.579Z"
+    },
+    {
+      "id": "prod_5rz9bwg16",
+      "name": "Aasasasasa",
+      "description": "asssssssssssssssssssssssssssssssss",
+      "images": [
+        "/images/anc-headphones.jpg"
+      ],
+      "price": 24,
+      "discount": 0,
+      "category": "Electronics",
+      "brand": "dadadada",
+      "sku": "APX-945",
+      "stock": 8,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "electronics",
+        "dadadada"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "APX-945",
+        "Brand Manufacturer": "dadadada"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller",
+      "createdAt": "2026-12-09T10:12:33.825Z"
     },
     {
       "id": "prod_zezzf1ha8",
@@ -708,8 +708,8 @@
         }
       ],
       "createdAt": "2026-07-11T05:43:15.721Z",
-      "totalSpent": 24,
-      "totalEarned": 2292.129999999999,
+      "totalSpent": 48,
+      "totalEarned": 2315.169999999999,
       "loyaltyTier": "Bronze"
     }
   ],
@@ -5727,6 +5727,78 @@
         }
       ],
       "createdAt": "2026-12-09T10:13:27.395Z"
+    },
+    {
+      "id": "orde_7cqfphgb3",
+      "userId": "user_seller",
+      "currency": "INR",
+      "items": [
+        {
+          "productId": "prod_5rz9bwg16",
+          "name": "Aasasasasa",
+          "price": 24,
+          "quantity": 1,
+          "variant": {
+            "Model Options": "Standard Edition"
+          },
+          "image": "/images/anc-headphones.jpg"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "AWF Merchant Co.",
+        "street": "450 Logistics Blvd",
+        "city": "Newark",
+        "state": "NJ",
+        "postalCode": "07101",
+        "country": "United States",
+        "phone": "+1 (555) 041-9988",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "AWF Merchant Co.",
+        "street": "450 Logistics Blvd",
+        "city": "Newark",
+        "state": "NJ",
+        "postalCode": "07101",
+        "country": "United States",
+        "phone": "+1 (555) 041-9988",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 2.04,
+      "shippingCost": 7.08,
+      "totalAmount": 33.12,
+      "stockDeducted": true,
+      "gatewayOrderId": "order_mock_kw7h9xieyz9",
+      "paymentMode": "sandbox",
+      "transactionId": "order_mock_kw7h9xieyz9",
+      "shippingCarrier": "usps",
+      "shippingService": "ground_advantage",
+      "shippingLabelUrl": null,
+      "shippingTrackUrl": "https://ship.envia.com/tracking?tracking=ENV-USP-29778918",
+      "enviaShipmentId": "env_ship_envw6gju",
+      "trackingNumber": "ENV-USP-29778918",
+      "trackingCarrier": "USPS (Envia)",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-12-09T11:09:46.518Z",
+          "description": "Payment successfully captured. Envia shipment #ENV-USP-29778918 prepared (USPS (Envia)).",
+          "trackUrl": "https://ship.envia.com/tracking?tracking=ENV-USP-29778918"
+        },
+        {
+          "status": "Processing",
+          "date": "2026-12-09T11:09:46.377Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-12-09T11:09:46.377Z"
     }
   ],
   "coupons": [
@@ -6155,6 +6227,25 @@
     }
   ],
   "payments": [
+    {
+      "id": "pay_orde_7cqfphgb3_5rz9bwg16",
+      "orderId": "orde_7cqfphgb3",
+      "buyerId": "user_seller",
+      "sellerId": "user_seller",
+      "amount": 24,
+      "commissionRate": 4,
+      "buyerCashback": 0.48,
+      "status": "completed",
+      "gateway": "razorpay",
+      "paymentMethod": "Razorpay UPI/Card",
+      "gatewayOrderId": "order_mock_kw7h9xieyz9",
+      "transactionId": "order_mock_kw7h9xieyz9",
+      "currency": "INR",
+      "paymentMode": "sandbox",
+      "failureReason": null,
+      "createdAt": "2026-12-09T11:09:46.423Z",
+      "updatedAt": "2026-12-09T11:09:46.558Z"
+    },
     {
       "id": "pay_orde_6f6xt8oqn_5rz9bwg16",
       "orderId": "orde_6f6xt8oqn",

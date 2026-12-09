@@ -9,6 +9,7 @@ import { Product } from '../types';
 import { ArrowLeftRight, X, Sparkles, Trash2, ChevronUp } from 'lucide-react';
 import { parseJsonOrNull } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
+import { findFallbackProductById } from '../data/fallbackCatalog';
 
 export const CompareFloatingBar: React.FC = () => {
   const {
@@ -33,6 +34,7 @@ export const CompareFloatingBar: React.FC = () => {
         fetch(`/api/products/${encodeURIComponent(id)}`, { cache: 'no-store' })
           .then(res => (res.ok ? parseJsonOrNull<Product>(res) : null))
           .catch(() => null)
+          .then(prod => prod || findFallbackProductById(id))
       )
     ).then(results => {
       if (!cancelled) {

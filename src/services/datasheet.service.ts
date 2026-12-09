@@ -10,8 +10,13 @@ import { db, ensureDatabaseSchema, poolProxy } from '../db/index.ts';
 import { users, products, orders, payments, productMedia } from '../db/schema.ts';
 import { eq, sql, desc } from 'drizzle-orm';
 
-const DB_DIR = path.join(process.cwd(), 'datasheet');
-const DB_FILE = path.join(DB_DIR, 'db.json');
+const BUNDLED_DB_DIR = path.join(process.cwd(), 'datasheet');
+const BUNDLED_DB_FILE = path.join(BUNDLED_DB_DIR, 'db.json');
+const TMP_DB_DIR = path.join('/tmp', 'datasheet');
+const TMP_DB_FILE = path.join(TMP_DB_DIR, 'db.json');
+
+let writableDbDir = process.env.VERCEL ? TMP_DB_DIR : BUNDLED_DB_DIR;
+let writableDbFile = process.env.VERCEL ? TMP_DB_FILE : BUNDLED_DB_FILE;
 
 // Initial seed data
 const initialCategories: Category[] = [
@@ -497,52 +502,70 @@ export class DatasheetService {
     return Boolean(this.hasProductMediaTable);
   }
 
-  // Initialize and load database
+  // Initialize and load database (safe on both writable Node hosts and read-only serverless runtimes)
   private static init() {
     if (this.db) return;
 
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
-    }
+    const createDefaultDb = (): DatasheetDb => ({
+      products: [...initialProducts],
+      categories: [...initialCategories],
+      users: [...initialUsers],
+      orders: [...initialOrders],
+      payments: [],
+      coupons: [...initialCoupons],
+      reviews: [...initialReviews],
+      product_media: [],
+    });
 
-    if (!fs.existsSync(DB_FILE)) {
-      const defaultDb: DatasheetDb = {
-        products: initialProducts,
-        categories: initialCategories,
-        users: initialUsers,
-        orders: initialOrders,
-        payments: [],
-        coupons: initialCoupons,
-        reviews: initialReviews,
-        product_media: [],
-      };
-      fs.writeFileSync(DB_FILE, JSON.stringify(defaultDb, null, 2), 'utf-8');
-      this.db = defaultDb;
-    } else {
+    const candidateFiles = process.env.VERCEL
+      ? [TMP_DB_FILE, BUNDLED_DB_FILE]
+      : [BUNDLED_DB_FILE, TMP_DB_FILE];
+
+    let loadedDb: DatasheetDb | null = null;
+    for (const file of candidateFiles) {
       try {
-        const raw = fs.readFileSync(DB_FILE, 'utf-8');
-        this.db = JSON.parse(raw);
-        if (!this.db!.product_media) {
-          this.db!.product_media = [];
-        }
-        if (!this.db!.payments) {
-          this.db!.payments = [];
+        if (fs.existsSync(file)) {
+          const raw = fs.readFileSync(file, 'utf-8');
+          const parsed = JSON.parse(raw) as DatasheetDb;
+          if (parsed && typeof parsed === 'object') {
+            loadedDb = parsed;
+            break;
+          }
         }
       } catch (e) {
-        console.error('Error loading Datasheet database. Resetting to defaults.', e);
-        const defaultDb: DatasheetDb = {
-          products: initialProducts,
-          categories: initialCategories,
-          users: initialUsers,
-          orders: initialOrders,
-          payments: [],
-          coupons: initialCoupons,
-          reviews: initialReviews,
-          product_media: [],
-        };
-        fs.writeFileSync(DB_FILE, JSON.stringify(defaultDb, null, 2), 'utf-8');
-        this.db = defaultDb;
+        console.warn(`[DatasheetService] Could not read cache file ${file}:`, e);
       }
+    }
+
+    if (loadedDb) {
+      if (!Array.isArray(loadedDb.products) || loadedDb.products.length === 0) {
+        loadedDb.products = [...initialProducts];
+      }
+      if (!Array.isArray(loadedDb.categories) || loadedDb.categories.length === 0) {
+        loadedDb.categories = [...initialCategories];
+      }
+      if (!Array.isArray(loadedDb.users) || loadedDb.users.length === 0) {
+        loadedDb.users = [...initialUsers];
+      }
+      if (!Array.isArray(loadedDb.orders)) {
+        loadedDb.orders = [...initialOrders];
+      }
+      if (!Array.isArray(loadedDb.coupons) || loadedDb.coupons.length === 0) {
+        loadedDb.coupons = [...initialCoupons];
+      }
+      if (!Array.isArray(loadedDb.reviews)) {
+        loadedDb.reviews = [...initialReviews];
+      }
+      if (!Array.isArray(loadedDb.product_media)) {
+        loadedDb.product_media = [];
+      }
+      if (!Array.isArray(loadedDb.payments)) {
+        loadedDb.payments = [];
+      }
+      this.db = loadedDb;
+    } else {
+      this.db = createDefaultDb();
+      this.save();
     }
   }
 
@@ -1850,7 +1873,35 @@ export class DatasheetService {
 
   private static save() {
     if (!this.db) return;
-    fs.writeFileSync(DB_FILE, JSON.stringify(this.db, null, 2), 'utf-8');
+    const payload = JSON.stringify(this.db, null, 2);
+    try {
+      if (!fs.existsSync(writableDbDir)) {
+        fs.mkdirSync(writableDbDir, { recursive: true });
+      }
+      fs.writeFileSync(writableDbFile, payload, 'utf-8');
+    } catch {
+      if (writableDbDir !== TMP_DB_DIR) {
+        writableDbDir = TMP_DB_DIR;
+        writableDbFile = TMP_DB_FILE;
+        try {
+          if (!fs.existsSync(TMP_DB_DIR)) {
+            fs.mkdirSync(TMP_DB_DIR, { recursive: true });
+          }
+          fs.writeFileSync(TMP_DB_FILE, payload, 'utf-8');
+        } catch {
+          // Operating purely in-memory on restricted filesystems
+        }
+      }
+    }
+  }
+
+  public static ensureDefaultProductsPresent() {
+    this.init();
+    if (!this.db) return;
+    if (!Array.isArray(this.db.products) || this.db.products.length === 0) {
+      this.db.products = [...initialProducts];
+      this.save();
+    }
   }
 
   // --- GENERIC CRUD OPERATIONS ---

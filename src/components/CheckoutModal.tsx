@@ -10,6 +10,7 @@ import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, Ar
 import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '../services/googleSheets.service';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
+import { findFallbackProductById } from '../data/fallbackCatalog';
 
 export const CheckoutModal: React.FC = () => {
   const {
@@ -138,6 +139,7 @@ export const CheckoutModal: React.FC = () => {
         fetch(`/api/products/${encodeURIComponent(id)}`, { cache: 'no-store' })
           .then(res => res.ok ? parseJsonOrNull<Product>(res) : null)
           .catch(() => null)
+          .then(prod => prod || findFallbackProductById(id))
       )
     )
       .then((prods: (Product | null)[]) => {

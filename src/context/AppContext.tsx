@@ -7,6 +7,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { User, CartItem, Product, Coupon, Order, BargainOffer, BargainComment, ToastItem, ToastType } from '../types';
 import { parseJsonOrNull } from '../utils/safeJson';
 import { BUNDLED_IMAGES, makeAvatarDataUri } from '../utils/imageFallback';
+import { findFallbackProductById } from '../data/fallbackCatalog';
 
 export type Currency = 'USD' | 'EUR' | 'INR';
 export type Language = 'en' | 'es' | 'hi' | 'ar';
@@ -335,12 +336,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, { cache: 'no-store' });
       if (res.ok) {
         const data = await parseJsonOrNull<Product>(res);
-        return data;
+        if (data) return data;
       }
     } catch {
       // Ignore errors for optional toast enrichment
     }
-    return null;
+    return findFallbackProductById(productId);
   }, []);
 
   // Helper for translating

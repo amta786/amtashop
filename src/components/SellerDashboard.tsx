@@ -13,6 +13,7 @@ import { S3ImageUploader } from './S3ImageUploader';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 import { normalizeSellerId } from '../utils/seller';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
+import { getCachedCatalogProducts } from '../data/fallbackCatalog';
 
 export const SellerDashboard: React.FC = () => {
   const { formatPrice, showToast, user, setView, setSelectedCategory, setSearchQuery } = useApp();
@@ -150,9 +151,15 @@ export const SellerDashboard: React.FC = () => {
   const loadSellerProducts = () => {
     setLoading((prev) => (allCatalogProducts.length === 0 ? true : prev));
     fetch(`/api/products?limit=500&sortBy=newest&fresh=1`, { cache: 'no-store' })
-      .then(res => res.ok ? parseJsonSafe<{ items?: Product[] }>(res, { items: [] }) : { items: [] })
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return parseJsonOrNull<{ items?: Product[] }>(res);
+      })
       .then(data => {
-        const allItems: Product[] = data.items || [];
+        if (!data || !Array.isArray(data.items)) {
+          throw new Error('Transient non-JSON catalog response');
+        }
+        const allItems: Product[] = data.items.length > 0 ? data.items : getCachedCatalogProducts();
         const myItems = allItems.filter((p) => normalizeSellerId(p.sellerId) === activeSellerId);
         setAllCatalogProducts(allItems);
         setProducts(myItems);
@@ -162,7 +169,16 @@ export const SellerDashboard: React.FC = () => {
         setLoading(false);
       })
       .catch(e => {
-        console.warn('Seller catalog fetch notice:', e);
+        console.warn('Seller catalog fetch notice, using cached catalog:', e);
+        const allItems = getCachedCatalogProducts();
+        const myItems = allItems.filter((p) => normalizeSellerId(p.sellerId) === activeSellerId);
+        if (allCatalogProducts.length === 0) {
+          setAllCatalogProducts(allItems);
+          setProducts(myItems);
+          if (!userSelectedScopeRef.current) {
+            setCatalogScope(myItems.length === 0 && allItems.length > 0 ? 'all' : 'mine');
+          }
+        }
         setLoading(false);
       });
   };

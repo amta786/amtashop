@@ -7,6 +7,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
+import { findFallbackProductById } from '../data/fallbackCatalog';
 
 interface DynamicMetaTagManagerProps {
   products?: Product[];
@@ -114,12 +115,15 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
     fetch(`/api/products/${encodeURIComponent(selectedProductId)}`, { cache: 'no-store' })
       .then((res) => (res.ok ? parseJsonOrNull<Product>(res) : null))
       .then((data: Product | null) => {
-        if (!cancelled && data) {
-          setActiveProduct(data);
+        if (!cancelled) {
+          const resolved = data || findFallbackProductById(selectedProductId);
+          if (resolved) setActiveProduct(resolved);
         }
       })
       .catch((err) => {
         if (cancelled) return;
+        const fallbackProd = findFallbackProductById(selectedProductId);
+        if (fallbackProd) setActiveProduct(fallbackProd);
         console.warn('DynamicMetaTagManager: could not load product for SEO metadata:', err);
       });
 

@@ -12,7 +12,6 @@ import { WebSocketServer, WebSocket } from 'ws';
 import express from 'express';
 import path from 'path';
 import nodemailer from 'nodemailer';
-import { createServer as createViteServer } from 'vite';
 import { DatasheetService } from './src/services/datasheet.service';
 import { PaymentService } from './src/services/payment/payment.service';
 import { StripeGateway } from './src/services/payment/stripe';
@@ -29,7 +28,7 @@ PaymentService.registerGateway('stripe', new StripeGateway());
 PaymentService.registerGateway('razorpay', new RazorpayGateway());
 PaymentService.registerGateway('paypal', new PaypalGateway());
 
-async function startServer() {
+export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   const app = express();
   const PORT = 3000;
 
@@ -546,7 +545,7 @@ async function startServer() {
       };
     }
 
-    const result = DatasheetService.listRecords(
+    let result = DatasheetService.listRecords(
       'products',
       filters,
       sortFn,
@@ -554,15 +553,45 @@ async function startServer() {
       parseInt(String(limit)) || 500
     );
 
+    if (
+      result.items.length === 0 &&
+      !q &&
+      !category &&
+      !brand &&
+      !minPrice &&
+      !maxPrice &&
+      !rating &&
+      !sellerId
+    ) {
+      DatasheetService.ensureDefaultProductsPresent();
+      result = DatasheetService.listRecords(
+        'products',
+        filters,
+        sortFn,
+        parseInt(String(page)) || 1,
+        parseInt(String(limit)) || 500
+      );
+    }
+
     res.json(result);
   });
 
   app.get('/api/products/:id', async (req, res) => {
     await DatasheetService.syncProductsFromPostgreSQLIfNeeded();
-    let product = DatasheetService.getRecord('products', req.params.id);
+    const targetId = String(req.params.id || '').trim();
+    let product = DatasheetService.getRecord('products', targetId);
     if (!product) {
       await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
-      product = DatasheetService.getRecord('products', req.params.id);
+      product = DatasheetService.getRecord('products', targetId);
+    }
+    if (!product) {
+      DatasheetService.ensureDefaultProductsPresent();
+      const { items } = DatasheetService.listRecords('products', undefined, undefined, 1, 500);
+      const lowerId = targetId.toLowerCase();
+      product =
+        items.find(
+          (p) => p.id.toLowerCase() === lowerId || (p.sku && p.sku.toLowerCase() === lowerId)
+        ) || null;
     }
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
@@ -4524,13 +4553,15 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
 
   // --- VITE MIDDLEWARE SETUP ---
 
-  if (process.env.NODE_ENV !== 'production') {
+  const shouldAttachVite = options.attachVite ?? (process.env.NODE_ENV !== 'production' && !process.env.VERCEL);
+  if (shouldAttachVite && !process.env.VERCEL) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
+  } else if (!process.env.VERCEL) {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
@@ -4538,10 +4569,9 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
     });
   }
 
-  // Bind HTTP server + WebSocket Video Call Signaling & Catalog Live Sync to 0.0.0.0:3000
-  const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
-  const catalogWss = new WebSocketServer({ noServer: true });
+  const attachWebSockets = (httpServer: http.Server) => {
+    const wss = new WebSocketServer({ noServer: true });
+    const catalogWss = new WebSocketServer({ noServer: true });
 
   catalogWss.on('connection', (ws) => {
     const client = ws as WebSocket & { isAlive?: boolean };
@@ -4892,11 +4922,27 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
     }
   }, 25000);
 
-  httpServer.on('close', () => clearInterval(wsHeartbeatInterval));
+    httpServer.on('close', () => clearInterval(wsHeartbeatInterval));
+  };
+
+  return { app, PORT, attachWebSockets };
+}
+
+async function startServer() {
+  const { app, PORT, attachWebSockets } = await createExpressApp({
+    attachVite: process.env.NODE_ENV !== 'production' && !process.env.VERCEL
+  });
+
+  const httpServer = http.createServer(app);
+  attachWebSockets(httpServer);
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`[Full-Stack Server] E-Commerce backend + WebRTC signaling listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default createExpressApp;

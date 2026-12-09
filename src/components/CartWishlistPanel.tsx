@@ -9,6 +9,7 @@ import { Product, Coupon } from '../types';
 import { X, Trash2, ArrowRight, Tag, Heart, ShoppingBag, Percent, RefreshCw, Sparkles, ShoppingCart, Check } from 'lucide-react';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
+import { findFallbackProductById } from '../data/fallbackCatalog';
 
 interface CartWishlistPanelProps {
   isOpen: boolean;
@@ -64,6 +65,7 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
           fetch(`/api/products/${encodeURIComponent(id)}`, { cache: 'no-store' })
             .then(res => res.ok ? parseJsonOrNull<Product>(res) : null)
             .catch(() => null)
+            .then(prod => prod || findFallbackProductById(id))
         )
       )
         .then((prods: (Product | null)[]) => {

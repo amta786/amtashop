@@ -8,6 +8,7 @@ import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
+import { findFallbackProductById, getCachedCatalogProducts } from '../data/fallbackCatalog';
 import { 
   X, 
   ArrowLeftRight, 
@@ -57,12 +58,18 @@ export const ProductComparisonModal: React.FC = () => {
 
       // Fetch all catalog for dropdown product swapping
       fetch('/api/products?limit=500&sortBy=newest', { cache: 'no-store' })
-        .then(res => res.ok ? parseJsonSafe(res, { items: [] }) : { items: [] })
+        .then(res => res.ok ? parseJsonOrNull<{ items?: Product[] }>(res) : null)
         .then(data => {
-          if (!cancelled) setAllCatalog(data.items || []);
+          if (!cancelled) {
+            const items = Array.isArray(data?.items) && data.items.length > 0
+              ? data.items
+              : getCachedCatalogProducts();
+            setAllCatalog(items);
+          }
         })
         .catch(err => {
           if (cancelled) return;
+          setAllCatalog(getCachedCatalogProducts());
           console.warn('Compare catalog fetch notice:', err?.message || err);
         });
 
@@ -77,6 +84,7 @@ export const ProductComparisonModal: React.FC = () => {
           fetch(`/api/products/${encodeURIComponent(id)}`, { cache: 'no-store' })
             .then(res => (res.ok ? parseJsonOrNull<Product>(res) : null))
             .catch(() => null)
+            .then(prod => prod || findFallbackProductById(id))
         )
       )
         .then(results => {
@@ -88,7 +96,14 @@ export const ProductComparisonModal: React.FC = () => {
         .catch(err => {
           if (cancelled) return;
           console.warn('Compare products fetch notice:', err?.message || err);
-          if (!cancelled) setLoading(false);
+          if (!cancelled) {
+            setProducts(
+              compareList
+                .map(id => findFallbackProductById(id))
+                .filter((p): p is Product => p !== null)
+            );
+            setLoading(false);
+          }
         });
     };
 

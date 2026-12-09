@@ -7,6 +7,11 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from './context/AppContext';
 import { Product } from './types';
 import { parseJsonOrNull } from './utils/safeJson';
+import {
+  filterAndSortFallbackProducts,
+  getCachedCatalogProducts,
+  setCachedCatalogProducts,
+} from './data/fallbackCatalog';
 import { Navbar } from './components/Navbar';
 import { AuthModal } from './components/AuthModal';
 import { HeroBanner } from './components/HeroBanner';
@@ -106,29 +111,52 @@ export default function App() {
         if (isCancelled?.()) return;
         try {
           const res = await fetch(url, { cache: 'no-store' });
-          if (res.ok) {
-            const data = await parseJsonOrNull<{ items?: Product[] }>(res);
-            if (!data) {
-              throw new Error('Transient non-JSON catalog response');
-            }
-            if (!isCancelled?.() && seq >= latestFetchSeqRef.current) {
-              hasLoadedCatalogRef.current = true;
-              setProducts(data.items || []);
-              setLoading(false);
-            }
-            return;
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
           }
+          const data = await parseJsonOrNull<{ items?: Product[] }>(res);
+          if (!data || !Array.isArray(data.items)) {
+            throw new Error('Transient non-JSON catalog response');
+          }
+
+          let resolvedItems = data.items;
+          if (!selectedCategory && !searchQuery) {
+            if (resolvedItems.length > 0) {
+              setCachedCatalogProducts(resolvedItems);
+            } else {
+              resolvedItems = filterAndSortFallbackProducts(getCachedCatalogProducts(), {
+                sortBy: effectiveSort,
+              });
+            }
+          }
+
+          if (!isCancelled?.() && seq >= latestFetchSeqRef.current) {
+            hasLoadedCatalogRef.current = true;
+            setProducts(resolvedItems);
+            setLoading(false);
+          }
+          return;
         } catch (err: any) {
           if (isCancelled?.()) return;
           if (i === attempts - 1) {
-            console.warn('Could not fetch catalog products after retries:', err);
-            if (!isCancelled?.() && seq >= latestFetchSeqRef.current) setLoading(false);
+            console.warn('Could not fetch catalog products after retries, using fallback catalog:', err);
+            if (!isCancelled?.() && seq >= latestFetchSeqRef.current) {
+              if (!(options?.silent && hasLoadedCatalogRef.current)) {
+                const fallbackItems = filterAndSortFallbackProducts(getCachedCatalogProducts(), {
+                  category: selectedCategory,
+                  q: searchQuery,
+                  sortBy: effectiveSort,
+                });
+                hasLoadedCatalogRef.current = true;
+                setProducts(fallbackItems);
+              }
+              setLoading(false);
+            }
           } else {
             await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
           }
         }
       }
-      if (!isCancelled?.() && seq >= latestFetchSeqRef.current) setLoading(false);
     };
 
     fetchCatalogWithRetry();
@@ -441,8 +469,14 @@ export default function App() {
                     <AlertCircle className="h-6 w-6" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-neutral-900 dark:text-white">No products found</h4>
-                    <p className="text-xs text-neutral-400 mt-1">Try resetting parameters or refining terms.</p>
+                    <h4 className="text-sm font-bold text-neutral-900 dark:text-white">
+                      {searchQuery || selectedCategory ? 'No matching products found' : 'Refreshing Store Catalog'}
+                    </h4>
+                    <p className="text-xs text-neutral-400 mt-1">
+                      {searchQuery || selectedCategory
+                        ? 'Try clearing your search or category filter to browse all items.'
+                        : 'Click Reset Catalog to restore all featured products.'}
+                    </p>
                   </div>
                   <button
                     onClick={handleResetFilters}
