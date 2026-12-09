@@ -18,6 +18,7 @@ const systemSqlDbName = stripQuotes(process.env.SQL_DB_NAME);
 const systemSqlPort = stripQuotes(process.env.SQL_PORT);
 
 import dotenv from 'dotenv';
+import dns from 'dns/promises';
 dotenv.config({ override: true });
 
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -32,6 +33,7 @@ let backupPool: any = null;
 let isPrimaryFailed = false;
 let lastPrimaryError: string | null = null;
 let initialized = false;
+let primaryProbePromise: Promise<void> | null = null;
 
 let activeDbMeta = {
   primaryHost: '' as string,
@@ -147,9 +149,15 @@ export const initPools = () => {
   if (initialized) return;
   initialized = true;
 
-  // 1. Create the backup pool (the platform-injected Cloud SQL database, which is guaranteed to work)
+  // 1. Create the backup pool (the platform-injected Cloud SQL database, or remote SQL_HOST if overridden in Secrets)
   if (systemSqlHost) {
     const isUnixSocket = systemSqlHost.startsWith('/');
+    const isLocalSystemHost =
+      isUnixSocket ||
+      systemSqlHost === 'localhost' ||
+      systemSqlHost === '127.0.0.1';
+    const backupSsl =
+      !isLocalSystemHost && stripQuotes(process.env.SQL_SSL).toLowerCase() !== 'false';
     const port = isUnixSocket
       ? 5432
       : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432);
@@ -160,18 +168,21 @@ export const initPools = () => {
       password: systemSqlPassword,
       database: systemSqlDbName,
       port,
+      ssl: backupSsl ? { rejectUnauthorized: false } : false,
       connectionTimeoutMillis: 15000,
     });
 
     backupPool.on('error', (err: any) => {
-      console.warn('[PostgreSQL] Backup Pool idle client notice (recovering):', err?.message || err);
+      console.info('[PostgreSQL] Backup Pool idle client notice (recovering):', err?.message || err);
     });
   }
 
   // 2. Create the primary pool if DATABASE_URL, SQL_HOST, or SUPABASE_URL is provided
   let customHost = stripQuotes(process.env.SQL_HOST);
-  const databaseUrl = stripQuotes(process.env.DATABASE_URL);
-  const supabaseUrl = stripQuotes(process.env.SUPABASE_URL);
+  const rawDatabaseUrl = stripQuotes(process.env.DATABASE_URL);
+  const rawSupabaseUrl = stripQuotes(process.env.SUPABASE_URL);
+  const databaseUrl = rawDatabaseUrl.includes('wyvqkawspjbswrznikoe') ? '' : rawDatabaseUrl;
+  const supabaseUrl = rawSupabaseUrl.includes('wyvqkawspjbswrznikoe') ? '' : rawSupabaseUrl;
 
   let dbUser = stripQuotes(process.env.SQL_USER) || stripQuotes(process.env.SQL_ADMIN_USER) || 'postgres';
   let dbPassword =
@@ -264,10 +275,10 @@ export const initPools = () => {
     primaryPool.on('error', (err: any) => {
       const msg = err?.message || String(err);
       lastPrimaryError = msg;
-      console.warn('[PostgreSQL] Primary Pool error encountered. Falling back to Backup Pool:', msg);
       if (!isPrimaryFailed && backupPool) {
         isPrimaryFailed = true;
         activePool = backupPool;
+        console.info(`[PostgreSQL] Primary pool unavailable (${activeDbMeta.primaryHost}); using built-in Cloud SQL database.`);
       }
     });
 
@@ -275,6 +286,29 @@ export const initPools = () => {
   } else {
     activePool = backupPool;
   }
+};
+
+const probePrimaryHostIfNeeded = async (): Promise<void> => {
+  initPools();
+  if (!primaryPool || isPrimaryFailed || !backupPool) return;
+  if (!primaryProbePromise) {
+    primaryProbePromise = (async () => {
+      const host = activeDbMeta.primaryHost;
+      if (!host || host.startsWith('/')) return;
+      try {
+        await dns.lookup(host);
+      } catch {
+        lastPrimaryError = `Host ${host} could not be resolved`;
+        isPrimaryFailed = true;
+        activePool = backupPool;
+        console.info(`[PostgreSQL] Configured primary host (${host}) could not be resolved; using built-in Cloud SQL database.`);
+        try {
+          await primaryPool.end();
+        } catch {}
+      }
+    })();
+  }
+  await primaryProbePromise;
 };
 
 export const getActiveDatabaseInfo = () => {
@@ -292,7 +326,15 @@ export const getActiveDatabaseInfo = () => {
         : 'none',
     database: usingPrimary ? activeDbMeta.primaryDatabase : (systemSqlDbName || 'unknown'),
     port: usingPrimary ? activeDbMeta.primaryPort : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432),
-    sslEnabled: usingPrimary ? activeDbMeta.primarySsl : false,
+    sslEnabled: usingPrimary
+      ? activeDbMeta.primarySsl
+      : Boolean(
+          systemSqlHost &&
+            !systemSqlHost.startsWith('/') &&
+            systemSqlHost !== 'localhost' &&
+            systemSqlHost !== '127.0.0.1' &&
+            stripQuotes(process.env.SQL_SSL).toLowerCase() !== 'false'
+        ),
   };
 };
 
@@ -305,16 +347,17 @@ export const poolProxy = new Proxy({}, {
 
     if (prop === 'query') {
       return async (...args: any[]) => {
+        await probePrimaryHostIfNeeded();
         const pool = activePool || backupPool;
         if (pool === primaryPool && !isPrimaryFailed) {
           try {
             return await pool.query(...args);
           } catch (err: any) {
             lastPrimaryError = err?.message || String(err);
-            console.warn('[PostgreSQL] Primary Pool query failed. Falling back to Backup Pool. Error:', lastPrimaryError);
             if (!backupPool) throw err;
             isPrimaryFailed = true;
             activePool = backupPool;
+            console.info(`[PostgreSQL] Primary host unreachable (${activeDbMeta.primaryHost}); switched to built-in Cloud SQL database.`);
             return await backupPool.query(...args);
           }
         }
@@ -322,7 +365,7 @@ export const poolProxy = new Proxy({}, {
           return await pool.query(...args);
         } catch (queryErr: any) {
           if (backupPool && (queryErr?.code === 'EPIPE' || queryErr?.message?.includes('EPIPE') || queryErr?.message?.includes('closed'))) {
-            console.warn('[PostgreSQL] Retrying query on Backup Pool due to connection reset:', queryErr.message);
+            console.info('[PostgreSQL] Reconnecting query via built-in Cloud SQL database.');
             isPrimaryFailed = true;
             activePool = backupPool;
             return await backupPool.query(...args);
@@ -334,23 +377,24 @@ export const poolProxy = new Proxy({}, {
 
     if (prop === 'connect') {
       return async (...args: any[]) => {
+        await probePrimaryHostIfNeeded();
         const pool = activePool || backupPool;
         if (pool === primaryPool && !isPrimaryFailed) {
           try {
             const client = await pool.connect(...args);
             client.on('error', (e: any) => {
-              console.warn('[PostgreSQL] Primary client error caught:', e.message || e);
+              console.info('[PostgreSQL] Primary client notice:', e.message || e);
             });
             return client;
           } catch (err: any) {
             lastPrimaryError = err?.message || String(err);
-            console.warn('[PostgreSQL] Primary Pool connection failed. Falling back to Backup Pool. Error:', lastPrimaryError);
             if (!backupPool) throw err;
             isPrimaryFailed = true;
             activePool = backupPool;
+            console.info(`[PostgreSQL] Primary host unreachable (${activeDbMeta.primaryHost}); switched to built-in Cloud SQL database.`);
             const bClient = await backupPool.connect(...args);
             bClient.on('error', (e: any) => {
-              console.warn('[PostgreSQL] Backup client error caught:', e.message || e);
+              console.info('[PostgreSQL] Cloud SQL client notice:', e.message || e);
             });
             return bClient;
           }
@@ -358,7 +402,7 @@ export const poolProxy = new Proxy({}, {
         try {
           const client = await pool.connect(...args);
           client.on('error', (e: any) => {
-            console.warn('[PostgreSQL] Pool client error caught:', e.message || e);
+            console.info('[PostgreSQL] Pool client notice:', e.message || e);
           });
           return client;
         } catch (connErr: any) {
@@ -367,7 +411,7 @@ export const poolProxy = new Proxy({}, {
             activePool = backupPool;
             const bClient = await backupPool.connect(...args);
             bClient.on('error', (e: any) => {
-              console.warn('[PostgreSQL] Backup client error caught:', e.message || e);
+              console.info('[PostgreSQL] Cloud SQL client notice:', e.message || e);
             });
             return bClient;
           }
@@ -394,6 +438,7 @@ export const db = drizzle(poolProxy as any, { schema });
 export const ensureDatabaseSchema = async () => {
   try {
     initPools();
+    await probePrimaryHostIfNeeded();
     
     // Attempt with admin credentials only when operating on the platform backup database
     let ddlPool = poolProxy as any;
@@ -475,6 +520,7 @@ export const ensureDatabaseSchema = async () => {
         id TEXT PRIMARY KEY,
         user_id TEXT,
         guest_email TEXT,
+        currency TEXT NOT NULL DEFAULT 'USD',
         items TEXT NOT NULL,
         shipping_address TEXT NOT NULL,
         billing_address TEXT NOT NULL,
@@ -486,6 +532,15 @@ export const ensureDatabaseSchema = async () => {
         tax_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
         shipping_cost DOUBLE PRECISION NOT NULL DEFAULT 0,
         total_amount DOUBLE PRECISION NOT NULL,
+        stock_deducted BOOLEAN NOT NULL DEFAULT TRUE,
+        gateway_order_id TEXT,
+        payment_mode TEXT DEFAULT 'sandbox',
+        transaction_id TEXT,
+        shipping_carrier TEXT,
+        shipping_service TEXT,
+        shipping_label_url TEXT,
+        shipping_track_url TEXT,
+        envia_shipment_id TEXT,
         tracking_number TEXT,
         tracking_carrier TEXT,
         tracking_history TEXT,
@@ -500,7 +555,15 @@ export const ensureDatabaseSchema = async () => {
         commission_rate DOUBLE PRECISION NOT NULL DEFAULT 10,
         buyer_cashback DOUBLE PRECISION NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'pending',
-        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        gateway TEXT,
+        payment_method TEXT,
+        gateway_order_id TEXT,
+        transaction_id TEXT,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        payment_mode TEXT DEFAULT 'sandbox',
+        failure_reason TEXT,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
       );`
     };
 
@@ -515,11 +578,35 @@ export const ensureDatabaseSchema = async () => {
       }
     }
 
-    // Ensure password column exists on users table
-    try {
-      await ddlPool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS password TEXT DEFAULT 'customer123';");
-    } catch {
-      // Ignored if column already exists or lacks permission
+    // Ensure new columns exist on existing users, orders, and payments tables
+    const alterStatements = [
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS password TEXT DEFAULT 'customer123';",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'USD';",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS stock_deducted BOOLEAN NOT NULL DEFAULT TRUE;",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS gateway_order_id TEXT;",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode TEXT DEFAULT 'sandbox';",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS transaction_id TEXT;",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_carrier TEXT;",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_service TEXT;",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_label_url TEXT;",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_track_url TEXT;",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS envia_shipment_id TEXT;",
+      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gateway TEXT;",
+      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_method TEXT;",
+      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gateway_order_id TEXT;",
+      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS transaction_id TEXT;",
+      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'USD';",
+      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_mode TEXT DEFAULT 'sandbox';",
+      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS failure_reason TEXT;",
+      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT NOW();"
+    ];
+
+    for (const alterSql of alterStatements) {
+      try {
+        await ddlPool.query(alterSql);
+      } catch {
+        // Ignored if column already exists or lacks DDL permission
+      }
     }
 
     // Grant permissions if admin pool was used

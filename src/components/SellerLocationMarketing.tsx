@@ -9,6 +9,7 @@ import { MapPin, Radio, Users, Send, Sparkles, Phone, MessageSquare, Check, Arro
 import { Product } from '../types';
 import { useApp } from '../context/AppContext';
 import { parseJsonOrThrow } from '../utils/safeJson';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 interface NearbyLead {
   id: string;
@@ -295,7 +296,16 @@ export const SellerLocationMarketing: React.FC<SellerLocationMarketingProps> = (
 
               {selectedProduct && (
                 <div className="p-3 bg-neutral-50 dark:bg-neutral-800/30 rounded-xl border border-neutral-100 dark:border-neutral-800 flex items-center gap-2 mt-2">
-                  <img src={selectedProduct.images[0]} alt="" className="h-8 w-8 rounded-lg object-cover" />
+                  <img
+                    src={resolveImageUrl(selectedProduct.images?.[0], { kind: 'product', label: selectedProduct.name, category: selectedProduct.category })}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fallback = getFallbackImage({ kind: 'product', label: selectedProduct.name, category: selectedProduct.category });
+                      if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                    }}
+                    className="h-8 w-8 rounded-lg object-cover"
+                  />
                   <div className="leading-tight text-left">
                     <p className="text-[11px] font-bold text-neutral-800 dark:text-neutral-100 truncate max-w-[140px]">{selectedProduct.name}</p>
                     <p className="text-[10px] text-neutral-500 font-mono">Active Price: {formatPrice(selectedProduct.price * (1 - selectedProduct.discount/100))}</p>

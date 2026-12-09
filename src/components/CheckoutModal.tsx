@@ -9,6 +9,7 @@ import { Product, Address, Coupon, Order } from '../types';
 import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft, Cpu, Zap, Sparkles, Plus, QrCode, Smartphone, CheckCircle2, AlertCircle, Info, Copy, Check } from 'lucide-react';
 import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '../services/googleSheets.service';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 export const CheckoutModal: React.FC = () => {
   const {
@@ -263,6 +264,8 @@ export const CheckoutModal: React.FC = () => {
 
     const finalOrder = {
       orderId,
+      transactionId: verifyData.transactionId || null,
+      paymentMethod: paymentGateway === 'stripe' ? 'Stripe Credit Card' : paymentGateway === 'razorpay' ? 'Razorpay UPI/Card' : 'PayPal Secure Wallet',
       trackingNumber: verifyData.trackingNumber,
       trackingCarrier: verifyData.trackingCarrier,
       items: itemsData,
@@ -619,6 +622,20 @@ export const CheckoutModal: React.FC = () => {
               <span className="text-neutral-400 font-semibold">{t('checkout.order_id')}</span>
               <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100">{completedOrder.orderId}</span>
             </div>
+
+            {completedOrder.transactionId && (
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-neutral-400 font-semibold">Transaction ID</span>
+                <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100">{completedOrder.transactionId}</span>
+              </div>
+            )}
+
+            {completedOrder.paymentMethod && (
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-neutral-400 font-semibold">Payment Method</span>
+                <span className="font-sans font-bold text-neutral-900 dark:text-neutral-200">{completedOrder.paymentMethod}</span>
+              </div>
+            )}
             
             <div className="flex justify-between items-center text-xs">
               <span className="text-neutral-400 font-semibold">Delivery Carrier</span>
@@ -1158,6 +1175,7 @@ export const CheckoutModal: React.FC = () => {
                             <img
                               src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`upi://pay?pa=apexstore@razorpay&pn=ApexStore&am=${(currency === 'INR' ? finalTotal : finalTotal * 83.50).toFixed(2)}&cu=INR`)}`}
                               alt="UPI QR Code"
+                              referrerPolicy="no-referrer"
                               className="w-36 h-36 rounded-lg object-contain"
                             />
                             <div className="flex items-center gap-1 mt-2 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
@@ -1355,7 +1373,16 @@ export const CheckoutModal: React.FC = () => {
                 const finalPrice = item.customPrice !== undefined ? item.customPrice : (prod.price * (1 - prod.discount / 100));
                 return (
                   <div key={idx} className="flex gap-3 text-xs">
-                    <img src={prod.images[0]} alt={prod.name} className="h-10 w-10 rounded object-cover" />
+                    <img
+                      src={resolveImageUrl(prod.images?.[0], { kind: 'product', label: prod.name, category: prod.category })}
+                      alt={prod.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const fallback = getFallbackImage({ kind: 'product', label: prod.name, category: prod.category });
+                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                      }}
+                      className="h-10 w-10 rounded object-cover"
+                    />
                     <div className="flex-1">
                       <h4 className="font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{prod.name}</h4>
                       <p className="text-[10px] text-neutral-400">Qty: {item.quantity}</p>

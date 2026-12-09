@@ -8,7 +8,7 @@ import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { Heart, ShoppingBag, Star, Percent, ArrowLeftRight } from 'lucide-react';
 
-const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 interface ProductCardProps {
   product: Product;
@@ -17,11 +17,13 @@ interface ProductCardProps {
 export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
   const { wishlist, toggleWishlist, addToCart, formatPrice, setView, compareList, toggleCompare } = useApp();
 
-  const [imgSrc, setImgSrc] = useState<string>(product.images?.[0] || FALLBACK_PRODUCT_IMAGE);
+  const fallbackImg = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+  const initialImg = resolveImageUrl(product.images?.[0], { kind: 'product', label: product.name, category: product.category });
+  const [imgSrc, setImgSrc] = useState<string>(initialImg);
 
   useEffect(() => {
-    setImgSrc(product.images?.[0] || FALLBACK_PRODUCT_IMAGE);
-  }, [product.images]);
+    setImgSrc(resolveImageUrl(product.images?.[0], { kind: 'product', label: product.name, category: product.category }));
+  }, [product.images, product.name, product.category]);
 
   const isStarred = wishlist.includes(product.id);
   const isCompared = compareList.includes(product.id);
@@ -64,9 +66,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
         <img
           src={imgSrc}
           alt={product.name}
+          referrerPolicy="no-referrer"
           onError={() => {
-            if (imgSrc !== FALLBACK_PRODUCT_IMAGE) {
-              setImgSrc(FALLBACK_PRODUCT_IMAGE);
+            if (imgSrc !== fallbackImg) {
+              setImgSrc(fallbackImg);
             }
           }}
           className="h-full w-full object-cover object-center group-hover:scale-105 transition-transform duration-500"

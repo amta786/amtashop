@@ -11,6 +11,7 @@ import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 import { CallRecordingsPanel, VideoCallRecording } from './CallRecordingsPanel';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 import { normalizeSellerId } from '../utils/seller';
+import { BUNDLED_IMAGES, getFallbackImage, makeAvatarDataUri, resolveImageUrl } from '../utils/imageFallback';
 
 interface SellerLiveStudioProps {
   products: Product[];
@@ -281,11 +282,11 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
 
       // Spawn periodic buyer questions & comments
       const simulatedUsers = [
-        { name: 'Nikhil Shinde', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&fit=crop' },
-        { name: 'Preeti Roy', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&fit=crop' },
-        { name: 'Kabir Batra', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&fit=crop' },
-        { name: 'Aisha Khan', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&fit=crop' },
-        { name: 'John Doe', avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&fit=crop' }
+        { name: 'Nikhil Shinde', avatar: makeAvatarDataUri('Nikhil Shinde') },
+        { name: 'Preeti Roy', avatar: makeAvatarDataUri('Preeti Roy') },
+        { name: 'Kabir Batra', avatar: makeAvatarDataUri('Kabir Batra') },
+        { name: 'Aisha Khan', avatar: makeAvatarDataUri('Aisha Khan') },
+        { name: 'John Doe', avatar: makeAvatarDataUri('John Doe') }
       ];
 
       const productQuestions: Record<string, string[]> = {
@@ -348,7 +349,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
             id: Date.now() + Math.random(),
             name: 'AWF Notification',
             text: `🎉 ${userObj.name} purchased "${liveStreamProduct.name}" live!`,
-            avatar: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=100&fit=crop',
+            avatar: BUNDLED_IMAGES.ancHeadphones,
             isNotification: true
           });
         }
@@ -389,7 +390,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
       id: Date.now(),
       name: 'Stream Bot',
       text: '🔴 Live broadcast session initialized! Buyers can now see your live feed and place instant orders.',
-      avatar: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=100&fit=crop',
+      avatar: makeAvatarDataUri('Stream Bot'),
       isNotification: true
     });
   };
@@ -416,7 +417,7 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
       id: Date.now(),
       name: 'Store Host (Seller)',
       text: sellerCommentText,
-      avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&fit=crop',
+      avatar: makeAvatarDataUri('Store Host'),
       isMerchant: true
     });
     setSellerCommentText('');
@@ -669,7 +670,16 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
           {isSellerLive && liveStreamProduct && (
             <div className="z-10 bg-neutral-900/95 backdrop-blur border border-white/10 p-3 rounded-2xl flex items-center justify-between gap-4 shadow-2xl animate-slide-up">
               <div className="flex items-center gap-2.5">
-                <img src={liveStreamProduct.images[0]} alt={liveStreamProduct.name} className="h-11 w-11 rounded-lg object-cover bg-neutral-800" />
+                <img
+                  src={resolveImageUrl(liveStreamProduct.images?.[0], { kind: 'product', label: liveStreamProduct.name, category: liveStreamProduct.category })}
+                  alt={liveStreamProduct.name}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const fallback = getFallbackImage({ kind: 'product', label: liveStreamProduct.name, category: liveStreamProduct.category });
+                    if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                  }}
+                  className="h-11 w-11 rounded-lg object-cover bg-neutral-800"
+                />
                 <div className="min-w-0">
                   <p className="text-[10px] font-mono font-black text-amber-400 uppercase tracking-widest">SHOWCASING ITEM</p>
                   <p className="text-xs font-bold text-white truncate max-w-[150px] sm:max-w-[180px]">{liveStreamProduct.name}</p>
@@ -812,7 +822,16 @@ export const SellerLiveStudio: React.FC<SellerLiveStudioProps> = ({ products }) 
                       comment.isMerchant ? 'flex-row-reverse' : ''
                     }`}
                   >
-                    <img src={comment.avatar} alt={comment.name} className="h-6 w-6 rounded-full object-cover shrink-0" />
+                    <img
+                      src={resolveImageUrl(comment.avatar, { kind: 'avatar', label: comment.name })}
+                      alt={comment.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const fallback = getFallbackImage({ kind: 'avatar', label: comment.name });
+                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                      }}
+                      className="h-6 w-6 rounded-full object-cover shrink-0"
+                    />
                     <div className={`p-2.5 rounded-2xl text-[11px] max-w-[85%] ${
                       comment.isNotification 
                         ? 'bg-amber-500/10 border border-amber-500/20 text-neutral-800 dark:text-amber-400 w-full'

@@ -42,6 +42,7 @@ import {
   ShoppingBag
 } from 'lucide-react';
 import { parseJsonOrNull, parseJsonOrThrow } from '../utils/safeJson';
+import { FALLBACK_PRODUCT_IMAGE, getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 export interface GeneratedVideoItem {
   id: string;
@@ -273,7 +274,7 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
     }
   };
 
-  const FALLBACK_CATALOG_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+  const FALLBACK_CATALOG_IMAGE = FALLBACK_PRODUCT_IMAGE;
 
   const loadCatalogProducts = useCallback(async (showSpinner = true) => {
     if (showSpinner) setIsLoadingProducts(true);
@@ -314,7 +315,7 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
   }, [catalogPickerOpen, loadCatalogProducts]);
 
   const handleSelectCatalogItem = (product: any) => {
-    const img = product.images?.[0] || product.image || FALLBACK_CATALOG_IMAGE;
+    const img = resolveImageUrl(product.images?.[0] || product.image, { kind: 'product', label: product.name, category: product.category });
     setAttachedImage(img);
     setAttachedImageName(product.name || 'Catalog Product Image');
     setCatalogPickerOpen(false);
@@ -849,8 +850,13 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
                     title="Click to zoom image reference"
                   >
                     <img
-                      src={attachedImage}
+                      src={resolveImageUrl(attachedImage, { kind: 'product', label: attachedImageName })}
                       alt={attachedImageName}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const fallback = getFallbackImage({ kind: 'product', label: attachedImageName });
+                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                      }}
                       className="h-full w-full object-cover group-hover:scale-105 transition"
                     />
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
@@ -1160,8 +1166,13 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
                 <div className="flex items-center justify-between p-2.5 rounded-2xl bg-gradient-to-r from-rose-500/10 to-indigo-500/10 border border-rose-300/60 dark:border-rose-900/40 text-xs">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <img
-                      src={activeVideo.attachedImage}
+                      src={resolveImageUrl(activeVideo.attachedImage, { kind: 'product', label: activeVideo.attachedImageName })}
                       alt="Conditioned Reference"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const fallback = getFallbackImage({ kind: 'product', label: activeVideo.attachedImageName });
+                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                      }}
                       className="h-9 w-9 rounded-xl object-cover border border-rose-400 dark:border-rose-700 cursor-pointer shadow-xs shrink-0"
                       onClick={() => setIsZoomModalOpen(true)}
                     />
@@ -1328,11 +1339,13 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
                         <div className="aspect-square rounded-xl overflow-hidden bg-white dark:bg-neutral-800 mb-2 border border-neutral-100 dark:border-neutral-700">
                           {img ? (
                             <img
-                              src={img}
+                              src={resolveImageUrl(img, { kind: 'product', label: p.name, category: p.category })}
                               alt={p.name}
+                              referrerPolicy="no-referrer"
                               onError={(e) => {
-                                if (e.currentTarget.src !== FALLBACK_CATALOG_IMAGE) {
-                                  e.currentTarget.src = FALLBACK_CATALOG_IMAGE;
+                                const fallback = getFallbackImage({ kind: 'product', label: p.name, category: p.category });
+                                if (e.currentTarget.src !== fallback) {
+                                  e.currentTarget.src = fallback;
                                 }
                               }}
                               className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
@@ -1382,8 +1395,13 @@ export const OmniVideoGenerator: React.FC<OmniVideoGeneratorProps> = ({
               <X className="h-4 w-4" />
             </button>
             <img
-              src={attachedImage || activeVideo?.attachedImage || ''}
+              src={resolveImageUrl(attachedImage || activeVideo?.attachedImage || '', { kind: 'product', label: attachedImageName || activeVideo?.attachedImageName })}
               alt="Reference Preview"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                const fallback = getFallbackImage({ kind: 'product', label: attachedImageName || activeVideo?.attachedImageName });
+                if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+              }}
               className="max-h-[82vh] w-auto max-w-full rounded-2xl object-contain mx-auto"
             />
             <div className="p-3 text-center text-xs text-neutral-300 font-medium">

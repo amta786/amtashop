@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 import { 
   X, 
   ArrowLeftRight, 
@@ -300,10 +301,12 @@ export const ProductComparisonModal: React.FC = () => {
                                     className="w-full p-2.5 text-left flex items-center gap-2.5 hover:bg-neutral-50 dark:hover:bg-neutral-700 transition"
                                   >
                                     <img
-                                      src={p.images?.[0] || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80'}
+                                      src={resolveImageUrl(p.images?.[0], { kind: 'product', label: p.name, category: p.category })}
                                       alt={p.name}
+                                      referrerPolicy="no-referrer"
                                       onError={(e) => {
-                                        e.currentTarget.src = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+                                        const fallback = getFallbackImage({ kind: 'product', label: p.name, category: p.category });
+                                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
                                       }}
                                       className="w-8 h-8 rounded object-cover"
                                     />
@@ -361,10 +364,12 @@ export const ProductComparisonModal: React.FC = () => {
                                     className="w-full p-2 text-left flex items-center gap-2 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-lg transition"
                                   >
                                     <img
-                                      src={p.images?.[0] || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80'}
+                                      src={resolveImageUrl(p.images?.[0], { kind: 'product', label: p.name, category: p.category })}
                                       alt={p.name}
+                                      referrerPolicy="no-referrer"
                                       onError={(e) => {
-                                        e.currentTarget.src = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+                                        const fallback = getFallbackImage({ kind: 'product', label: p.name, category: p.category });
+                                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
                                       }}
                                       className="w-7 h-7 rounded object-cover"
                                     />
@@ -392,10 +397,12 @@ export const ProductComparisonModal: React.FC = () => {
                       <div className="flex gap-4 items-center">
                         <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-2 shrink-0 flex items-center justify-center overflow-hidden">
                           <img
-                            src={product.images?.[0] || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80'}
+                            src={resolveImageUrl(product.images?.[0], { kind: 'product', label: product.name, category: product.category })}
                             alt={product.name}
+                            referrerPolicy="no-referrer"
                             onError={(e) => {
-                              e.currentTarget.src = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+                              const fallback = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+                              if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
                             }}
                             className="max-h-full max-w-full object-contain"
                           />

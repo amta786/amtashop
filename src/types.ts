@@ -162,6 +162,7 @@ export interface Order {
   stockDeducted?: boolean;
   gatewayOrderId?: string;
   paymentMode?: 'live' | 'sandbox';
+  transactionId?: string | null;
   shippingCarrier?: string;
   shippingService?: string;
   shippingLabelUrl?: string | null;
@@ -171,6 +172,26 @@ export interface Order {
   trackingCarrier: string | null;
   trackingHistory: OrderTrackingStep[];
   createdAt: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  orderId: string;
+  buyerId: string | null;
+  sellerId: string | null;
+  amount: number;
+  commissionRate: number;
+  buyerCashback: number;
+  status: 'pending' | 'completed' | 'failed' | 'refunded';
+  gateway?: string | null;
+  paymentMethod?: string | null;
+  gatewayOrderId?: string | null;
+  transactionId?: string | null;
+  currency?: string;
+  paymentMode?: string | null;
+  failureReason?: string | null;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface AnalyticsSummary {

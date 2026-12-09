@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 import {
   Video,
   VideoOff,
@@ -1752,8 +1753,13 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
                       <div className="absolute inset-0 z-10 w-full h-full flex items-center justify-center p-4 bg-neutral-900">
                         {product.images?.[0] && (
                           <img
-                            src={product.images[0]}
+                            src={resolveImageUrl(product.images[0], { kind: 'product', label: product.name, category: product.category })}
                             alt={product.name}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const fallback = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+                              if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                            }}
                             className="max-h-full max-w-full object-contain drop-shadow-2xl rounded-xl"
                           />
                         )}
@@ -1868,8 +1874,13 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
                 <div className="flex-1 flex flex-col items-center justify-center relative bg-neutral-950 rounded-2xl p-4">
                   {product.images?.[0] && (
                     <img
-                      src={product.images[0]}
+                      src={resolveImageUrl(product.images[0], { kind: 'product', label: product.name, category: product.category })}
                       alt={product.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const fallback = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                      }}
                       className="max-h-72 object-contain drop-shadow-2xl rounded-xl"
                     />
                   )}
@@ -2154,8 +2165,13 @@ export const LiveKitVideoCallModal: React.FC<LiveKitVideoCallModalProps> = ({
                   {product.images?.[0] && (
                     <div className="aspect-square rounded-xl overflow-hidden bg-neutral-950 border border-neutral-800 relative">
                       <img
-                        src={product.images[0]}
+                        src={resolveImageUrl(product.images[0], { kind: 'product', label: product.name, category: product.category })}
                         alt={product.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fallback = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+                          if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                        }}
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute top-2 right-2 px-2 py-1 bg-black/70 backdrop-blur-md text-[10px] text-emerald-400 font-bold rounded-md">

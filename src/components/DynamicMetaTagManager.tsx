@@ -14,7 +14,7 @@ interface DynamicMetaTagManagerProps {
 
 const DEFAULT_TITLE = 'AWF Store - Modern E-Commerce & Live Shopping';
 const DEFAULT_DESCRIPTION = 'Discover premium products, interactive 1-on-1 seller video consultations, and seamless shopping on AWF Store.';
-const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=1200&auto=format&fit=crop&q=80';
+const DEFAULT_IMAGE = '/images/hero-audio-banner.jpg';
 const SITE_NAME = 'AWF Store';
 
 /**

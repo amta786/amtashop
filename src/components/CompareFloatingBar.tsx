@@ -8,6 +8,7 @@ import { useApp } from '../context/AppContext';
 import { Product } from '../types';
 import { ArrowLeftRight, X, Sparkles, Trash2, ChevronUp } from 'lucide-react';
 import { parseJsonOrNull } from '../utils/safeJson';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 export const CompareFloatingBar: React.FC = () => {
   const {
@@ -63,8 +64,13 @@ export const CompareFloatingBar: React.FC = () => {
                 className="relative group shrink-0 w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-white/10 border border-white/20 p-1 flex items-center justify-center overflow-hidden"
               >
                 <img
-                  src={product.images[0]}
+                  src={resolveImageUrl(product.images?.[0], { kind: 'product', label: product.name, category: product.category })}
                   alt={product.name}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const fallback = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+                    if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                  }}
                   className="max-w-full max-h-full object-contain"
                 />
                 <button

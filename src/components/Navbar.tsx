@@ -6,6 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp, Currency, Language } from '../context/AppContext';
 import { Search, ShoppingCart, Heart, LogIn, LogOut, Sun, Moon, Globe, Grid, Award, User, ShoppingBag, Package, Sparkles, ArrowLeftRight, Film } from 'lucide-react';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 interface NavbarProps {
   onOpenAuth: () => void;
@@ -301,8 +302,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
                   id="btn-user-profile"
                 >
                   <img
-                    src={user.avatar}
+                    src={resolveImageUrl(user.avatar, { kind: 'avatar', label: user.name })}
                     alt={user.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fallback = getFallbackImage({ kind: 'avatar', label: user.name });
+                      if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                    }}
                     className="h-7 w-7 rounded-full object-cover"
                   />
                   <span className="hidden md:inline-block text-xs font-semibold px-1 text-neutral-700 dark:text-neutral-300 max-w-[80px] truncate">

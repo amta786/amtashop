@@ -12,8 +12,7 @@ import { LiveKitVideoCallModal } from './LiveKitVideoCallModal';
 import { CallRecordingsPanel, VideoCallRecording } from './CallRecordingsPanel';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 import { normalizeSellerId } from '../utils/seller';
-
-const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+import { FALLBACK_PRODUCT_IMAGE, getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 export const ProductDetails: React.FC = () => {
   const {
@@ -585,11 +584,15 @@ export const ProductDetails: React.FC = () => {
               </div>
             ) : (
               <img
-                src={activeImage || FALLBACK_PRODUCT_IMAGE}
+                src={resolveImageUrl(activeImage, { kind: 'product', label: product.name, category: product.category })}
                 alt={product.name}
-                onError={() => {
-                  if (activeImage !== FALLBACK_PRODUCT_IMAGE) {
-                    setActiveImage(FALLBACK_PRODUCT_IMAGE);
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const fallback = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+                  if (activeImage !== fallback) {
+                    setActiveImage(fallback);
+                  } else if (e.currentTarget.src !== FALLBACK_PRODUCT_IMAGE) {
+                    e.currentTarget.src = FALLBACK_PRODUCT_IMAGE;
                   }
                 }}
                 className="h-full w-full object-cover object-center transition-all duration-300"
@@ -598,30 +601,35 @@ export const ProductDetails: React.FC = () => {
           </div>
           
           <div className="flex gap-3 overflow-x-auto pb-2">
-            {product.images.map((img, idx) => (
+            {product.images.map((img, idx) => {
+              const resolvedThumb = resolveImageUrl(img, { kind: 'product', label: product.name, category: product.category });
+              return (
               <button
                 key={idx}
                 onClick={() => {
                   setViewingVideo(false);
-                  setActiveImage(img);
+                  setActiveImage(resolvedThumb);
                 }}
                 className={`relative h-20 w-20 overflow-hidden rounded-xl bg-neutral-100 border transition-all cursor-pointer shrink-0 ${
-                  !viewingVideo && activeImage === img ? 'border-neutral-900 dark:border-white ring-1 ring-neutral-950' : 'border-neutral-200 hover:border-neutral-400 dark:border-neutral-700'
+                  !viewingVideo && resolveImageUrl(activeImage, { kind: 'product', label: product.name, category: product.category }) === resolvedThumb ? 'border-neutral-900 dark:border-white ring-1 ring-neutral-950' : 'border-neutral-200 hover:border-neutral-400 dark:border-neutral-700'
                 }`}
               >
                 <img
-                  src={img || FALLBACK_PRODUCT_IMAGE}
+                  src={resolvedThumb}
                   alt={`Thumbnail ${idx}`}
+                  referrerPolicy="no-referrer"
                   onError={(e) => {
                     const target = e.currentTarget;
-                    if (target.src !== FALLBACK_PRODUCT_IMAGE) {
-                      target.src = FALLBACK_PRODUCT_IMAGE;
+                    const fallback = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+                    if (target.src !== fallback) {
+                      target.src = fallback;
                     }
                   }}
                   className="h-full w-full object-cover"
                 />
               </button>
-            ))}
+              );
+            })}
 
             {/* Video Thumbnail Button */}
             {product.videoUrl && (
@@ -1123,8 +1131,13 @@ export const ProductDetails: React.FC = () => {
                 {/* Product Summary Banner */}
                 <div className="flex items-center gap-3 p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200/60 dark:border-neutral-700/60">
                   <img
-                    src={product.images[0]}
+                    src={resolveImageUrl(product.images?.[0], { kind: 'product', label: product.name, category: product.category })}
                     alt={product.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fallback = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+                      if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                    }}
                     className="w-12 h-12 object-cover rounded-xl bg-white dark:bg-neutral-900 p-1 border"
                   />
                   <div className="flex-1 min-w-0">
@@ -1607,8 +1620,13 @@ export const ProductDetails: React.FC = () => {
             {/* Product Card Preview */}
             <div className="flex items-center gap-3 p-3 rounded-2xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200/60 dark:border-neutral-700/60">
               <img
-                src={product.images[0]}
+                src={resolveImageUrl(product.images?.[0], { kind: 'product', label: product.name, category: product.category })}
                 alt={product.name}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const fallback = getFallbackImage({ kind: 'product', label: product.name, category: product.category });
+                  if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                }}
                 className="w-14 h-14 object-cover rounded-xl bg-white dark:bg-neutral-900 p-1 border"
               />
               <div className="flex-1 min-w-0">

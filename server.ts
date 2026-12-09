@@ -195,7 +195,7 @@ async function startServer() {
           email: 'admin@ecommerce.com',
           password: 'admin123',
           role: 'admin',
-          avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60',
+          avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAU%3C%2Ftext%3E%3C%2Fsvg%3E",
           phone: '+1 (555) 019-2831',
           addresses: [],
           createdAt: new Date().toISOString()
@@ -208,7 +208,7 @@ async function startServer() {
           email: 'seller@ecommerce.com',
           password: 'seller123',
           role: 'seller',
-          avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60',
+          avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%230f172a'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAM%3C%2Ftext%3E%3C%2Fsvg%3E",
           phone: '+1 (555) 041-9988',
           addresses: [],
           createdAt: new Date().toISOString()
@@ -221,7 +221,7 @@ async function startServer() {
           email: 'customer@ecommerce.com',
           password: 'customer123',
           role: 'customer',
-          avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60',
+          avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%23064e3b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EJD%3C%2Ftext%3E%3C%2Fsvg%3E",
           phone: '+1 (555) 123-4567',
           addresses: [],
           createdAt: new Date().toISOString()
@@ -258,9 +258,14 @@ async function startServer() {
   });
 
   app.post('/api/auth/register', async (req, res) => {
-    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true);
     const { name, email, password, role } = req.body;
+    const trimmedName = String(name || '').trim();
     const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!trimmedName || !normalizedEmail || !password) {
+      return res.status(400).json({ message: 'Name, email, and password are required.' });
+    }
+
     const { items: existing } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === normalizedEmail);
     
     if (existing.length > 0) {
@@ -268,11 +273,11 @@ async function startServer() {
     }
 
     const newUser = await DatasheetService.createRecordAsync('users', {
-      name,
-      email: email.trim(),
+      name: trimmedName,
+      email: normalizedEmail,
       password,
       role: role || 'customer',
-      avatar: `https://images.unsplash.com/photo-${role === 'seller' ? '1534528741775-53994a69daeb' : '1494790108377-be9c29b29330'}?w=100&auto=format&fit=crop&q=60`,
+      avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
       addresses: [],
       createdAt: new Date().toISOString()
     });
@@ -297,7 +302,7 @@ async function startServer() {
       email,
       password: `google_${googleId}`,
       role: 'customer',
-      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=60',
+      avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%231e1b4b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EGC%3C%2Ftext%3E%3C%2Fsvg%3E",
       addresses: [],
       createdAt: new Date().toISOString()
     });
@@ -346,7 +351,7 @@ async function startServer() {
       phone,
       password: 'otp_password_123',
       role: 'customer',
-      avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=60',
+      avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%23064e3b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EU%3C%2Ftext%3E%3C%2Fsvg%3E",
       addresses: [],
       createdAt: new Date().toISOString()
     });
@@ -395,7 +400,7 @@ async function startServer() {
   // Get all users list (for synchronization or admin use)
   app.get('/api/users', async (req, res) => {
     await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
-    const result = DatasheetService.listRecords('users');
+    const result = DatasheetService.listRecords('users', undefined, undefined, 1, 1000);
     res.json(result);
   });
 
@@ -705,7 +710,7 @@ async function startServer() {
         reviewsCount: isNaN(Number(productData.reviewsCount)) ? 0 : Math.round(Number(productData.reviewsCount)),
         images: Array.isArray(productData.images) && productData.images.length > 0 && productData.images[0]
           ? productData.images
-          : ['https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80']
+          : ['/images/anc-headphones.jpg']
       };
 
       const newProduct = await DatasheetService.createRecordAsync('products', sanitizedData);
@@ -1058,12 +1063,12 @@ Respond strictly in JSON format matching the schema.`;
         } else {
           // Default category image
           const defaultImages: Record<string, string> = {
-            'Electronics': 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80',
-            'Fashion & Apparel': 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80',
-            'Home & Living': 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80',
-            'Beauty & Wellness': 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?auto=format&fit=crop&w=800&q=80'
+            'Electronics': '/images/mech-keyboard.jpg',
+            'Fashion & Apparel': '/images/leather-wallet.jpg',
+            'Home & Living': '/images/ceramic-mug.jpg',
+            'Beauty & Wellness': '/images/face-serum.jpg'
           };
-          parsedData.imageLink = defaultImages[parsedData.category] || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80';
+          parsedData.imageLink = defaultImages[parsedData.category] || '/images/anc-headphones.jpg';
         }
       }
 
@@ -1075,7 +1080,7 @@ Respond strictly in JSON format matching the schema.`;
     } catch (err: any) {
       console.warn('Failed to extract product:', err);
       const videoFromContent = extractVideoUrlFromText(content);
-      const imgFromContent = extractImageUrlFromText(content) || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80';
+      const imgFromContent = extractImageUrlFromText(content) || '/images/anc-headphones.jpg';
       res.status(500).json({
         message: 'Could not extract product from content using Gemini AI. Using fallback link parser.',
         error: err.message,
@@ -1606,9 +1611,17 @@ Respond strictly in JSON format matching the schema.`;
     try {
       // Call payment service strategy
       const paymentOrder = await PaymentService.createOrder(gateway, draftOrder);
-      await DatasheetService.updateRecordAsync('orders', draftOrder.id, {
+      const updatedDraft = await DatasheetService.updateRecordAsync('orders', draftOrder.id, {
         gatewayOrderId: paymentOrder.id,
         paymentMode: paymentOrder.mode || 'sandbox'
+      }) as Order | null;
+      await DatasheetService.recordOrderPaymentDetailsAsync(updatedDraft || {
+        ...draftOrder,
+        gatewayOrderId: paymentOrder.id,
+        paymentMode: paymentOrder.mode || 'sandbox'
+      }, {
+        gateway,
+        statusOverride: 'pending'
       });
       res.json({
         orderId: draftOrder.id,
@@ -1625,6 +1638,15 @@ Respond strictly in JSON format matching the schema.`;
           broadcastCatalogUpdate('stock-updated', product.id);
         }
       }
+      const failedDraft = await DatasheetService.updateRecordAsync('orders', draftOrder.id, {
+        paymentStatus: 'failed',
+        stockDeducted: false
+      }) as Order | null;
+      await DatasheetService.recordOrderPaymentDetailsAsync(failedDraft || draftOrder, {
+        gateway,
+        failureReason: e.message || 'Payment Order initialization failed',
+        statusOverride: 'failed'
+      });
       res.status(500).json({ message: e.message || 'Payment Order initialization failed' });
     }
   });
@@ -1659,6 +1681,7 @@ Respond strictly in JSON format matching the schema.`;
         message: 'Payment already captured and verified.',
         success: true,
         orderId,
+        transactionId: order.transactionId || null,
         trackingNumber: order.trackingNumber,
         trackingCarrier: order.trackingCarrier
       });
@@ -1734,9 +1757,12 @@ Respond strictly in JSON format matching the schema.`;
           enviaShipmentId = enviaLabel.shipmentId;
         }
 
+        const resolvedTransactionId = verifyResult.transactionId || paymentId || null;
+
         // Update Order record and wait for PostgreSQL persistence
         await DatasheetService.updateRecordAsync('orders', orderId, {
           paymentStatus: 'paid',
+          transactionId: resolvedTransactionId,
           stockDeducted: true,
           trackingCarrier: assignedCarrier,
           trackingNumber: assignedTracking,
@@ -1761,6 +1787,7 @@ Respond strictly in JSON format matching the schema.`;
           message: 'Payment successfully captured and verified.',
           success: true,
           orderId,
+          transactionId: resolvedTransactionId,
           attempt,
           trackingNumber: assignedTracking,
           trackingCarrier: assignedCarrier,
@@ -1813,8 +1840,9 @@ Respond strictly in JSON format matching the schema.`;
           order.trackingHistory?.[0]?.status === 'Payment Failed' &&
           order.trackingHistory?.[0]?.description?.includes(failureReason);
 
-        await DatasheetService.updateRecordAsync('orders', orderId, {
+        const updatedFailedOrder = await DatasheetService.updateRecordAsync('orders', orderId, {
           paymentStatus: 'failed',
+          transactionId: paymentId || order.transactionId || null,
           stockDeducted: false,
           trackingHistory: alreadyHasFailureEntry
             ? order.trackingHistory
@@ -1822,6 +1850,13 @@ Respond strictly in JSON format matching the schema.`;
                 { status: 'Payment Failed', date: new Date().toISOString(), description: `${failureReason} Item stock restored.` },
                 ...order.trackingHistory
               ]
+        }) as Order | null;
+
+        await DatasheetService.recordOrderPaymentDetailsAsync(updatedFailedOrder || order, {
+          gateway: resolvedGateway,
+          transactionId: paymentId || order.transactionId || null,
+          failureReason,
+          statusOverride: 'failed'
         });
 
         res.status(400).json({
@@ -1852,7 +1887,17 @@ Respond strictly in JSON format matching the schema.`;
             await DatasheetService.updateRecordAsync('products', product.id, { stock: product.stock + item.quantity });
           }
         }
-        await DatasheetService.updateRecordAsync('orders', orderId, { stockDeducted: false, paymentStatus: 'failed' });
+        const updatedFailedOrder = await DatasheetService.updateRecordAsync('orders', orderId, {
+          stockDeducted: false,
+          paymentStatus: 'failed',
+          transactionId: paymentId || order.transactionId || null,
+        }) as Order | null;
+        await DatasheetService.recordOrderPaymentDetailsAsync(updatedFailedOrder || order, {
+          gateway: resolvedGateway,
+          transactionId: paymentId || order.transactionId || null,
+          failureReason: e?.message || 'Signature validation error',
+          statusOverride: 'failed'
+        });
       }
       res.status(500).json({
         message: shouldDeferRestore
@@ -1868,7 +1913,7 @@ Respond strictly in JSON format matching the schema.`;
 
   // Explicit endpoint to report payment failure and restore stock item count
   app.post('/api/payments/fail', async (req, res) => {
-    const { orderId, reason } = req.body;
+    const { orderId, reason, gateway, paymentId } = req.body;
     if (!orderId) {
       return res.status(400).json({ message: 'orderId is required' });
     }
@@ -1888,13 +1933,22 @@ Respond strictly in JSON format matching the schema.`;
       }
     }
 
-    await DatasheetService.updateRecordAsync('orders', orderId, {
+    const failureDescription = reason || 'Payment attempt failed or cancelled. Item stock restored to original count.';
+    const updatedFailedOrder = await DatasheetService.updateRecordAsync('orders', orderId, {
       paymentStatus: 'failed',
+      transactionId: paymentId || order.transactionId || null,
       stockDeducted: false,
       trackingHistory: [
-        { status: 'Payment Failed', date: new Date().toISOString(), description: reason || 'Payment attempt failed or cancelled. Item stock restored to original count.' },
+        { status: 'Payment Failed', date: new Date().toISOString(), description: failureDescription },
         ...order.trackingHistory
       ]
+    }) as Order | null;
+
+    await DatasheetService.recordOrderPaymentDetailsAsync(updatedFailedOrder || order, {
+      gateway,
+      transactionId: paymentId || order.transactionId || null,
+      failureReason: failureDescription,
+      statusOverride: 'failed'
     });
 
     res.json({ message: 'Payment failure registered. Inventory stock item count restored.', success: true });
@@ -2010,6 +2064,24 @@ Respond strictly in JSON format matching the schema.`;
     res.json(order);
   });
 
+  app.get('/api/payments', async (req, res) => {
+    const { orderId, buyerId, sellerId, status } = req.query;
+    const items = await DatasheetService.listPaymentsFromPostgreSQL({
+      orderId: typeof orderId === 'string' && orderId ? orderId : undefined,
+      buyerId: typeof buyerId === 'string' && buyerId ? buyerId : undefined,
+      sellerId: typeof sellerId === 'string' && sellerId ? sellerId : undefined,
+      status: typeof status === 'string' && status ? status : undefined,
+    });
+    res.json({ items, total: items.length });
+  });
+
+  app.get('/api/payments/order/:orderId', async (req, res) => {
+    const items = await DatasheetService.listPaymentsFromPostgreSQL({
+      orderId: req.params.orderId,
+    });
+    res.json({ items, total: items.length });
+  });
+
   app.post('/api/orders/:id/cancel', async (req, res) => {
     let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
     if (!order) {
@@ -2035,15 +2107,29 @@ Respond strictly in JSON format matching the schema.`;
     }
 
     const oldStatus = order.orderStatus;
+    const nextPaymentStatus = order.paymentStatus === 'paid' ? 'refunded' : (order.paymentStatus === 'pending' ? 'failed' : order.paymentStatus);
 
-    await DatasheetService.updateRecordAsync('orders', req.params.id, {
+    const updatedCancelled = await DatasheetService.updateRecordAsync('orders', req.params.id, {
       orderStatus: 'cancelled',
+      paymentStatus: nextPaymentStatus,
       stockDeducted: false,
       trackingHistory: [
         { status: 'Cancelled', date: new Date().toISOString(), description: 'Order cancelled by buyer request. Stock restored.' },
         ...order.trackingHistory
       ]
-    });
+    }) as Order | null;
+
+    if (order.paymentStatus === 'paid') {
+      await DatasheetService.recordOrderPaymentDetailsAsync(updatedCancelled || order, {
+        statusOverride: 'refunded',
+        failureReason: 'Order cancelled by buyer request'
+      });
+    } else if (order.paymentStatus === 'pending') {
+      await DatasheetService.recordOrderPaymentDetailsAsync(updatedCancelled || order, {
+        statusOverride: 'failed',
+        failureReason: 'Order cancelled before payment completion'
+      });
+    }
 
     broadcastOrderStatusEvent({
       orderId: req.params.id,

@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ArrowRight, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
+import { BUNDLED_IMAGES, getFallbackImage } from '../utils/imageFallback';
 
 export const HeroBanner: React.FC = () => {
   const { t, setView } = useApp();
@@ -16,14 +17,14 @@ export const HeroBanner: React.FC = () => {
       badge: 'Summer Restock Event',
       title: 'Artisanal Gear, Uncompromising Quality',
       subtitle: 'Elevate your workspace acoustics, visual comfort, and daily home wellness with certified designs.',
-      image: 'https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=1600&auto=format&fit=crop&q=80',
+      image: BUNDLED_IMAGES.heroAudio,
       tag: 'prod_anc_headphones'
     },
     {
       badge: 'Exclusive Launch',
       title: 'AWFType Pro Tenkeyless Keyboard',
       subtitle: 'Engineered with double-shot PBT keycaps and hot-swappable linear switches for standard coding performance.',
-      image: 'https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=1600&auto=format&fit=crop&q=80',
+      image: BUNDLED_IMAGES.mechKeyboard,
       tag: 'prod_mech_keyboard'
     }
   ];
@@ -45,6 +46,13 @@ export const HeroBanner: React.FC = () => {
         <img
           src={currentSlide.image}
           alt={currentSlide.title}
+          referrerPolicy="no-referrer"
+          onError={(e) => {
+            const fallback = getFallbackImage({ kind: 'hero' });
+            if (e.currentTarget.src !== fallback) {
+              e.currentTarget.src = fallback;
+            }
+          }}
           className="w-full h-full object-cover opacity-45 scale-105"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent" />

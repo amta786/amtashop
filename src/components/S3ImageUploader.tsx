@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Upload, Image as ImageIcon, CheckCircle, AlertCircle, Trash2, Star, CloudUpload, HardDrive, ExternalLink, Loader2, RefreshCw, Database, FileText, Check, Download } from 'lucide-react';
 import { ProductMedia } from '../types';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 interface S3ImageUploaderProps {
   productId?: string;
@@ -769,11 +770,15 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
                 {/* Media Image Thumbnail */}
                 <div className="aspect-square relative overflow-hidden bg-slate-900">
                   <img
-                    src={media.mediaUrl}
+                    src={resolveImageUrl(media.mediaUrl, { kind: 'product', label: media.fileName })}
                     alt={media.fileName}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                     onError={(e) => {
-                      (e.target as HTMLElement).setAttribute('src', 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400&auto=format&fit=crop&q=80');
+                      const fallback = getFallbackImage({ kind: 'product', label: media.fileName });
+                      if (e.currentTarget.src !== fallback) {
+                        e.currentTarget.src = fallback;
+                      }
                     }}
                   />
 

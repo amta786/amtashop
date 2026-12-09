@@ -58,6 +58,7 @@ export const orders = pgTable('orders', {
   id: text('id').primaryKey(),
   userId: text('user_id'), // Reference to users.id (nullable for guest)
   guestEmail: text('guest_email'),
+  currency: text('currency').default('USD').notNull(),
   items: text('items').notNull(), // JSON serialized OrderItem[]
   shippingAddress: text('shipping_address').notNull(), // JSON serialized Address
   billingAddress: text('billing_address').notNull(), // JSON serialized Address
@@ -69,6 +70,15 @@ export const orders = pgTable('orders', {
   taxAmount: doublePrecision('tax_amount').default(0).notNull(),
   shippingCost: doublePrecision('shipping_cost').default(0).notNull(),
   totalAmount: doublePrecision('total_amount').notNull(),
+  stockDeducted: boolean('stock_deducted').default(true).notNull(),
+  gatewayOrderId: text('gateway_order_id'),
+  paymentMode: text('payment_mode').default('sandbox'),
+  transactionId: text('transaction_id'),
+  shippingCarrier: text('shipping_carrier'),
+  shippingService: text('shipping_service'),
+  shippingLabelUrl: text('shipping_label_url'),
+  shippingTrackUrl: text('shipping_track_url'),
+  enviaShipmentId: text('envia_shipment_id'),
   trackingNumber: text('tracking_number'),
   trackingCarrier: text('tracking_carrier'),
   trackingHistory: text('tracking_history'), // JSON serialized tracking steps
@@ -85,7 +95,15 @@ export const payments = pgTable('payments', {
   commissionRate: doublePrecision('commission_rate').default(10).notNull(), // % fee taken from seller
   buyerCashback: doublePrecision('buyer_cashback').default(0).notNull(), // Benefit cashback returned to buyer
   status: text('status').notNull().default('pending'), // 'pending' | 'completed' | 'failed' | 'refunded'
+  gateway: text('gateway'),
+  paymentMethod: text('payment_method'),
+  gatewayOrderId: text('gateway_order_id'),
+  transactionId: text('transaction_id'),
+  currency: text('currency').default('USD').notNull(),
+  paymentMode: text('payment_mode').default('sandbox'),
+  failureReason: text('failure_reason'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 // Define Relationships

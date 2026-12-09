@@ -8,6 +8,7 @@ import { useApp } from '../context/AppContext';
 import { Order } from '../types';
 import { Package, Truck, Receipt, Calendar, CreditCard, ChevronRight, XCircle, Clock, Home, CheckCircle2, RotateCcw, Check, Bell, Sparkles, RefreshCw, Volume2, ArrowUpRight, ShoppingBag } from 'lucide-react';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 interface OrderProgressBarProps {
   order: Order;
@@ -614,6 +615,18 @@ export const OrderHistory: React.FC = () => {
                       <span className="text-neutral-400 font-semibold block">Total Amount</span>
                       <span className="font-mono font-black text-neutral-950 dark:text-neutral-100">{formatPrice(ord.totalAmount)}</span>
                     </div>
+                    <div>
+                      <span className="text-neutral-400 font-semibold block">Payment</span>
+                      <span className="font-sans font-bold text-neutral-800 dark:text-neutral-200">
+                        {ord.paymentMethod} <span className="uppercase text-[10px] font-mono text-emerald-600 dark:text-emerald-400">({ord.paymentStatus})</span>
+                      </span>
+                    </div>
+                    {ord.transactionId && (
+                      <div>
+                        <span className="text-neutral-400 font-semibold block">Transaction ID</span>
+                        <span className="font-mono font-bold text-neutral-700 dark:text-neutral-300">{ord.transactionId}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap gap-2 w-full sm:w-auto">
@@ -710,7 +723,16 @@ export const OrderHistory: React.FC = () => {
                   {ord.items.map((item, iIdx) => (
                     <div key={iIdx} className="flex gap-4 text-xs items-center justify-between">
                       <div className="flex gap-3 items-center">
-                        <img src={item.image} alt={item.name} className="h-12 w-12 rounded-lg object-cover" />
+                        <img
+                          src={resolveImageUrl(item.image, { kind: 'product', label: item.name })}
+                          alt={item.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const fallback = getFallbackImage({ kind: 'product', label: item.name });
+                            if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                          }}
+                          className="h-12 w-12 rounded-lg object-cover"
+                        />
                         <div>
                           <h4 className="font-bold text-neutral-900 dark:text-neutral-100">{item.name}</h4>
                           {Object.entries(item.variant).map(([k, v]) => (
@@ -763,6 +785,10 @@ export const OrderHistory: React.FC = () => {
               <div className="text-right text-[11px] text-neutral-500">
                 <p className="font-bold">Date: {new Date(selectedInvoiceOrder.createdAt).toLocaleDateString()}</p>
                 <p>Order Ref: {selectedInvoiceOrder.id}</p>
+                <p>Payment: {selectedInvoiceOrder.paymentMethod} ({selectedInvoiceOrder.paymentStatus.toUpperCase()})</p>
+                {selectedInvoiceOrder.transactionId && (
+                  <p className="font-mono text-[10px]">Txn: {selectedInvoiceOrder.transactionId}</p>
+                )}
               </div>
             </div>
 

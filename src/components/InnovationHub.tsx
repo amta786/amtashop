@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { OmniVideoGenerator } from './OmniVideoGenerator';
 import { parseJsonOrNull, parseJsonOrThrow } from '../utils/safeJson';
+import { BUNDLED_IMAGES, getFallbackImage, makeAvatarDataUri, resolveImageUrl } from '../utils/imageFallback';
 
 export const InnovationHub: React.FC = () => {
   const { 
@@ -398,8 +399,8 @@ export const InnovationHub: React.FC = () => {
   // 5. Live Video Shopping Simulator
   const [liveHearts, setLiveHearts] = useState<number[]>([]);
   const [liveComments, setLiveComments] = useState<{ id: number; name: string; text: string; avatar: string }[]>([
-    { id: 1, name: 'Siddharth M.', text: 'Is the wireless latency really zero?', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80&fit=crop' },
-    { id: 2, name: 'Riya Sen', text: 'Stunning industrial design! Looks so rich.', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=80&fit=crop' },
+    { id: 1, name: 'Siddharth M.', text: 'Is the wireless latency really zero?', avatar: makeAvatarDataUri('Siddharth M.') },
+    { id: 2, name: 'Riya Sen', text: 'Stunning industrial design! Looks so rich.', avatar: makeAvatarDataUri('Riya Sen') },
   ]);
   const [commentInput, setCommentInput] = useState('');
   const [liveShowcaseProduct, setLiveShowcaseProduct] = useState<Product | null>(null);
@@ -418,10 +419,10 @@ export const InnovationHub: React.FC = () => {
     if (isSellerLive) return;
 
     const commentators = [
-      { name: 'Kunal G.', text: 'Just completed a Group Buy checkout on this!', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=80&fit=crop' },
-      { name: 'Anya V.', text: 'How long does the battery last in ANC mode?', avatar: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=80&fit=crop' },
-      { name: 'David H.', text: 'The wood finishes on this mug are incredible!', avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=80&fit=crop' },
-      { name: 'Preeti S.', text: 'Does it have a global replacement warranty?', avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=80&fit=crop' }
+      { name: 'Kunal G.', text: 'Just completed a Group Buy checkout on this!', avatar: makeAvatarDataUri('Kunal G.') },
+      { name: 'Anya V.', text: 'How long does the battery last in ANC mode?', avatar: makeAvatarDataUri('Anya V.') },
+      { name: 'David H.', text: 'The wood finishes on this mug are incredible!', avatar: makeAvatarDataUri('David H.') },
+      { name: 'Preeti S.', text: 'Does it have a global replacement warranty?', avatar: makeAvatarDataUri('Preeti S.') }
     ];
 
     const timer = setInterval(() => {
@@ -443,7 +444,7 @@ export const InnovationHub: React.FC = () => {
       id: Date.now(),
       name: user?.name || 'Guest Explorer',
       text: commentInput,
-      avatar: user?.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&fit=crop'
+      avatar: resolveImageUrl(user?.avatar, { kind: 'avatar', label: user?.name || 'Guest Explorer' })
     };
 
     if (isSellerLive) {
@@ -836,21 +837,21 @@ export const InnovationHub: React.FC = () => {
       id: 'lb-1',
       creator: 'Alex Rivera',
       handle: '@alex_creates',
-      avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&fit=crop',
+      avatar: makeAvatarDataUri('Alex Rivera'),
       title: 'Acoustics & Craft: Audio Desk Setup',
       likes: 342,
       products: ['SonicWave Elite ANC Headphones', 'Artisanal Speckled Ceramic Mug'],
-      image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600&fit=crop'
+      image: BUNDLED_IMAGES.ancHeadphones
     },
     {
       id: 'lb-2',
       creator: 'Elena Rostova',
       handle: '@elena_minimal',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&fit=crop',
+      avatar: makeAvatarDataUri('Elena Rostova'),
       title: 'Minimal Slate & Workspace Productivity',
       likes: 620,
       products: ['AWFType Pro Mechanical Keyboard', 'Heritage Full-Grain Leather Wallet'],
-      image: 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=600&fit=crop'
+      image: BUNDLED_IMAGES.mechKeyboard
     }
   ];
 
@@ -891,9 +892,9 @@ export const InnovationHub: React.FC = () => {
   // 15. One-Tap Reorders (groceries)
   const [reorderedItem, setReorderedItem] = useState<string | null>(null);
   const pastGroceries = [
-    { id: 'reorder-1', name: 'Fresh Organic Whole Milk (1L)', price: 3.49, image: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?w=200&fit=crop', frequency: 'Every 7 days' },
-    { id: 'reorder-2', name: 'Premium French Roast Coffee Beans', price: 14.99, image: 'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=200&fit=crop', frequency: 'Every 30 days' },
-    { id: 'reorder-3', name: 'GlowRadiance Serum Restock', price: 38.00, image: 'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=200&fit=crop', frequency: 'Every 45 days' }
+    { id: 'reorder-1', name: 'Fresh Organic Whole Milk (1L)', price: 3.49, image: BUNDLED_IMAGES.ceramicMug, frequency: 'Every 7 days' },
+    { id: 'reorder-2', name: 'Premium French Roast Coffee Beans', price: 14.99, image: BUNDLED_IMAGES.ceramicMug, frequency: 'Every 30 days' },
+    { id: 'reorder-3', name: 'GlowRadiance Serum Restock', price: 38.00, image: BUNDLED_IMAGES.faceSerum, frequency: 'Every 45 days' }
   ];
 
   const handleOneTapReorder = (name: string, price: number) => {
@@ -1167,7 +1168,16 @@ export const InnovationHub: React.FC = () => {
                           return (
                             <div key={pid} className="flex items-center justify-between p-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 text-xs">
                               <div className="flex items-center gap-2">
-                                <img src={matchingProd.images?.[0] || matchingProd.image} alt={matchingProd.name} className="h-7 w-7 rounded-md object-cover" />
+                                <img
+                                  src={resolveImageUrl(matchingProd.images?.[0] || matchingProd.image, { kind: 'product', label: matchingProd.name, category: matchingProd.category })}
+                                  alt={matchingProd.name}
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => {
+                                    const fallback = getFallbackImage({ kind: 'product', label: matchingProd.name, category: matchingProd.category });
+                                    if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                                  }}
+                                  className="h-7 w-7 rounded-md object-cover"
+                                />
                                 <span className="font-semibold text-neutral-800 dark:text-neutral-200 text-[11px] truncate max-w-[140px]">{matchingProd.name}</span>
                               </div>
                               <span className="font-bold text-neutral-900 dark:text-white text-[11px]">{formatPrice(matchingProd.price)}</span>
@@ -1415,7 +1425,16 @@ export const InnovationHub: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {voiceMatches.map(item => (
                         <div key={item.id} className="flex gap-3 bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-xl p-2 items-center">
-                          <img src={item.images[0]} alt={item.name} className="h-10 w-10 rounded-lg object-cover bg-neutral-100" />
+                          <img
+                            src={resolveImageUrl(item.images?.[0], { kind: 'product', label: item.name, category: item.category })}
+                            alt={item.name}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const fallback = getFallbackImage({ kind: 'product', label: item.name, category: item.category });
+                              if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                            }}
+                            className="h-10 w-10 rounded-lg object-cover bg-neutral-100"
+                          />
                           <div className="flex-1 min-w-0">
                             <p className="text-xs font-bold truncate text-neutral-900 dark:text-white">{item.name}</p>
                             <p className="text-[10px] text-neutral-400 mt-0.5">{formatPrice(item.price)}</p>
@@ -1723,10 +1742,12 @@ export const InnovationHub: React.FC = () => {
                     <div className="z-10 bg-neutral-900/90 backdrop-blur border border-white/10 p-2.5 rounded-xl flex items-center justify-between gap-3 shadow-lg">
                       <div className="flex items-center gap-2">
                         <img
-                          src={activeLiveShowcaseProduct.images?.[0] || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80'}
+                          src={resolveImageUrl(activeLiveShowcaseProduct.images?.[0], { kind: 'product', label: activeLiveShowcaseProduct.name, category: activeLiveShowcaseProduct.category })}
                           alt={activeLiveShowcaseProduct.name}
+                          referrerPolicy="no-referrer"
                           onError={(e) => {
-                            e.currentTarget.src = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+                            const fallback = getFallbackImage({ kind: 'product', label: activeLiveShowcaseProduct.name, category: activeLiveShowcaseProduct.category });
+                            if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
                           }}
                           className="h-10 w-10 rounded-lg object-cover bg-neutral-800"
                         />
@@ -1804,7 +1825,16 @@ export const InnovationHub: React.FC = () => {
                       <div className="flex-1 overflow-y-auto p-3 space-y-2 max-h-[220px] md:max-h-[260px] text-[11px] bg-white dark:bg-neutral-900">
                         {activeLiveComments.map(c => (
                           <div key={c.id} className="flex gap-2 items-start animate-fade-in">
-                            <img src={c.avatar} alt={c.name} className="h-5 w-5 rounded-full object-cover shrink-0" />
+                            <img
+                              src={resolveImageUrl(c.avatar, { kind: 'avatar', label: c.name })}
+                              alt={c.name}
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                const fallback = getFallbackImage({ kind: 'avatar', label: c.name });
+                                if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                              }}
+                              className="h-5 w-5 rounded-full object-cover shrink-0"
+                            />
                             <div className="bg-neutral-50 dark:bg-neutral-950 p-1.5 rounded-lg border border-neutral-100 dark:border-neutral-800 shadow-xs flex-1">
                               <p className="font-bold text-neutral-900 dark:text-neutral-200 text-[10px]">{c.name}</p>
                               <p className="text-neutral-600 dark:text-neutral-400 mt-0.5">{c.text}</p>
@@ -2097,7 +2127,7 @@ export const InnovationHub: React.FC = () => {
 
                 {/* Simulated workspace background */}
                 {!webcamActive && (
-                  <div className="absolute inset-0 z-0 bg-cover bg-center" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1524758631624-e2822e304c36?w=1000&fit=crop')" }}>
+                  <div className="absolute inset-0 z-0 bg-cover bg-center" style={{ backgroundImage: `url('${BUNDLED_IMAGES.heroAudio}')` }}>
                     <div className="absolute inset-0 bg-neutral-950/20 backdrop-blur-xs" />
                   </div>
                 )}
@@ -2113,8 +2143,9 @@ export const InnovationHub: React.FC = () => {
                 >
                   <div className="p-3 bg-white/10 dark:bg-neutral-950/40 backdrop-blur border border-white/20 rounded-2xl shadow-lg flex flex-col items-center gap-1.5 w-[110px]">
                     <img 
-                      src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=150&fit=crop" 
+                      src={BUNDLED_IMAGES.ancHeadphones} 
                       alt="AR model" 
+                      referrerPolicy="no-referrer"
                       className="h-16 w-16 object-contain drop-shadow-md pointer-events-none" 
                     />
                     <span className="text-[8px] font-bold text-white text-center tracking-wide font-mono uppercase bg-black/60 px-1 py-0.5 rounded">SonicWave ANC</span>
@@ -2652,10 +2683,28 @@ export const InnovationHub: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-sans">
                 {lookbooks.map(lb => (
                   <div key={lb.id} className="bg-white dark:bg-neutral-950 border border-neutral-100 dark:border-neutral-800 rounded-3xl overflow-hidden shadow-xs">
-                    <img src={lb.image} alt={lb.title} className="h-32 w-full object-cover bg-neutral-100" />
+                    <img
+                      src={resolveImageUrl(lb.image, { kind: 'product', label: lb.title })}
+                      alt={lb.title}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const fallback = getFallbackImage({ kind: 'product', label: lb.title });
+                        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                      }}
+                      className="h-32 w-full object-cover bg-neutral-100"
+                    />
                     <div className="p-4 space-y-3">
                       <div className="flex items-center gap-2">
-                        <img src={lb.avatar} alt={lb.creator} className="h-7 w-7 rounded-full object-cover border" />
+                        <img
+                          src={resolveImageUrl(lb.avatar, { kind: 'avatar', label: lb.creator })}
+                          alt={lb.creator}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const fallback = getFallbackImage({ kind: 'avatar', label: lb.creator });
+                            if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                          }}
+                          className="h-7 w-7 rounded-full object-cover border"
+                        />
                         <div>
                           <p className="font-bold text-neutral-900 dark:text-white">{lb.creator}</p>
                           <p className="text-[10px] text-neutral-400">{lb.handle}</p>
@@ -2765,7 +2814,16 @@ export const InnovationHub: React.FC = () => {
                 {pastGroceries.map(gro => (
                   <div key={gro.id} className="p-3.5 bg-neutral-50 dark:bg-neutral-950/40 border border-neutral-100 dark:border-neutral-800 rounded-2xl flex items-center justify-between gap-3 font-sans">
                     <div className="flex items-center gap-3">
-                      <img src={gro.image} alt={gro.name} className="h-10 w-10 rounded-xl object-cover bg-white" />
+                      <img
+                        src={resolveImageUrl(gro.image, { kind: 'product', label: gro.name })}
+                        alt={gro.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fallback = getFallbackImage({ kind: 'product', label: gro.name });
+                          if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                        }}
+                        className="h-10 w-10 rounded-xl object-cover bg-white"
+                      />
                       <div>
                         <p className="font-bold text-neutral-900 dark:text-white">{gro.name}</p>
                         <p className="text-[10px] text-neutral-400 mt-0.5">Recurring: {gro.frequency} • Price: {formatPrice(gro.price)}</p>

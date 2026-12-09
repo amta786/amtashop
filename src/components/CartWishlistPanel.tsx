@@ -8,6 +8,7 @@ import { useApp } from '../context/AppContext';
 import { Product, Coupon } from '../types';
 import { X, Trash2, ArrowRight, Tag, Heart, ShoppingBag, Percent, RefreshCw, Sparkles, ShoppingCart, Check } from 'lucide-react';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 interface CartWishlistPanelProps {
   isOpen: boolean;
@@ -245,8 +246,13 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
                       className="flex gap-4 p-3 rounded-xl hover:bg-neutral-50 dark:hover:bg-neutral-800/40 border border-transparent hover:border-neutral-100 dark:hover:border-neutral-800/60 transition duration-300"
                     >
                       <img
-                        src={prod.images[0]}
+                        src={resolveImageUrl(prod.images?.[0], { kind: 'product', label: prod.name, category: prod.category })}
                         alt={prod.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fallback = getFallbackImage({ kind: 'product', label: prod.name, category: prod.category });
+                          if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                        }}
                         className="h-16 w-16 rounded-lg object-cover bg-neutral-100 shrink-0"
                       />
                       
@@ -384,8 +390,13 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
                       className="flex gap-4 p-3 rounded-xl hover:bg-neutral-50 dark:hover:bg-neutral-800/40 border border-neutral-100 dark:border-neutral-800 transition duration-300"
                     >
                       <img
-                        src={prod.images?.[0]}
+                        src={resolveImageUrl(prod.images?.[0], { kind: 'product', label: prod.name, category: prod.category })}
                         alt={prod.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fallback = getFallbackImage({ kind: 'product', label: prod.name, category: prod.category });
+                          if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                        }}
                         className="h-16 w-16 rounded-lg object-cover bg-neutral-100 shrink-0"
                       />
                       <div className="flex-1 flex flex-col justify-between">
@@ -457,7 +468,16 @@ export const CartWishlistPanel: React.FC<CartWishlistPanelProps> = ({ isOpen, on
                       key={`${item.productId}-${JSON.stringify(item.variant)}`}
                       className="flex gap-3 p-2.5 rounded-lg bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-100 dark:border-neutral-800/80"
                     >
-                      <img src={prod.images[0]} alt={prod.name} className="h-12 w-12 rounded object-cover" />
+                      <img
+                        src={resolveImageUrl(prod.images?.[0], { kind: 'product', label: prod.name, category: prod.category })}
+                        alt={prod.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fallback = getFallbackImage({ kind: 'product', label: prod.name, category: prod.category });
+                          if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                        }}
+                        className="h-12 w-12 rounded object-cover"
+                      />
                       <div className="flex-1 flex flex-col justify-between">
                         <div>
                           <h4 className="text-[11px] font-bold text-neutral-800 dark:text-neutral-200 line-clamp-1">{prod.name}</h4>

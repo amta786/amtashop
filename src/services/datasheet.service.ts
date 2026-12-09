@@ -5,10 +5,10 @@
 
 import fs from 'fs';
 import path from 'path';
-import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary, ProductMedia } from '../types';
+import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary, ProductMedia, PaymentRecord } from '../types';
 import { db, ensureDatabaseSchema, poolProxy } from '../db/index.ts';
 import { users, products, orders, payments, productMedia } from '../db/schema.ts';
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, desc } from 'drizzle-orm';
 
 const DB_DIR = path.join(process.cwd(), 'datasheet');
 const DB_FILE = path.join(DB_DIR, 'db.json');
@@ -19,28 +19,28 @@ const initialCategories: Category[] = [
     id: 'cat_electronics',
     name: 'Electronics',
     slug: 'electronics',
-    image: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=500&auto=format&fit=crop&q=60',
+    image: '/images/mech-keyboard.jpg',
     description: 'Smartphones, mechanical keyboards, headphones, smartwatches, and other premium gear.'
   },
   {
     id: 'cat_fashion',
     name: 'Fashion & Apparel',
     slug: 'fashion',
-    image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=500&auto=format&fit=crop&q=60',
+    image: '/images/leather-wallet.jpg',
     description: 'High-quality cotton tees, elegant leather wallets, and contemporary styling.'
   },
   {
     id: 'cat_home',
     name: 'Home & Living',
     slug: 'home-living',
-    image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=500&auto=format&fit=crop&q=60',
+    image: '/images/ceramic-mug.jpg',
     description: 'Ceramic mugs, minimalist desk organizers, and essential modern furniture additions.'
   },
   {
     id: 'cat_beauty',
     name: 'Beauty & Wellness',
     slug: 'beauty',
-    image: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=500&auto=format&fit=crop&q=60',
+    image: '/images/face-serum.jpg',
     description: 'Organic face serums, skincare essentials, and wellness products for daily routines.'
   }
 ];
@@ -51,9 +51,8 @@ const initialProducts: Product[] = [
     name: 'SonicWave Elite ANC Headphones',
     description: 'Experience professional-grade hybrid active noise cancelling with 40-hour battery life, high-res audio certification, and plush memory foam earcups for ultimate long-session comfort.',
     images: [
-      'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1484704849700-f032a568e944?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=800&auto=format&fit=crop&q=80'
+      '/images/anc-headphones.jpg',
+      '/images/hero-audio-banner.jpg'
     ],
     price: 199.99,
     discount: 15,
@@ -88,8 +87,8 @@ const initialProducts: Product[] = [
     name: 'AWFType Pro Mechanical Keyboard',
     description: 'Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.',
     images: [
-      'https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=800&auto=format&fit=crop&q=80'
+      '/images/mech-keyboard.jpg',
+      '/images/hero-audio-banner.jpg'
     ],
     price: 129.99,
     discount: 10,
@@ -124,8 +123,7 @@ const initialProducts: Product[] = [
     name: 'Heritage Full-Grain Leather Wallet',
     description: 'Handcrafted from ethically sourced, vegetable-tanned full-grain leather. Designed to hold up to 10 cards and flat cash, complete with integrated RFID-blocking technology for digital security.',
     images: [
-      'https://images.unsplash.com/photo-1627123424574-724758594e93?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1588444839799-aea08566ad26?w=800&auto=format&fit=crop&q=80'
+      '/images/leather-wallet.jpg'
     ],
     price: 49.99,
     discount: 0,
@@ -159,8 +157,7 @@ const initialProducts: Product[] = [
     name: 'GlowRadiance Hydrating Vitamin C Serum',
     description: 'Revitalize dull skin with our award-winning, organic 15% Vitamin C serum. Enhanced with botanical Hyaluronic Acid and Vitamin E to brighten skin tone, reduce fine lines, and hydrate deeply.',
     images: [
-      'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1608248597481-496100c8c836?w=800&auto=format&fit=crop&q=80'
+      '/images/face-serum.jpg'
     ],
     price: 34.99,
     discount: 20,
@@ -192,8 +189,7 @@ const initialProducts: Product[] = [
     name: 'Artisanal Speckled Ceramic Mug',
     description: 'Wheel-thrown stoneware coffee cup featuring a custom organic speckled glaze, a satisfyingly thick wide-grip handle, and flat base for premium heat retention during slow mornings.',
     images: [
-      'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1517256064527-09c53b2d0c6b?w=800&auto=format&fit=crop&q=80'
+      '/images/ceramic-mug.jpg'
     ],
     price: 24.99,
     discount: 5,
@@ -231,7 +227,7 @@ const initialUsers: User[] = [
     email: 'admin@ecommerce.com',
     password: 'admin123', // Stored in plain text for simplicity and seed purposes
     role: 'admin',
-    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&auto=format&fit=crop&q=60',
+    avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAU%3C%2Ftext%3E%3C%2Fsvg%3E",
     phone: '+1 (555) 019-2831',
     addresses: [
       {
@@ -254,7 +250,7 @@ const initialUsers: User[] = [
     email: 'seller@ecommerce.com',
     password: 'seller123',
     role: 'seller',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60',
+    avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%230f172a'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAM%3C%2Ftext%3E%3C%2Fsvg%3E",
     phone: '+1 (555) 041-9988',
     addresses: [
       {
@@ -277,7 +273,7 @@ const initialUsers: User[] = [
     email: 'customer@ecommerce.com',
     password: 'customer123',
     role: 'customer',
-    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=60',
+    avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%23064e3b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EJD%3C%2Ftext%3E%3C%2Fsvg%3E",
     phone: '+1 (555) 123-4567',
     addresses: [
       {
@@ -391,7 +387,7 @@ const initialOrders: Order[] = [
         price: 199.99,
         quantity: 1,
         variant: { 'Color': 'Matte Black' },
-        image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80'
+        image: '/images/anc-headphones.jpg'
       }
     ],
     shippingAddress: {
@@ -441,6 +437,7 @@ interface DatasheetDb {
   categories: Category[];
   users: User[];
   orders: Order[];
+  payments: PaymentRecord[];
   coupons: Coupon[];
   reviews: Review[];
   product_media: ProductMedia[];
@@ -514,6 +511,7 @@ export class DatasheetService {
         categories: initialCategories,
         users: initialUsers,
         orders: initialOrders,
+        payments: [],
         coupons: initialCoupons,
         reviews: initialReviews,
         product_media: [],
@@ -527,6 +525,9 @@ export class DatasheetService {
         if (!this.db!.product_media) {
           this.db!.product_media = [];
         }
+        if (!this.db!.payments) {
+          this.db!.payments = [];
+        }
       } catch (e) {
         console.error('Error loading Datasheet database. Resetting to defaults.', e);
         const defaultDb: DatasheetDb = {
@@ -534,6 +535,7 @@ export class DatasheetService {
           categories: initialCategories,
           users: initialUsers,
           orders: initialOrders,
+          payments: [],
           coupons: initialCoupons,
           reviews: initialReviews,
           product_media: [],
@@ -663,6 +665,7 @@ export class DatasheetService {
           id: o.id,
           userId: o.userId,
           guestEmail: o.guestEmail || undefined,
+          currency: o.currency || 'USD',
           items: this.safeJsonParse(o.items, []),
           shippingAddress: this.safeJsonParse(o.shippingAddress, {} as any),
           billingAddress: this.safeJsonParse(o.billingAddress, {} as any),
@@ -674,11 +677,50 @@ export class DatasheetService {
           taxAmount: o.taxAmount,
           shippingCost: o.shippingCost,
           totalAmount: o.totalAmount,
+          stockDeducted: o.stockDeducted ?? true,
+          gatewayOrderId: o.gatewayOrderId || undefined,
+          paymentMode: (o.paymentMode as any) || undefined,
+          transactionId: o.transactionId || undefined,
+          shippingCarrier: o.shippingCarrier || undefined,
+          shippingService: o.shippingService || undefined,
+          shippingLabelUrl: o.shippingLabelUrl || null,
+          shippingTrackUrl: o.shippingTrackUrl || null,
+          enviaShipmentId: o.enviaShipmentId || null,
           trackingNumber: o.trackingNumber,
           trackingCarrier: o.trackingCarrier,
           trackingHistory: this.safeJsonParse(o.trackingHistory, []),
           createdAt: o.createdAt ? o.createdAt.toISOString() : new Date().toISOString(),
         })) as any[];
+      }
+
+      // Load payments
+      let pgPaymentsCount = 0;
+      try {
+        const pgPayments = await db.select().from(payments).orderBy(desc(payments.createdAt));
+        pgPaymentsCount = pgPayments.length;
+        if (pgPayments.length > 0) {
+          this.db!.payments = pgPayments.map(p => ({
+            id: p.id,
+            orderId: p.orderId,
+            buyerId: p.buyerId,
+            sellerId: p.sellerId,
+            amount: p.amount,
+            commissionRate: p.commissionRate,
+            buyerCashback: p.buyerCashback,
+            status: (p.status as any) || 'pending',
+            gateway: p.gateway || null,
+            paymentMethod: p.paymentMethod || null,
+            gatewayOrderId: p.gatewayOrderId || null,
+            transactionId: p.transactionId || null,
+            currency: p.currency || 'USD',
+            paymentMode: p.paymentMode || null,
+            failureReason: p.failureReason || null,
+            createdAt: p.createdAt ? p.createdAt.toISOString() : new Date().toISOString(),
+            updatedAt: p.updatedAt ? p.updatedAt.toISOString() : undefined,
+          }));
+        }
+      } catch (payLoadErr: any) {
+        console.warn('[PostgreSQL] Could not load payments table directly:', payLoadErr?.message || payLoadErr);
       }
 
       // Load product media (if table exists)
@@ -705,7 +747,7 @@ export class DatasheetService {
       }
 
       // If PostgreSQL is missing default/local records (e.g. brand-new database), seed PostgreSQL
-      if ((pgProducts.length === 0 || pgUsersCount === 0 || pgOrders.length === 0) && this.db!.products.length > 0) {
+      if ((pgProducts.length === 0 || pgUsersCount === 0 || pgOrders.length === 0 || (pgPaymentsCount === 0 && (this.db!.payments?.length || 0) > 0)) && this.db!.products.length > 0) {
         console.log('[PostgreSQL] Database tables are empty or incomplete. Seeding missing records...');
         await this.seedPostgreSQL();
       }
@@ -955,6 +997,7 @@ export class DatasheetService {
             id: o.id,
             userId: o.userId,
             guestEmail: o.guestEmail || undefined,
+            currency: o.currency || 'USD',
             items: this.safeJsonParse(o.items, []),
             shippingAddress: this.safeJsonParse(o.shippingAddress, {} as any),
             billingAddress: this.safeJsonParse(o.billingAddress, {} as any),
@@ -966,6 +1009,15 @@ export class DatasheetService {
             taxAmount: o.taxAmount,
             shippingCost: o.shippingCost,
             totalAmount: o.totalAmount,
+            stockDeducted: o.stockDeducted ?? true,
+            gatewayOrderId: o.gatewayOrderId || undefined,
+            paymentMode: (o.paymentMode as any) || undefined,
+            transactionId: o.transactionId || undefined,
+            shippingCarrier: o.shippingCarrier || undefined,
+            shippingService: o.shippingService || undefined,
+            shippingLabelUrl: o.shippingLabelUrl || null,
+            shippingTrackUrl: o.shippingTrackUrl || null,
+            enviaShipmentId: o.enviaShipmentId || null,
             trackingNumber: o.trackingNumber,
             trackingCarrier: o.trackingCarrier,
             trackingHistory: this.safeJsonParse(o.trackingHistory, []),
@@ -1093,6 +1145,7 @@ export class DatasheetService {
             id: o.id,
             userId: o.userId,
             guestEmail: o.guestEmail || null,
+            currency: o.currency || 'USD',
             items: JSON.stringify(o.items || []),
             shippingAddress: JSON.stringify(o.shippingAddress || {}),
             billingAddress: JSON.stringify(o.billingAddress || {}),
@@ -1104,10 +1157,44 @@ export class DatasheetService {
             taxAmount: o.taxAmount || 0,
             shippingCost: o.shippingCost || 0,
             totalAmount: o.totalAmount,
+            stockDeducted: o.stockDeducted ?? true,
+            gatewayOrderId: o.gatewayOrderId || null,
+            paymentMode: o.paymentMode || 'sandbox',
+            transactionId: o.transactionId || null,
+            shippingCarrier: o.shippingCarrier || null,
+            shippingService: o.shippingService || null,
+            shippingLabelUrl: o.shippingLabelUrl || null,
+            shippingTrackUrl: o.shippingTrackUrl || null,
+            enviaShipmentId: o.enviaShipmentId || null,
             trackingNumber: o.trackingNumber,
             trackingCarrier: o.trackingCarrier,
             trackingHistory: JSON.stringify(o.trackingHistory || []),
             createdAt: o.createdAt ? new Date(o.createdAt) : new Date()
+          })
+          .onConflictDoNothing();
+      }
+
+      // Seed payments
+      for (const pay of (this.db!.payments || [])) {
+        await db.insert(payments)
+          .values({
+            id: pay.id,
+            orderId: pay.orderId,
+            buyerId: pay.buyerId || null,
+            sellerId: pay.sellerId || null,
+            amount: Number(pay.amount) || 0,
+            commissionRate: Number(pay.commissionRate) || 10,
+            buyerCashback: Number(pay.buyerCashback) || 0,
+            status: pay.status || 'pending',
+            gateway: pay.gateway || null,
+            paymentMethod: pay.paymentMethod || null,
+            gatewayOrderId: pay.gatewayOrderId || null,
+            transactionId: pay.transactionId || null,
+            currency: pay.currency || 'USD',
+            paymentMode: pay.paymentMode || 'sandbox',
+            failureReason: pay.failureReason || null,
+            createdAt: pay.createdAt ? new Date(pay.createdAt) : new Date(),
+            updatedAt: pay.updatedAt ? new Date(pay.updatedAt) : new Date(),
           })
           .onConflictDoNothing();
       }
@@ -1134,7 +1221,12 @@ export class DatasheetService {
           await db.delete(products).where(eq(products.id, record.id));
           this.unsyncedProductIds.delete(record.id);
         } else if (collection === 'orders') {
+          await db.delete(payments).where(eq(payments.orderId, record.id));
           await db.delete(orders).where(eq(orders.id, record.id));
+          if (this.db?.payments) {
+            this.db.payments = this.db.payments.filter(p => p.orderId !== record.id);
+            this.save();
+          }
           this.unsyncedOrderIds.delete(record.id);
         } else if (collection === 'product_media') {
           const hasMedia = await this.checkProductMediaTableExists();
@@ -1154,7 +1246,7 @@ export class DatasheetService {
           email: u.email || `user_${u.id}@marketplace.local`,
           password: u.password || 'customer123',
           role: u.role || 'customer',
-          avatar: u.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=60',
+          avatar: u.avatar || "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
           phone: u.phone || null,
           addresses: addrsVal,
           totalSpent: Number(u.totalSpent) || 0,
@@ -1237,6 +1329,7 @@ export class DatasheetService {
         const cleanOrder = {
           userId: o.userId || null,
           guestEmail: o.guestEmail || null,
+          currency: o.currency || 'USD',
           items: itemsVal,
           shippingAddress: shipAddrVal,
           billingAddress: billAddrVal,
@@ -1248,6 +1341,15 @@ export class DatasheetService {
           taxAmount: Number(o.taxAmount) || 0,
           shippingCost: Number(o.shippingCost) || 0,
           totalAmount: Number(o.totalAmount) || 0,
+          stockDeducted: o.stockDeducted ?? true,
+          gatewayOrderId: o.gatewayOrderId || null,
+          paymentMode: o.paymentMode || 'sandbox',
+          transactionId: o.transactionId || null,
+          shippingCarrier: o.shippingCarrier || null,
+          shippingService: o.shippingService || null,
+          shippingLabelUrl: o.shippingLabelUrl || null,
+          shippingTrackUrl: o.shippingTrackUrl || null,
+          enviaShipmentId: o.enviaShipmentId || null,
           trackingNumber: o.trackingNumber || null,
           trackingCarrier: o.trackingCarrier || null,
           trackingHistory: trackHistVal
@@ -1317,23 +1419,251 @@ export class DatasheetService {
     }
   }
 
+  private static detectGatewayFromMethod(paymentMethod?: string | null): string {
+    const lower = (paymentMethod || '').toLowerCase();
+    if (lower.includes('razorpay') || lower.includes('upi')) return 'razorpay';
+    if (lower.includes('paypal')) return 'paypal';
+    if (lower.includes('stripe') || lower.includes('card')) return 'stripe';
+    return 'gateway';
+  }
+
+  public static async recordOrderPaymentDetailsAsync(
+    order: any,
+    opts?: {
+      gateway?: string;
+      transactionId?: string | null;
+      failureReason?: string | null;
+      statusOverride?: 'pending' | 'completed' | 'failed' | 'refunded';
+    }
+  ): Promise<PaymentRecord[]> {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+    if (!this.schemaInitialized) {
+      await ensureDatabaseSchema();
+      this.schemaInitialized = true;
+    }
+
+    const mappedStatus: 'pending' | 'completed' | 'failed' | 'refunded' =
+      opts?.statusOverride ||
+      (order.paymentStatus === 'paid'
+        ? 'completed'
+        : order.paymentStatus === 'failed'
+          ? 'failed'
+          : order.paymentStatus === 'refunded'
+            ? 'refunded'
+            : 'pending');
+
+    const buyerId = order.userId || null;
+    const orderItems = Array.isArray(order.items) && order.items.length > 0
+      ? order.items
+      : [{ productId: 'order_total', name: 'Order Payment', price: Number(order.totalAmount) || 0, quantity: 1 }];
+    const resolvedGateway = opts?.gateway || this.detectGatewayFromMethod(order.paymentMethod);
+    const resolvedTransactionId = opts?.transactionId ?? order.transactionId ?? null;
+    const resolvedGatewayOrderId = order.gatewayOrderId || null;
+    const resolvedPaymentMethod = order.paymentMethod || 'Credit Card';
+    const resolvedCurrency = order.currency || 'USD';
+    const resolvedPaymentMode = order.paymentMode || 'sandbox';
+    const resolvedFailureReason = opts?.failureReason ?? null;
+
+    const savedRecords: PaymentRecord[] = [];
+    const seenProductIds = new Set<string>();
+    const now = new Date();
+
+    for (let idx = 0; idx < orderItems.length; idx++) {
+      const item = orderItems[idx];
+      const prod = this.getRecord('products', item.productId);
+      const sellerId = prod?.sellerId || 'user_seller';
+      const itemAmount = parseFloat(((Number(item.price) || 0) * (Number(item.quantity) || 1)).toFixed(2));
+      const slug = (item.productId || 'item').replace('prod_', '') || 'item';
+      const duplicateSuffix = seenProductIds.has(slug) ? `_${idx}` : '';
+      seenProductIds.add(slug);
+      const uniquePaymentId = `pay_${order.id}_${slug}${duplicateSuffix}`;
+
+      let cashbackRate = 0.02;
+      if (buyerId) {
+        const buyerMem: any = this.getRecord('users', buyerId);
+        const spent = buyerMem?.totalSpent || 0;
+        if (spent >= 1500) cashbackRate = 0.15;
+        else if (spent >= 500) cashbackRate = 0.10;
+        else if (spent >= 100) cashbackRate = 0.05;
+      }
+      const buyerCashback = parseFloat((itemAmount * cashbackRate).toFixed(2));
+
+      let commissionRate = 10.0;
+      if (sellerId) {
+        const sellerMem: any = this.getRecord('users', sellerId);
+        const earned = sellerMem?.totalEarned || 0;
+        if (earned >= 2000) commissionRate = 4.0;
+        else if (earned >= 500) commissionRate = 7.0;
+      }
+
+      const paymentPayload = {
+        id: uniquePaymentId,
+        orderId: order.id,
+        buyerId,
+        sellerId,
+        amount: itemAmount,
+        commissionRate,
+        buyerCashback,
+        status: mappedStatus,
+        gateway: resolvedGateway,
+        paymentMethod: resolvedPaymentMethod,
+        gatewayOrderId: resolvedGatewayOrderId,
+        transactionId: resolvedTransactionId,
+        currency: resolvedCurrency,
+        paymentMode: resolvedPaymentMode,
+        failureReason: resolvedFailureReason,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      } as PaymentRecord;
+
+      const memIdx = this.db.payments.findIndex(p => p.id === uniquePaymentId);
+      if (memIdx === -1) {
+        this.db.payments.unshift(paymentPayload);
+      } else {
+        this.db.payments[memIdx] = {
+          ...this.db.payments[memIdx],
+          ...paymentPayload,
+          createdAt: this.db.payments[memIdx].createdAt || now.toISOString(),
+        };
+      }
+      savedRecords.push(paymentPayload);
+
+      try {
+        await db.insert(payments)
+          .values({
+            id: uniquePaymentId,
+            orderId: order.id,
+            buyerId,
+            sellerId,
+            amount: itemAmount,
+            commissionRate,
+            buyerCashback,
+            status: mappedStatus,
+            gateway: resolvedGateway,
+            paymentMethod: resolvedPaymentMethod,
+            gatewayOrderId: resolvedGatewayOrderId,
+            transactionId: resolvedTransactionId,
+            currency: resolvedCurrency,
+            paymentMode: resolvedPaymentMode,
+            failureReason: resolvedFailureReason,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: payments.id,
+            set: {
+              status: mappedStatus,
+              amount: itemAmount,
+              commissionRate,
+              buyerCashback,
+              gateway: resolvedGateway,
+              paymentMethod: resolvedPaymentMethod,
+              gatewayOrderId: resolvedGatewayOrderId,
+              transactionId: resolvedTransactionId,
+              currency: resolvedCurrency,
+              paymentMode: resolvedPaymentMode,
+              failureReason: resolvedFailureReason,
+              updatedAt: now,
+            },
+          });
+      } catch (err) {
+        console.warn('[PostgreSQL] Payment detail upsert notice:', err);
+      }
+    }
+
+    this.save();
+    return savedRecords;
+  }
+
+  public static async listPaymentsFromPostgreSQL(filters?: {
+    orderId?: string;
+    buyerId?: string;
+    sellerId?: string;
+    status?: string;
+  }): Promise<PaymentRecord[]> {
+    this.init();
+    try {
+      if (!this.schemaInitialized) {
+        await ensureDatabaseSchema();
+        this.schemaInitialized = true;
+      }
+      const rows = await db.select().from(payments).orderBy(desc(payments.createdAt));
+      const mapped: PaymentRecord[] = rows.map(p => ({
+        id: p.id,
+        orderId: p.orderId,
+        buyerId: p.buyerId,
+        sellerId: p.sellerId,
+        amount: p.amount,
+        commissionRate: p.commissionRate,
+        buyerCashback: p.buyerCashback,
+        status: (p.status as any) || 'pending',
+        gateway: p.gateway || null,
+        paymentMethod: p.paymentMethod || null,
+        gatewayOrderId: p.gatewayOrderId || null,
+        transactionId: p.transactionId || null,
+        currency: p.currency || 'USD',
+        paymentMode: p.paymentMode || null,
+        failureReason: p.failureReason || null,
+        createdAt: p.createdAt ? p.createdAt.toISOString() : new Date().toISOString(),
+        updatedAt: p.updatedAt ? p.updatedAt.toISOString() : undefined,
+      }));
+      this.db!.payments = mapped;
+      this.save();
+      return mapped.filter(p => {
+        if (filters?.orderId && p.orderId !== filters.orderId) return false;
+        if (filters?.buyerId && p.buyerId !== filters.buyerId) return false;
+        if (filters?.sellerId && p.sellerId !== filters.sellerId) return false;
+        if (filters?.status && p.status !== filters.status) return false;
+        return true;
+      });
+    } catch (err) {
+      console.warn('[PostgreSQL] Falling back to local payments cache:', err);
+      return (this.db?.payments || []).filter(p => {
+        if (filters?.orderId && p.orderId !== filters.orderId) return false;
+        if (filters?.buyerId && p.buyerId !== filters.buyerId) return false;
+        if (filters?.sellerId && p.sellerId !== filters.sellerId) return false;
+        if (filters?.status && p.status !== filters.status) return false;
+        return true;
+      });
+    }
+  }
+
   private static async processOrderPaymentBenefits(order: any) {
     try {
-      console.log(`[Benefits] Processing loyalty and payout benefits for paid Order: ${order.id}`);
-      
       const buyerId = order.userId;
       const orderItems = order.items || [];
-      
-      for (const item of orderItems) {
-        // Get product details
+      const seenProductIds = new Set<string>();
+      const resolvedGateway = this.detectGatewayFromMethod(order.paymentMethod);
+
+      for (let idx = 0; idx < orderItems.length; idx++) {
+        const item = orderItems[idx];
         const prod = this.getRecord('products', item.productId);
         const sellerId = prod?.sellerId || 'user_seller';
-        const itemAmount = (item.price || 0) * (item.quantity || 1);
-        
+        const itemAmount = parseFloat(((item.price || 0) * (item.quantity || 1)).toFixed(2));
+        const slug = (item.productId || 'item').replace('prod_', '') || 'item';
+        const duplicateSuffix = seenProductIds.has(slug) ? `_${idx}` : '';
+        seenProductIds.add(slug);
+        const uniquePaymentId = `pay_${order.id}_${slug}${duplicateSuffix}`;
+
+        // Check if this payment was already marked completed so tracking updates never double-credit balances
+        let alreadyCompleted = false;
+        try {
+          const existingPay = await db
+            .select({ status: payments.status })
+            .from(payments)
+            .where(eq(payments.id, uniquePaymentId))
+            .limit(1);
+          if (existingPay.length > 0 && existingPay[0].status === 'completed') {
+            alreadyCompleted = true;
+          }
+        } catch {
+          // Ignore lookup error and proceed
+        }
+
         // 1. Calculate Buyer Loyalty Benefits
         let loyaltyTier = 'Bronze';
-        let cashbackRate = 0.02; // Bronze: 2%
-        
+        let cashbackRate = 0.02;
         let buyerMemoryRecord: any = buyerId ? this.getRecord('users', buyerId) : null;
         let currentSpent = buyerMemoryRecord?.totalSpent || 0;
 
@@ -1347,7 +1677,7 @@ export class DatasheetService {
             if (dbBuyer.length > 0 && dbBuyer[0].totalSpent !== undefined) {
               currentSpent = dbBuyer[0].totalSpent;
             }
-          } catch (e) {
+          } catch {
             // Fallback to memory record
           }
 
@@ -1362,11 +1692,11 @@ export class DatasheetService {
             cashbackRate = 0.05;
           }
         }
-        
+
         const buyerCashback = parseFloat((itemAmount * cashbackRate).toFixed(2));
-        
+
         // 2. Calculate Seller Commission Discount Benefits
-        let commissionRate = 10.0; // Default: 10% commission
+        let commissionRate = 10.0;
         let sellerMemoryRecord: any = sellerId ? this.getRecord('users', sellerId) : null;
         let currentEarned = sellerMemoryRecord?.totalEarned || 0;
 
@@ -1379,64 +1709,102 @@ export class DatasheetService {
             if (dbSeller.length > 0 && dbSeller[0].totalEarned !== undefined) {
               currentEarned = dbSeller[0].totalEarned;
             }
-          } catch (e) {
+          } catch {
             // Fallback to memory record
           }
 
           if (currentEarned >= 2000) {
-            commissionRate = 4.0; // Elite Seller: 4% commission
+            commissionRate = 4.0;
           } else if (currentEarned >= 500) {
-            commissionRate = 7.0; // Active Seller: 7% commission
+            commissionRate = 7.0;
           }
         }
-        
+
         const commissionAmount = parseFloat((itemAmount * (commissionRate / 100)).toFixed(2));
         const sellerEarnings = parseFloat((itemAmount - commissionAmount).toFixed(2));
-        
-        // 3. Generate a UNIQUE payment identifier
-        const uniquePaymentId = `pay_${order.id}_${item.productId.replace('prod_', '') || 'item'}`;
-        
-        // 4. Save Payment record in PostgreSQL
+        const now = new Date();
+
+        // 3. Upsert Payment record in PostgreSQL with full payment details
         try {
           await db.insert(payments)
             .values({
               id: uniquePaymentId,
               orderId: order.id,
               buyerId: buyerId || null,
-              sellerId: sellerId,
+              sellerId,
               amount: itemAmount,
-              commissionRate: commissionRate,
-              buyerCashback: buyerCashback,
+              commissionRate,
+              buyerCashback,
               status: 'completed',
-              createdAt: new Date()
+              gateway: resolvedGateway,
+              paymentMethod: order.paymentMethod || 'Credit Card',
+              gatewayOrderId: order.gatewayOrderId || null,
+              transactionId: order.transactionId || null,
+              currency: order.currency || 'USD',
+              paymentMode: order.paymentMode || 'sandbox',
+              failureReason: null,
+              createdAt: now,
+              updatedAt: now,
             })
             .onConflictDoUpdate({
               target: payments.id,
               set: {
                 status: 'completed',
                 amount: itemAmount,
-                commissionRate: commissionRate,
-                buyerCashback: buyerCashback
+                commissionRate,
+                buyerCashback,
+                gateway: resolvedGateway,
+                paymentMethod: order.paymentMethod || 'Credit Card',
+                gatewayOrderId: order.gatewayOrderId || null,
+                transactionId: order.transactionId || null,
+                currency: order.currency || 'USD',
+                paymentMode: order.paymentMode || 'sandbox',
+                failureReason: null,
+                updatedAt: now,
               }
             });
         } catch (payErr) {
           console.warn('[Benefits] Payment record insert notice:', payErr);
         }
-          
-        console.log(`[Benefits] Unique Payment ID: ${uniquePaymentId}`);
-        console.log(`[Benefits] Buyer cashback: $${buyerCashback} (Tier: ${loyaltyTier}, Rate: ${cashbackRate * 100}%)`);
-        console.log(`[Benefits] Seller earnings: $${sellerEarnings} (Commission Rate: ${commissionRate}%)`);
-        
-        // 5. Update Buyer Total Spent and Loyalty Tier
+
+        if (!this.db!.payments) this.db!.payments = [];
+        const memPayIdx = this.db!.payments.findIndex(p => p.id === uniquePaymentId);
+        const memPayRec: PaymentRecord = {
+          id: uniquePaymentId,
+          orderId: order.id,
+          buyerId: buyerId || null,
+          sellerId,
+          amount: itemAmount,
+          commissionRate,
+          buyerCashback,
+          status: 'completed',
+          gateway: resolvedGateway,
+          paymentMethod: order.paymentMethod || 'Credit Card',
+          gatewayOrderId: order.gatewayOrderId || null,
+          transactionId: order.transactionId || null,
+          currency: order.currency || 'USD',
+          paymentMode: order.paymentMode || 'sandbox',
+          failureReason: null,
+          createdAt: memPayIdx !== -1 ? this.db!.payments[memPayIdx].createdAt : now.toISOString(),
+          updatedAt: now.toISOString(),
+        };
+        if (memPayIdx === -1) this.db!.payments.unshift(memPayRec);
+        else this.db!.payments[memPayIdx] = memPayRec;
+
+        if (alreadyCompleted) {
+          continue;
+        }
+
+        console.log(`[Benefits] Unique Payment ID: ${uniquePaymentId} (Tier: ${loyaltyTier}, Seller Rate: ${commissionRate}%)`);
+
+        // 4. Update Buyer Total Spent and Loyalty Tier
         if (buyerId) {
           const newTotalSpent = parseFloat((currentSpent + itemAmount).toFixed(2));
-          
           let newTier = 'Bronze';
           if (newTotalSpent >= 1500) newTier = 'Platinum';
           else if (newTotalSpent >= 500) newTier = 'Gold';
           else if (newTotalSpent >= 100) newTier = 'Silver';
-          
-          // Sync user memory cache
+
           const cacheIdx = this.db!.users.findIndex(u => u.id === buyerId);
           if (cacheIdx !== -1) {
             const cached = this.db!.users[cacheIdx] as any;
@@ -1455,8 +1823,8 @@ export class DatasheetService {
             console.warn('[Benefits] Buyer total spent update notice:', buyerUpdErr);
           }
         }
-        
-        // 6. Update Seller Total Earned
+
+        // 5. Update Seller Total Earned
         const cacheSellerIdx = this.db!.users.findIndex(u => u.id === sellerId);
         if (cacheSellerIdx !== -1) {
           const cachedSeller = this.db!.users[cacheSellerIdx] as any;
@@ -1473,7 +1841,7 @@ export class DatasheetService {
           console.warn('[Benefits] Seller total earned update notice:', sellerUpdErr);
         }
       }
-      
+
       this.save();
     } catch (err) {
       console.error('[Benefits] Error processing benefits:', err);

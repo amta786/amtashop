@@ -12,8 +12,7 @@ import { SellerLiveStudio } from './SellerLiveStudio';
 import { S3ImageUploader } from './S3ImageUploader';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 import { normalizeSellerId } from '../utils/seller';
-
-const FALLBACK_PRODUCT_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 export const SellerDashboard: React.FC = () => {
   const { formatPrice, showToast, user, setView, setSelectedCategory, setSearchQuery } = useApp();
@@ -208,7 +207,7 @@ export const SellerDashboard: React.FC = () => {
     setSku(`APX-${Math.floor(100 + Math.random() * 900)}`);
     setStock('10');
     setDescription('');
-    setImageLink('https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80');
+    setImageLink('/images/anc-headphones.jpg');
     setVideoUrl('');
     setSubmitError(null);
     setSubmitSuccess(null);
@@ -270,7 +269,7 @@ export const SellerDashboard: React.FC = () => {
     const numStock = stock.trim() === '' ? 10 : parseInt(stock, 10);
     const validStock = isNaN(numStock) ? 10 : Math.max(0, numStock);
 
-    const mainImg = imageLink.trim() || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80';
+    const mainImg = imageLink.trim() || '/images/anc-headphones.jpg';
 
     const payload = {
       name: name.trim(),
@@ -625,12 +624,14 @@ export const SellerDashboard: React.FC = () => {
                       <tr key={prod.id} className="border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50/50">
                         <td className="py-3 px-4">
                           <img
-                            src={prod.images?.[0] || FALLBACK_PRODUCT_IMAGE}
+                            src={resolveImageUrl(prod.images?.[0], { kind: 'product', label: prod.name, category: prod.category })}
                             alt={prod.name}
+                            referrerPolicy="no-referrer"
                             onError={(e) => {
                               const target = e.currentTarget;
-                              if (target.src !== FALLBACK_PRODUCT_IMAGE) {
-                                target.src = FALLBACK_PRODUCT_IMAGE;
+                              const fallback = getFallbackImage({ kind: 'product', label: prod.name, category: prod.category });
+                              if (target.src !== fallback) {
+                                target.src = fallback;
                               }
                             }}
                             className="h-10 w-10 rounded object-cover bg-neutral-100 dark:bg-neutral-800"
@@ -1022,7 +1023,7 @@ export const SellerDashboard: React.FC = () => {
                   required
                   value={imageLink}
                   onChange={(e) => setImageLink(e.target.value)}
-                  placeholder="https://images.unsplash.com/photo-... or AWS S3 URL"
+                  placeholder="/images/anc-headphones.jpg or AWS S3 / HTTPS image URL"
                   className="w-full px-3 py-1.5 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
                 />
               </div>

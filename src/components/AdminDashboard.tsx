@@ -5,15 +5,17 @@
 
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Order, User, Product, AnalyticsSummary } from '../types';
-import { Shield, TrendingUp, ShoppingBag, Users, DollarSign, Package, BadgeCheck, FileSpreadsheet, Layers } from 'lucide-react';
+import { Order, User, Product, AnalyticsSummary, PaymentRecord } from '../types';
+import { Shield, TrendingUp, ShoppingBag, Users, DollarSign, Package, BadgeCheck, FileSpreadsheet, Layers, CreditCard } from 'lucide-react';
 import { updateOrderInSheet, syncProductsToSheet, syncUsersToSheet, getAccessToken } from '../services/googleSheets.service';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 export const AdminDashboard: React.FC = () => {
   const { formatPrice, user, showToast } = useApp();
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [users, setUsers] = useState<User[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState<string>('');
   const [loading, setLoading] = useState(true);
@@ -101,6 +103,19 @@ export const AdminDashboard: React.FC = () => {
         if (cancelled) return;
         console.warn('Admin users fetch notice:', e?.message || e);
         if (!cancelled) setLoading(false);
+      });
+
+    // Fetch stored payment records from database
+    fetch('/api/payments')
+      .then(res => res.ok ? parseJsonSafe<{ items?: PaymentRecord[] }>(res, { items: [] }) : { items: [] })
+      .then(data => {
+        if (!cancelled) {
+          setPayments(data.items || []);
+        }
+      })
+      .catch(e => {
+        if (cancelled) return;
+        console.warn('Admin payments fetch notice:', e?.message || e);
       });
 
     return () => {
@@ -387,7 +402,16 @@ export const AdminDashboard: React.FC = () => {
               <div key={p.id} className="flex gap-3 text-xs items-center justify-between">
                 <div className="flex gap-2 items-center">
                   <span className="font-mono font-bold text-neutral-400 w-4">#{idx + 1}</span>
-                  <img src={p.image} alt={p.name} className="h-10 w-10 rounded object-cover" />
+                  <img
+                    src={resolveImageUrl(p.image, { kind: 'product', label: p.name })}
+                    alt={p.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fallback = getFallbackImage({ kind: 'product', label: p.name });
+                      if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                    }}
+                    className="h-10 w-10 rounded object-cover"
+                  />
                   <div>
                     <h4 className="font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{p.name}</h4>
                     <span className="text-[10px] text-neutral-400 font-medium">{p.sales} units shipped</span>
@@ -462,7 +486,16 @@ export const AdminDashboard: React.FC = () => {
             {users.map((u) => (
               <div key={u.id} className="flex gap-2 items-center justify-between text-xs">
                 <div className="flex gap-2 items-center">
-                  <img src={u.avatar} alt={u.name} className="h-8 w-8 rounded-full object-cover" />
+                  <img
+                    src={resolveImageUrl(u.avatar, { kind: 'avatar', label: u.name })}
+                    alt={u.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fallback = getFallbackImage({ kind: 'avatar', label: u.name });
+                      if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                    }}
+                    className="h-8 w-8 rounded-full object-cover"
+                  />
                   <div>
                     <h4 className="font-bold text-neutral-900 dark:text-neutral-100">{u.name}</h4>
                     <p className="text-[10px] text-neutral-400">{u.email}</p>
@@ -478,6 +511,69 @@ export const AdminDashboard: React.FC = () => {
               </div>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Stored Payment Ledger */}
+      <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-md space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5">
+            <CreditCard className="h-4 w-4 text-neutral-600" />
+            Stored Payment Records ({payments.length})
+          </h3>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-neutral-100 dark:border-neutral-800 text-neutral-400">
+                <th className="py-3 px-4 font-bold">Payment ID</th>
+                <th className="py-3 px-4 font-bold">Order ID</th>
+                <th className="py-3 px-4 font-bold">Gateway / Method</th>
+                <th className="py-3 px-4 font-bold">Transaction Ref</th>
+                <th className="py-3 px-4 font-bold">Status</th>
+                <th className="py-3 px-4 font-bold text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {payments.slice(0, 20).map((pay) => (
+                <tr key={pay.id} className="border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50/50">
+                  <td className="py-3 px-4 font-mono text-[11px] font-bold text-neutral-700 dark:text-neutral-300">{pay.id}</td>
+                  <td className="py-3 px-4 font-mono text-[11px]">{pay.orderId}</td>
+                  <td className="py-3 px-4">
+                    <span className="font-semibold text-neutral-900 dark:text-neutral-100 uppercase text-[10px] font-mono">
+                      {pay.gateway || 'gateway'}
+                    </span>
+                    <span className="block text-[10px] text-neutral-400">
+                      {pay.paymentMethod || 'Card'} ({pay.paymentMode || 'sandbox'})
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 font-mono text-[11px] text-neutral-600 dark:text-neutral-400">
+                    {pay.transactionId || pay.gatewayOrderId || '—'}
+                  </td>
+                  <td className="py-3 px-4 capitalize">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      pay.status === 'completed'
+                        ? 'bg-green-50 text-green-600 dark:bg-green-950/20'
+                        : pay.status === 'pending'
+                          ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/20'
+                          : 'bg-red-50 text-red-500 dark:bg-red-950/20'
+                    }`}>
+                      {pay.status}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 font-mono font-black text-right">{formatPrice(pay.amount)}</td>
+                </tr>
+              ))}
+              {payments.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-neutral-400 text-xs">
+                    No stored payment records yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

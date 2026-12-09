@@ -7,12 +7,13 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Category } from '../types';
 import { parseJsonOrNull } from '../utils/safeJson';
+import { BUNDLED_IMAGES, getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 const FALLBACK_CATEGORIES: Category[] = [
-  { id: 'cat_electronics', name: 'Electronics', slug: 'electronics', image: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=200&auto=format&fit=crop&q=60', description: '' },
-  { id: 'cat_fashion', name: 'Fashion & Apparel', slug: 'fashion', image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=200&auto=format&fit=crop&q=60', description: '' },
-  { id: 'cat_home', name: 'Home & Living', slug: 'home-living', image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=200&auto=format&fit=crop&q=60', description: '' },
-  { id: 'cat_beauty', name: 'Beauty & Wellness', slug: 'beauty', image: 'https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=200&auto=format&fit=crop&q=60', description: '' }
+  { id: 'cat_electronics', name: 'Electronics', slug: 'electronics', image: BUNDLED_IMAGES.mechKeyboard, description: '' },
+  { id: 'cat_fashion', name: 'Fashion & Apparel', slug: 'fashion', image: BUNDLED_IMAGES.leatherWallet, description: '' },
+  { id: 'cat_home', name: 'Home & Living', slug: 'home-living', image: BUNDLED_IMAGES.ceramicMug, description: '' },
+  { id: 'cat_beauty', name: 'Beauty & Wellness', slug: 'beauty', image: BUNDLED_IMAGES.faceSerum, description: '' }
 ];
 
 export const CategoryBar: React.FC = () => {
@@ -102,8 +103,15 @@ export const CategoryBar: React.FC = () => {
               >
                 {/* Background image */}
                 <img
-                  src={cat.image}
+                  src={resolveImageUrl(cat.image, { kind: 'category', category: cat.name, label: cat.name })}
                   alt={cat.name}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const fallback = getFallbackImage({ kind: 'category', category: cat.name, label: cat.name });
+                    if (e.currentTarget.src !== fallback) {
+                      e.currentTarget.src = fallback;
+                    }
+                  }}
                   className="absolute inset-0 w-full h-full object-cover opacity-75 group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-black/45 dark:bg-black/55 group-hover:bg-black/35 transition-all" />

@@ -6,6 +6,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { User, CartItem, Product, Coupon, Order, BargainOffer, BargainComment, ToastItem, ToastType } from '../types';
 import { parseJsonOrNull } from '../utils/safeJson';
+import { BUNDLED_IMAGES, makeAvatarDataUri } from '../utils/imageFallback';
 
 export type Currency = 'USD' | 'EUR' | 'INR';
 export type Language = 'en' | 'es' | 'hi' | 'ar';
@@ -364,8 +365,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isSellerLive, setIsSellerLive] = useState<boolean>(false);
   const [liveStreamProduct, setLiveStreamProduct] = useState<Product | null>(null);
   const [liveStreamComments, setLiveStreamComments] = useState<any[]>([
-    { id: 1, name: 'Arman Mallik', text: 'Wow, is this product custom crafted?', avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&fit=crop' },
-    { id: 2, name: 'Suhana Sen', text: 'This looks amazing! Does it come in beige color?', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&fit=crop' }
+    { id: 1, name: 'Arman Mallik', text: 'Wow, is this product custom crafted?', avatar: makeAvatarDataUri('Arman Mallik') },
+    { id: 2, name: 'Suhana Sen', text: 'This looks amazing! Does it come in beige color?', avatar: makeAvatarDataUri('Suhana Sen') }
   ]);
 
   const addLiveComment = useCallback((comment: any) => {
@@ -444,7 +445,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: Date.now() + Math.random(),
       name: 'AWF Notification',
       text: `🤝 ${user?.name || 'Guest Explorer'} opened a Bargain Room for "${productName}" at ${formatPrice(offeredPrice)}!`,
-      avatar: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=100&fit=crop',
+      avatar: BUNDLED_IMAGES.ancHeadphones,
       isNotification: true
     });
   };

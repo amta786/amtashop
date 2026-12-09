@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { ToastItem } from '../types';
+import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 import { 
   ShoppingBag, 
   Heart, 
@@ -123,12 +124,15 @@ const ToastCard: React.FC<ToastCardProps> = ({ toast, onDismiss }) => {
         {toast.image ? (
           <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-neutral-100 dark:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-700/80 shrink-0 shadow-xs">
             <img 
-              src={toast.image} 
+              src={resolveImageUrl(toast.image, { kind: 'product', label: toast.title })} 
               alt="" 
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover" 
               onError={(e) => {
-                // Fallback if image breaks
-                (e.target as HTMLElement).style.display = 'none';
+                const fallback = getFallbackImage({ kind: 'product', label: toast.title });
+                if (e.currentTarget.src !== fallback) {
+                  e.currentTarget.src = fallback;
+                }
               }} 
             />
           </div>
