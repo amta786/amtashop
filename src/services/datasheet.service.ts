@@ -6,7 +6,7 @@
 import fs from 'fs';
 import path from 'path';
 import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary, ProductMedia, PaymentRecord } from '../types';
-import { db, ensureDatabaseSchema, poolProxy } from '../db/index.ts';
+import { db, ensureDatabaseSchema, poolProxy, isDatabaseConfigured } from '../db/index.ts';
 import { users, products, orders, payments, productMedia } from '../db/schema.ts';
 import { eq, sql, desc } from 'drizzle-orm';
 
@@ -572,6 +572,10 @@ export class DatasheetService {
   // Load database from PostgreSQL if available
   public static async syncFromPostgreSQL() {
     this.init();
+    if (!isDatabaseConfigured()) {
+      console.info('[DatasheetService] PostgreSQL not configured; operating cleanly in local JSON/memory mode.');
+      return;
+    }
     try {
       console.log('[PostgreSQL] Connecting and initializing schema...');
       await ensureDatabaseSchema();
@@ -795,6 +799,7 @@ export class DatasheetService {
 
   public static async syncProductsFromPostgreSQLIfNeeded(maxAgeMs: number = 250, force: boolean = false): Promise<void> {
     this.init();
+    if (!isDatabaseConfigured()) return;
     const age = Date.now() - this.lastProductsSyncAt;
     if (!force && age < maxAgeMs && this.unsyncedProductIds.size === 0) {
       return;
@@ -882,7 +887,8 @@ export class DatasheetService {
         }
         this.lastProductsSyncAt = Date.now();
       } catch (err: any) {
-        console.warn('[PostgreSQL] On-demand product sync notice:', err?.message || err);
+        this.lastProductsSyncAt = Date.now() - maxAgeMs + 5000;
+        console.info('[PostgreSQL] On-demand product sync skipped (using cached catalog):', err?.cause?.message || err?.message || err);
       } finally {
         this.inFlightProductsSync = null;
       }
@@ -893,6 +899,7 @@ export class DatasheetService {
 
   public static async syncUsersFromPostgreSQLIfNeeded(maxAgeMs: number = 2000, force: boolean = false): Promise<void> {
     this.init();
+    if (!isDatabaseConfigured()) return;
     const age = Date.now() - this.lastUsersSyncAt;
     if (!force && age < maxAgeMs && this.unsyncedUserIds.size === 0) {
       return;
@@ -977,7 +984,8 @@ export class DatasheetService {
         }
         this.lastUsersSyncAt = Date.now();
       } catch (err: any) {
-        console.warn('[PostgreSQL] On-demand users sync notice:', err?.message || err);
+        this.lastUsersSyncAt = Date.now() - maxAgeMs + 5000;
+        console.info('[PostgreSQL] On-demand users sync skipped (using cached users):', err?.cause?.message || err?.message || err);
       } finally {
         this.inFlightUsersSync = null;
       }
@@ -988,6 +996,7 @@ export class DatasheetService {
 
   public static async syncOrdersFromPostgreSQLIfNeeded(maxAgeMs: number = 1000, force: boolean = false): Promise<void> {
     this.init();
+    if (!isDatabaseConfigured()) return;
     const age = Date.now() - this.lastOrdersSyncAt;
     if (!force && age < maxAgeMs && this.unsyncedOrderIds.size === 0) {
       return;
@@ -1063,7 +1072,8 @@ export class DatasheetService {
         }
         this.lastOrdersSyncAt = Date.now();
       } catch (err: any) {
-        console.warn('[PostgreSQL] On-demand orders sync notice:', err?.message || err);
+        this.lastOrdersSyncAt = Date.now() - maxAgeMs + 5000;
+        console.info('[PostgreSQL] On-demand orders sync skipped (using cached orders):', err?.cause?.message || err?.message || err);
       } finally {
         this.inFlightOrdersSync = null;
       }
@@ -1230,6 +1240,7 @@ export class DatasheetService {
   private static schemaInitialized = false;
 
   private static async syncRecordToPostgreSQL(collection: string, action: 'insert' | 'update' | 'delete', record: any): Promise<boolean> {
+    if (!isDatabaseConfigured()) return true;
     try {
       if (!this.schemaInitialized) {
         await ensureDatabaseSchema();
@@ -2020,20 +2031,22 @@ export class DatasheetService {
       this.unsyncedOrderIds.add(record.id);
     }
 
-    const syncOp = (async () => {
-      const ok = await this.syncRecordToPostgreSQL(collection, 'insert', record);
-      if (!ok) {
-        this.schemaInitialized = false;
-        await ensureDatabaseSchema();
-        this.schemaInitialized = true;
-        await this.syncRecordToPostgreSQL(collection, 'insert', record);
-      }
-    })();
+    if (isDatabaseConfigured()) {
+      const syncOp = (async () => {
+        const ok = await this.syncRecordToPostgreSQL(collection, 'insert', record);
+        if (!ok) {
+          this.schemaInitialized = false;
+          await ensureDatabaseSchema();
+          this.schemaInitialized = true;
+          await this.syncRecordToPostgreSQL(collection, 'insert', record);
+        }
+      })();
 
-    if (collection === 'products' || collection === 'product_media') {
-      await this.trackProductWrite(syncOp);
-    } else {
-      await syncOp;
+      if (collection === 'products' || collection === 'product_media') {
+        await this.trackProductWrite(syncOp);
+      } else {
+        await syncOp;
+      }
     }
 
     if (collection === 'products') {

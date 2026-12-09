@@ -69,6 +69,13 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
       return null;
     }
 
+    if (errorCode === 'auth/unauthorized-domain' || errorMsg.includes('unauthorized-domain')) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      throw new Error(
+        `Google Sign-In is not yet authorized for ${host}. Add "${host}" to Firebase Authentication > Settings > Authorized domains, or sign in with Email / Quick Login.`
+      );
+    }
+
     if (
       errorCode === 'auth/popup-blocked' ||
       errorMsg.toLowerCase().includes('popup-blocked') ||

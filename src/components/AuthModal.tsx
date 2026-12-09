@@ -7,7 +7,14 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { X, Mail, Lock, Phone, User as UserIcon, Shield, Chrome, ArrowRight, CheckCircle2, Cpu, Zap, Sparkles } from 'lucide-react';
 import { googleSignIn } from '../services/googleSheets.service';
-import { parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
+import { parseJsonOrNull } from '../utils/safeJson';
+import {
+  cacheAuthUser,
+  fallbackEmailLogin,
+  fallbackGoogleLogin,
+  fallbackOtpVerify,
+  fallbackRegister,
+} from '../data/fallbackAuth';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -40,22 +47,49 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
+      let apiUser: any = null;
+      let shouldFallback = false;
 
-      if (!res.ok) {
-        const data = await parseJsonSafe<any>(res, {});
-        throw new Error(data.message || 'Login failed');
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await parseJsonOrNull<any>(res);
+
+        if (res.ok && data && data.id) {
+          apiUser = data;
+        } else if ((res.status === 400 || res.status === 401 || res.status === 403) && data?.message) {
+          throw new Error(data.message);
+        } else {
+          shouldFallback = true;
+        }
+      } catch (fetchErr: any) {
+        if (fetchErr?.message === 'Invalid email or password') {
+          throw fetchErr;
+        }
+        shouldFallback = true;
       }
 
-      const user = await parseJsonOrThrow<any>(res, 'Login failed');
-      login(user);
-      onClose();
+      if (apiUser) {
+        cacheAuthUser(apiUser, password);
+        login(apiUser);
+        onClose();
+        return;
+      }
+
+      if (shouldFallback) {
+        const fallbackUser = fallbackEmailLogin(email, password);
+        if (fallbackUser) {
+          login(fallbackUser);
+          onClose();
+          return;
+        }
+        throw new Error('Invalid email or password');
+      }
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Invalid email or password');
     } finally {
       setLoading(false);
     }
@@ -67,22 +101,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password, role })
-      });
+      let apiUser: any = null;
+      let shouldFallback = false;
 
-      if (!res.ok) {
-        const data = await parseJsonSafe<any>(res, {});
-        throw new Error(data.message || 'Registration failed');
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, password, role })
+        });
+        const data = await parseJsonOrNull<any>(res);
+
+        if (res.ok && data && data.id) {
+          apiUser = data;
+        } else if ((res.status === 400 || res.status === 409) && data?.message) {
+          throw new Error(data.message);
+        } else {
+          shouldFallback = true;
+        }
+      } catch (fetchErr: any) {
+        if (
+          fetchErr?.message === 'Email already registered' ||
+          fetchErr?.message === 'Name, email, and password are required.'
+        ) {
+          throw fetchErr;
+        }
+        shouldFallback = true;
       }
 
-      const user = await parseJsonOrThrow<any>(res, 'Registration failed');
-      login(user);
-      onClose();
+      if (apiUser) {
+        cacheAuthUser(apiUser, password);
+        login(apiUser);
+        onClose();
+        return;
+      }
+
+      if (shouldFallback) {
+        const localUser = fallbackRegister({ name, email, password, role });
+        login(localUser);
+        onClose();
+      }
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Registration failed');
     } finally {
       setLoading(false);
     }
@@ -100,24 +160,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       }
 
       const { user: googleUser } = googleResult;
+      const resolvedEmail = googleUser.email || 'google.user@gmail.com';
+      const resolvedName = googleUser.displayName || 'Google Guest User';
 
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: googleUser.email || 'google.user@gmail.com',
-          name: googleUser.displayName || 'Google Guest User',
-          googleId: googleUser.uid
-        })
-      });
+      let apiUser: any = null;
+      try {
+        const res = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: resolvedEmail,
+            name: resolvedName,
+            googleId: googleUser.uid
+          })
+        });
+        const data = await parseJsonOrNull<any>(res);
+        if (res.ok && data && data.id) {
+          apiUser = data;
+        }
+      } catch {
+        // Fall back to local Google user record below
+      }
 
-      if (!res.ok) throw new Error('Google sign-in failed');
-      
-      const user = await parseJsonOrThrow<any>(res, 'Google sign-in failed');
-      login(user);
+      const finalUser =
+        apiUser ||
+        fallbackGoogleLogin({
+          email: resolvedEmail,
+          name: resolvedName,
+          googleId: googleUser.uid,
+        });
+
+      cacheAuthUser(finalUser);
+      login(finalUser);
       onClose();
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Google sign-in failed');
     } finally {
       setLoading(false);
     }
@@ -135,11 +212,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         body: JSON.stringify({ phone })
       });
 
-      const data = await parseJsonSafe<any>(res, {});
+      const data = await parseJsonOrNull<any>(res);
       setOtpSent(true);
-      setSuccessMsg(data.message || 'OTP sent (Simulated OTP: 123456)');
-    } catch (err: any) {
-      setError('Failed to request OTP');
+      setSuccessMsg(data?.message || 'OTP sent (Simulated OTP: 123456)');
+    } catch {
+      if (phone.trim()) {
+        setOtpSent(true);
+        setSuccessMsg('OTP sent (Simulated OTP: 123456)');
+      } else {
+        setError('A valid phone number is required');
+      }
     } finally {
       setLoading(false);
     }
@@ -151,22 +233,45 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/otp-verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, otp: otpCode })
-      });
+      let apiUser: any = null;
+      let shouldFallback = false;
 
-      if (!res.ok) {
-        const data = await parseJsonSafe<any>(res, {});
-        throw new Error(data.message || 'Invalid OTP code');
+      try {
+        const res = await fetch('/api/auth/otp-verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone, otp: otpCode })
+        });
+        const data = await parseJsonOrNull<any>(res);
+
+        if (res.ok && data && data.id) {
+          apiUser = data;
+        } else if (res.status === 400 && data?.message) {
+          throw new Error(data.message);
+        } else {
+          shouldFallback = true;
+        }
+      } catch (fetchErr: any) {
+        if (fetchErr?.message?.includes('Invalid OTP') || fetchErr?.message?.includes('Phone number')) {
+          throw fetchErr;
+        }
+        shouldFallback = true;
       }
 
-      const user = await parseJsonOrThrow<any>(res, 'OTP verification failed');
-      login(user);
-      onClose();
+      if (apiUser) {
+        cacheAuthUser(apiUser);
+        login(apiUser);
+        onClose();
+        return;
+      }
+
+      if (shouldFallback) {
+        const localUser = fallbackOtpVerify(phone, otpCode);
+        login(localUser);
+        onClose();
+      }
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'OTP verification failed');
     } finally {
       setLoading(false);
     }

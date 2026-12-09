@@ -114,14 +114,16 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     next(err);
   });
 
-  // Synchronize with PostgreSQL database asynchronously on startup
-  DatasheetService.syncFromPostgreSQL()
-    .then(() => {
-      syncAllProductsMedia();
-    })
-    .catch((err) => {
-      console.error('Failed to sync PostgreSQL during server startup background task:', err);
-    });
+  // Synchronize with PostgreSQL database asynchronously on startup (on long-lived servers)
+  if (!process.env.VERCEL) {
+    DatasheetService.syncFromPostgreSQL()
+      .then(() => {
+        syncAllProductsMedia();
+      })
+      .catch((err) => {
+        console.error('Failed to sync PostgreSQL during server startup background task:', err);
+      });
+  }
 
   // --- API ROUTES ---
 
@@ -179,139 +181,157 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
 
   // Auth Endpoints
   app.post('/api/auth/login', async (req, res) => {
-    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
-    const rawEmail = (req.body.email || '').toString().trim().toLowerCase();
-    const rawPassword = (req.body.password || '').toString();
+    try {
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+      const rawEmail = (req.body?.email || '').toString().trim().toLowerCase();
+      const rawPassword = (req.body?.password || '').toString();
 
-    let { items: users } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === rawEmail);
-    
-    // Auto-create/seed default account if missing
-    if (users.length === 0) {
-      if (rawEmail === 'admin@ecommerce.com') {
-        const newUser = await DatasheetService.createRecordAsync('users', {
-          id: 'user_admin',
-          name: 'Admin User',
-          email: 'admin@ecommerce.com',
-          password: 'admin123',
-          role: 'admin',
-          avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAU%3C%2Ftext%3E%3C%2Fsvg%3E",
-          phone: '+1 (555) 019-2831',
-          addresses: [],
-          createdAt: new Date().toISOString()
-        });
-        users = [newUser];
-      } else if (rawEmail === 'seller@ecommerce.com') {
-        const newUser = await DatasheetService.createRecordAsync('users', {
-          id: 'user_seller',
-          name: 'AWF Merchant Co.',
-          email: 'seller@ecommerce.com',
-          password: 'seller123',
-          role: 'seller',
-          avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%230f172a'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAM%3C%2Ftext%3E%3C%2Fsvg%3E",
-          phone: '+1 (555) 041-9988',
-          addresses: [],
-          createdAt: new Date().toISOString()
-        });
-        users = [newUser];
-      } else if (rawEmail === 'customer@ecommerce.com') {
-        const newUser = await DatasheetService.createRecordAsync('users', {
-          id: 'user_customer',
-          name: 'Jane Doe',
-          email: 'customer@ecommerce.com',
-          password: 'customer123',
-          role: 'customer',
-          avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%23064e3b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EJD%3C%2Ftext%3E%3C%2Fsvg%3E",
-          phone: '+1 (555) 123-4567',
-          addresses: [],
-          createdAt: new Date().toISOString()
-        });
-        users = [newUser];
+      let { items: users } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === rawEmail);
+      
+      // Auto-create/seed default account if missing
+      if (users.length === 0) {
+        if (rawEmail === 'admin@ecommerce.com') {
+          const newUser = await DatasheetService.createRecordAsync('users', {
+            id: 'user_admin',
+            name: 'Admin User',
+            email: 'admin@ecommerce.com',
+            password: 'admin123',
+            role: 'admin',
+            avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAU%3C%2Ftext%3E%3C%2Fsvg%3E",
+            phone: '+1 (555) 019-2831',
+            addresses: [],
+            createdAt: new Date().toISOString()
+          });
+          users = [newUser];
+        } else if (rawEmail === 'seller@ecommerce.com') {
+          const newUser = await DatasheetService.createRecordAsync('users', {
+            id: 'user_seller',
+            name: 'AWF Merchant Co.',
+            email: 'seller@ecommerce.com',
+            password: 'seller123',
+            role: 'seller',
+            avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%230f172a'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAM%3C%2Ftext%3E%3C%2Fsvg%3E",
+            phone: '+1 (555) 041-9988',
+            addresses: [],
+            createdAt: new Date().toISOString()
+          });
+          users = [newUser];
+        } else if (rawEmail === 'customer@ecommerce.com') {
+          const newUser = await DatasheetService.createRecordAsync('users', {
+            id: 'user_customer',
+            name: 'Jane Doe',
+            email: 'customer@ecommerce.com',
+            password: 'customer123',
+            role: 'customer',
+            avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%23064e3b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EJD%3C%2Ftext%3E%3C%2Fsvg%3E",
+            phone: '+1 (555) 123-4567',
+            addresses: [],
+            createdAt: new Date().toISOString()
+          });
+          users = [newUser];
+        }
       }
+
+      if (users.length === 0) {
+        return res.status(401).json({ message: 'Invalid email or password' });
+      }
+
+      const user = users[0];
+      
+      // Check password match or demo fallback
+      const isValidPassword = 
+        user.password === rawPassword ||
+        (rawEmail === 'admin@ecommerce.com' && rawPassword === 'admin123') ||
+        (rawEmail === 'seller@ecommerce.com' && rawPassword === 'seller123') ||
+        (rawEmail === 'customer@ecommerce.com' && rawPassword === 'customer123');
+
+      if (!isValidPassword) {
+        return res.status(401).json({ message: 'Invalid email or password' });
+      }
+
+      // Update password if it was out of sync
+      if (user.password !== rawPassword) {
+        await DatasheetService.updateRecordAsync('users', user.id, { password: rawPassword }).catch(() => {});
+      }
+
+      // Omit password
+      const { password: _, ...safeUser } = user;
+      res.json(safeUser);
+    } catch (err: any) {
+      console.error('[Auth] Login handler error:', err);
+      res.status(500).json({ message: err?.message || 'Unable to process login right now.' });
     }
-
-    if (users.length === 0) {
-      return res.status(401).json({ message: 'Invalid email or password' });
-    }
-
-    const user = users[0];
-    
-    // Check password match or demo fallback
-    const isValidPassword = 
-      user.password === rawPassword ||
-      (rawEmail === 'admin@ecommerce.com' && rawPassword === 'admin123') ||
-      (rawEmail === 'seller@ecommerce.com' && rawPassword === 'seller123') ||
-      (rawEmail === 'customer@ecommerce.com' && rawPassword === 'customer123');
-
-    if (!isValidPassword) {
-      return res.status(401).json({ message: 'Invalid email or password' });
-    }
-
-    // Update password if it was out of sync
-    if (user.password !== rawPassword) {
-      await DatasheetService.updateRecordAsync('users', user.id, { password: rawPassword });
-    }
-
-    // Omit password
-    const { password: _, ...safeUser } = user;
-    res.json(safeUser);
   });
 
   app.post('/api/auth/register', async (req, res) => {
-    await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true);
-    const { name, email, password, role } = req.body;
-    const trimmedName = String(name || '').trim();
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-    if (!trimmedName || !normalizedEmail || !password) {
-      return res.status(400).json({ message: 'Name, email, and password are required.' });
+    try {
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true);
+      const { name, email, password, role } = req.body || {};
+      const trimmedName = String(name || '').trim();
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      if (!trimmedName || !normalizedEmail || !password) {
+        return res.status(400).json({ message: 'Name, email, and password are required.' });
+      }
+
+      const { items: existing } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === normalizedEmail);
+      
+      if (existing.length > 0) {
+        return res.status(400).json({ message: 'Email already registered' });
+      }
+
+      const newUser = await DatasheetService.createRecordAsync('users', {
+        name: trimmedName,
+        email: normalizedEmail,
+        password,
+        role: role || 'customer',
+        avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
+        addresses: [],
+        createdAt: new Date().toISOString()
+      });
+
+      const { password: _, ...safeUser } = newUser;
+      res.status(201).json(safeUser);
+    } catch (err: any) {
+      console.error('[Auth] Register handler error:', err);
+      res.status(500).json({ message: err?.message || 'Unable to register account right now.' });
     }
-
-    const { items: existing } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === normalizedEmail);
-    
-    if (existing.length > 0) {
-      return res.status(400).json({ message: 'Email already registered' });
-    }
-
-    const newUser = await DatasheetService.createRecordAsync('users', {
-      name: trimmedName,
-      email: normalizedEmail,
-      password,
-      role: role || 'customer',
-      avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
-      addresses: [],
-      createdAt: new Date().toISOString()
-    });
-
-    const { password: _, ...safeUser } = newUser;
-    res.status(201).json(safeUser);
   });
 
   app.post('/api/auth/google', async (req, res) => {
-    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
-    const { email, name, googleId } = req.body;
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-    const { items: existing } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === normalizedEmail);
-    
-    if (existing.length > 0) {
-      const { password: _, ...safeUser } = existing[0];
-      return res.json(safeUser);
+    try {
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+      const { email, name, googleId } = req.body || {};
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      if (!normalizedEmail) {
+        return res.status(400).json({ message: 'Google account email is required.' });
+      }
+      const { items: existing } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === normalizedEmail);
+      
+      if (existing.length > 0) {
+        const { password: _, ...safeUser } = existing[0];
+        return res.json(safeUser);
+      }
+
+      const newUser = await DatasheetService.createRecordAsync('users', {
+        name: name || 'Google Customer',
+        email: normalizedEmail,
+        password: `google_${googleId || 'oauth'}`,
+        role: 'customer',
+        avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%231e1b4b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EGC%3C%2Ftext%3E%3C%2Fsvg%3E",
+        addresses: [],
+        createdAt: new Date().toISOString()
+      });
+
+      const { password: _, ...safeUser } = newUser;
+      res.json(safeUser);
+    } catch (err: any) {
+      console.error('[Auth] Google auth handler error:', err);
+      res.status(500).json({ message: err?.message || 'Google sign-in failed.' });
     }
-
-    const newUser = await DatasheetService.createRecordAsync('users', {
-      name: name || 'Google Customer',
-      email,
-      password: `google_${googleId}`,
-      role: 'customer',
-      avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%231e1b4b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EGC%3C%2Ftext%3E%3C%2Fsvg%3E",
-      addresses: [],
-      createdAt: new Date().toISOString()
-    });
-
-    const { password: _, ...safeUser } = newUser;
-    res.json(safeUser);
   });
 
   app.post('/api/auth/otp-request', (req, res) => {
-    const { phone } = req.body;
+    const { phone } = req.body || {};
     if (!phone || typeof phone !== 'string' || !phone.trim()) {
       return res.status(400).json({ message: 'A valid phone number is required' });
     }
@@ -320,43 +340,48 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   app.post('/api/auth/otp-verify', async (req, res) => {
-    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
-    const { phone, otp } = req.body;
-    if (!phone || typeof phone !== 'string') {
-      return res.status(400).json({ message: 'Phone number is required' });
-    }
-    if (!otp || typeof otp !== 'string' || otp.trim() !== '123456') {
-      return res.status(400).json({ message: 'Invalid OTP code. For testing, please use 123456.' });
-    }
+    try {
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+      const { phone, otp } = req.body || {};
+      if (!phone || typeof phone !== 'string') {
+        return res.status(400).json({ message: 'Phone number is required' });
+      }
+      if (!otp || typeof otp !== 'string' || otp.trim() !== '123456') {
+        return res.status(400).json({ message: 'Invalid OTP code. For testing, please use 123456.' });
+      }
 
-    // Log in or register automatically
-    const cleanPhone = phone.replace(/\D/g, '');
-    if (!cleanPhone) {
-      return res.status(400).json({ message: 'Invalid phone number format' });
-    }
-    const email = `user_${cleanPhone}@otp-login.com`;
-    const { items: existing } = DatasheetService.listRecords('users', (u) => u.email === email);
-    
-    if (existing.length > 0) {
-      const { password: _, ...safeUser } = existing[0];
-      console.log(`[OTP] Verification successful for existing user: ${safeUser.email}`);
-      return res.json(safeUser);
-    }
+      // Log in or register automatically
+      const cleanPhone = phone.replace(/\D/g, '');
+      if (!cleanPhone) {
+        return res.status(400).json({ message: 'Invalid phone number format' });
+      }
+      const email = `user_${cleanPhone}@otp-login.com`;
+      const { items: existing } = DatasheetService.listRecords('users', (u) => u.email === email);
+      
+      if (existing.length > 0) {
+        const { password: _, ...safeUser } = existing[0];
+        console.log(`[OTP] Verification successful for existing user: ${safeUser.email}`);
+        return res.json(safeUser);
+      }
 
-    console.log(`[OTP] Creating new user for phone: ${phone}, email: ${email}`);
-    const newUser = await DatasheetService.createRecordAsync('users', {
-      name: `User ${phone}`,
-      email,
-      phone,
-      password: 'otp_password_123',
-      role: 'customer',
-      avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%23064e3b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EU%3C%2Ftext%3E%3C%2Fsvg%3E",
-      addresses: [],
-      createdAt: new Date().toISOString()
-    });
+      console.log(`[OTP] Creating new user for phone: ${phone}, email: ${email}`);
+      const newUser = await DatasheetService.createRecordAsync('users', {
+        name: `User ${phone}`,
+        email,
+        phone,
+        password: 'otp_password_123',
+        role: 'customer',
+        avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%23064e3b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EU%3C%2Ftext%3E%3C%2Fsvg%3E",
+        addresses: [],
+        createdAt: new Date().toISOString()
+      });
 
-    const { password: _, ...safeUser } = newUser;
-    res.json(safeUser);
+      const { password: _, ...safeUser } = newUser;
+      res.json(safeUser);
+    } catch (err: any) {
+      console.error('[Auth] OTP verify handler error:', err);
+      res.status(500).json({ message: err?.message || 'OTP verification failed.' });
+    }
   });
 
   // User Profile Addresses

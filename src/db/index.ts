@@ -162,6 +162,7 @@ export const initPools = () => {
       ? 5432
       : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432);
 
+    const connTimeout = process.env.VERCEL ? 4000 : 15000;
     backupPool = new Pool({
       host: systemSqlHost,
       user: systemSqlUser,
@@ -169,7 +170,7 @@ export const initPools = () => {
       database: systemSqlDbName,
       port,
       ssl: backupSsl ? { rejectUnauthorized: false } : false,
-      connectionTimeoutMillis: 15000,
+      connectionTimeoutMillis: connTimeout,
     });
 
     backupPool.on('error', (err: any) => {
@@ -262,6 +263,7 @@ export const initPools = () => {
       isPrimaryConfigured: true,
     };
 
+    const primaryConnTimeout = process.env.VERCEL ? 4000 : 8000;
     primaryPool = new Pool({
       host: customHost,
       user: dbUser,
@@ -269,7 +271,7 @@ export const initPools = () => {
       database: dbName,
       port: dbPort,
       ssl: useSsl ? { rejectUnauthorized: false } : false,
-      connectionTimeoutMillis: 8000,
+      connectionTimeoutMillis: primaryConnTimeout,
     });
 
     primaryPool.on('error', (err: any) => {
@@ -338,17 +340,28 @@ export const getActiveDatabaseInfo = () => {
   };
 };
 
+export const isDatabaseConfigured = (): boolean => {
+  initPools();
+  return Boolean(activePool || backupPool);
+};
+
 // Create a Proxy that transparently delegates all calls to the active pool.
-export const poolProxy = new Proxy({}, {
+export const poolProxy = new Proxy(Object.create(Pool.prototype) as Record<string | symbol, any>, {
   get(target, prop, receiver) {
+    if (prop === 'constructor') {
+      return Pool;
+    }
+
     initPools();
     const currentPool = activePool || backupPool;
-    if (!currentPool) return undefined;
 
     if (prop === 'query') {
       return async (...args: any[]) => {
         await probePrimaryHostIfNeeded();
         const pool = activePool || backupPool;
+        if (!pool) {
+          throw new Error('PostgreSQL database is not configured');
+        }
         if (pool === primaryPool && !isPrimaryFailed) {
           try {
             return await pool.query(...args);
@@ -370,6 +383,10 @@ export const poolProxy = new Proxy({}, {
             activePool = backupPool;
             return await backupPool.query(...args);
           }
+          if ((queryErr?.code === 'ENOENT' || queryErr?.code === 'ECONNREFUSED') && systemSqlHost.startsWith('/') && !process.env.VERCEL) {
+            await new Promise(resolve => setTimeout(resolve, 400));
+            return await pool.query(...args);
+          }
           throw queryErr;
         }
       };
@@ -379,6 +396,9 @@ export const poolProxy = new Proxy({}, {
       return async (...args: any[]) => {
         await probePrimaryHostIfNeeded();
         const pool = activePool || backupPool;
+        if (!pool) {
+          throw new Error('PostgreSQL database is not configured');
+        }
         if (pool === primaryPool && !isPrimaryFailed) {
           try {
             const client = await pool.connect(...args);
@@ -415,9 +435,21 @@ export const poolProxy = new Proxy({}, {
             });
             return bClient;
           }
+          if ((connErr?.code === 'ENOENT' || connErr?.code === 'ECONNREFUSED') && systemSqlHost.startsWith('/') && !process.env.VERCEL) {
+            await new Promise(resolve => setTimeout(resolve, 400));
+            const retryClient = await pool.connect(...args);
+            retryClient.on('error', (e: any) => {
+              console.info('[PostgreSQL] Pool client notice:', e.message || e);
+            });
+            return retryClient;
+          }
           throw connErr;
         }
       };
+    }
+
+    if (!currentPool) {
+      return Reflect.get(target, prop, receiver);
     }
 
     const value = Reflect.get(currentPool, prop, receiver);
@@ -425,19 +457,27 @@ export const poolProxy = new Proxy({}, {
       return value.bind(currentPool);
     }
     return value;
-  }
+  },
+  getPrototypeOf() {
+    initPools();
+    const currentPool = activePool || backupPool;
+    return currentPool ? Object.getPrototypeOf(currentPool) : Pool.prototype;
+  },
 });
 
 // Backward compatibility: export a createPool function that returns our proxy pool
 export const createPool = () => poolProxy;
 
 // Initialize Drizzle with the proxy pool and schema
-export const db = drizzle(poolProxy as any, { schema });
+export const db = drizzle({ client: poolProxy as any, schema });
 
 // Auto-initialize schema for primary database / Supabase / Backup Pool
 export const ensureDatabaseSchema = async () => {
   try {
     initPools();
+    if (!activePool && !backupPool) {
+      return;
+    }
     await probePrimaryHostIfNeeded();
     
     // Attempt with admin credentials only when operating on the platform backup database
