@@ -6224,6 +6224,39 @@
       "displayOrder": 1,
       "isPrimary": false,
       "createdAt": "2026-10-10T11:12:12.479Z"
+    },
+    {
+      "id": "med_1796905440053_7sk6q",
+      "productId": "prod_lcif5ax2m",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "/images/anc-headphones.jpg",
+      "thumbnailUrl": "/images/anc-headphones.jpg",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-12-10T12:24:00.053Z"
+    },
+    {
+      "id": "med_1796908640021_8a8u5",
+      "productId": "prod_072phzxvo",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "/images/anc-headphones.jpg",
+      "thumbnailUrl": "/images/anc-headphones.jpg",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-12-10T13:17:20.021Z"
+    },
+    {
+      "id": "med_1796908640065_6mulr",
+      "productId": "prod_278k9jf1z",
+      "mediaType": "image",
+      "fileName": "product_img_1.jpg",
+      "mediaUrl": "/images/anc-headphones.jpg",
+      "thumbnailUrl": "/images/anc-headphones.jpg",
+      "displayOrder": 0,
+      "isPrimary": true,
+      "createdAt": "2026-12-10T13:17:20.065Z"
     }
   ],
   "payments": [

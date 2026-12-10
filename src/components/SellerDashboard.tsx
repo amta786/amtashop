@@ -6,10 +6,11 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package, Sparkles, Facebook, Linkedin, Loader2, ChevronDown, ChevronUp, Download, CloudUpload, Video, VideoOff, Youtube, Instagram, Film, Share2, Link as LinkIcon, ExternalLink } from 'lucide-react';
+import { Plus, Trash2, Edit2, ShieldAlert, Award, Layers, ShoppingBag, DollarSign, Radio, Package, Sparkles, Facebook, Linkedin, Loader2, ChevronDown, ChevronUp, Download, CloudUpload, Video, VideoOff, Youtube, Instagram, Film, Share2, Link as LinkIcon, ExternalLink, FileSpreadsheet } from 'lucide-react';
 import { SellerLocationMarketing } from './SellerLocationMarketing';
 import { SellerLiveStudio } from './SellerLiveStudio';
 import { S3ImageUploader } from './S3ImageUploader';
+import { BulkProductImportModal } from './BulkProductImportModal';
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 import { normalizeSellerId } from '../utils/seller';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
@@ -25,6 +26,7 @@ export const SellerDashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'inventory' | 'live' | 's3_media'>('inventory');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isBulkImportModalOpen, setIsBulkImportModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   // Video Call Readiness Presence State
@@ -273,7 +275,8 @@ export const SellerDashboard: React.FC = () => {
       return;
     }
 
-    const numPrice = parseFloat(price);
+    const cleanedPrice = price.replace(/[^0-9.-]/g, '');
+    const numPrice = parseFloat(cleanedPrice);
     if (isNaN(numPrice) || numPrice < 0) {
       setSubmitError('Please enter a valid non-negative Price.');
       return;
@@ -285,86 +288,116 @@ export const SellerDashboard: React.FC = () => {
     const numStock = stock.trim() === '' ? 10 : parseInt(stock, 10);
     const validStock = isNaN(numStock) ? 10 : Math.max(0, numStock);
 
-    const mainImg = imageLink.trim() || '/images/anc-headphones.jpg';
-
-    const payload = {
-      name: name.trim(),
-      description: description.trim() || 'No description provided.',
-      images: [mainImg],
-      price: numPrice,
-      discount: validDiscount,
-      category: category || 'Electronics',
-      brand: brand.trim() || 'AWF Brand',
-      sku: sku.trim() || `SKU-${Math.floor(100 + Math.random() * 900)}`,
-      stock: validStock,
-      rating: editingProduct ? editingProduct.rating : 4.5,
-      reviewsCount: editingProduct ? editingProduct.reviewsCount : 0,
-      tags: [category.toLowerCase(), brand.trim().toLowerCase()],
-      specifications: {
-        'Origin': 'Imported',
-        'Model SKU': sku.trim() || 'N/A',
-        'Brand Manufacturer': brand.trim() || 'AWF Brand'
-      },
-      variants: [
-        { name: 'Model Options', options: ['Standard Edition'] }
-      ],
-      shippingInfo: {
-        weight: 0.5,
-        dimensions: '15 x 15 x 15 cm',
-        estimatedDays: '3-5 Business Days',
-        returnPolicy: '30-day default seller warranty.',
-        cost: 0
-      },
-      sellerId: editingProduct?.sellerId || activeSellerId,
-      videoUrl: videoUrl.trim() || undefined
-    };
+    let mainImg = imageLink.trim() || '/images/anc-headphones.jpg';
 
     setIsSubmitting(true);
 
     try {
-      if (editingProduct) {
-        // Edit existing product
-        const res = await fetch(`/api/products/${editingProduct.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await parseJsonSafe<any>(res, {});
-        if (res.ok) {
-          setSubmitSuccess('Product updated successfully!');
-          loadSellerProducts();
-          try { localStorage.setItem('eco_catalog_updated_at', String(Date.now())); } catch {}
-          window.dispatchEvent(new Event('refresh-products'));
-          setTimeout(() => {
-            setIsModalOpen(false);
-          }, 600);
-        } else {
-          setSubmitError(data.message || 'Failed to update product details. Please check your inputs.');
+      // If user pasted a raw base64 data:image URI directly, upload it cleanly via binary endpoint first
+      if (mainImg.startsWith('data:image/') && mainImg.length > 8192) {
+        try {
+          const blobRes = await fetch(mainImg);
+          const imgBlob = await blobRes.blob();
+          const qs = new URLSearchParams({
+            fileName: `${(name.trim() || 'product').replace(/[^a-zA-Z0-9._-]/g, '_')}.jpg`,
+            fileType: imgBlob.type || 'image/jpeg',
+            productId: editingProduct?.id || 'temp_product',
+            isPrimary: 'true',
+            mediaType: 'image',
+          }).toString();
+          const upRes = await fetch(`/api/products/media?${qs}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: imgBlob,
+          });
+          if (upRes.ok) {
+            const upData = await parseJsonSafe<any>(upRes, {});
+            if (upData?.media?.mediaUrl) {
+              mainImg = upData.media.mediaUrl;
+              setImageLink(mainImg);
+            }
+          }
+        } catch {
+          // Continue with existing mainImg if conversion fails
         }
-      } else {
-        // Create new product
-        const res = await fetch('/api/products', {
-          method: 'POST',
+      }
+
+      const payload = {
+        name: name.trim(),
+        description: description.trim() || 'No description provided.',
+        images: [mainImg],
+        price: numPrice,
+        discount: validDiscount,
+        category: category || 'Electronics',
+        brand: brand.trim() || 'AWF Brand',
+        sku: sku.trim() || `SKU-${Math.floor(100 + Math.random() * 900)}`,
+        stock: validStock,
+        rating: editingProduct ? editingProduct.rating : 4.5,
+        reviewsCount: editingProduct ? editingProduct.reviewsCount : 0,
+        tags: [category.toLowerCase(), brand.trim().toLowerCase()],
+        specifications: {
+          'Origin': 'Imported',
+          'Model SKU': sku.trim() || 'N/A',
+          'Brand Manufacturer': brand.trim() || 'AWF Brand'
+        },
+        variants: [
+          { name: 'Model Options', options: ['Standard Edition'] }
+        ],
+        shippingInfo: {
+          weight: 0.5,
+          dimensions: '15 x 15 x 15 cm',
+          estimatedDays: '3-5 Business Days',
+          returnPolicy: '30-day default seller warranty.',
+          cost: 0
+        },
+        sellerId: editingProduct?.sellerId || activeSellerId,
+        videoUrl: videoUrl.trim() || undefined
+      };
+
+      const targetUrl = editingProduct ? `/api/products/${editingProduct.id}` : '/api/products';
+      const targetMethod = editingProduct ? 'PUT' : 'POST';
+
+      let res: Response | null = null;
+      let data: any = {};
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        res = await fetch(targetUrl, {
+          method: targetMethod,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const data = await parseJsonSafe<any>(res, {});
-        if (res.ok) {
+        data = await parseJsonSafe<any>(res, {});
+        if (res.ok || (res.status >= 400 && res.status < 500)) {
+          break;
+        }
+        if (attempt < 2) {
+          await new Promise(resolve => setTimeout(resolve, 400));
+        }
+      }
+
+      if (res && res.ok) {
+        if (editingProduct) {
+          setSubmitSuccess('Product updated successfully!');
+        } else {
           setSubmitSuccess('Product listing registered and published to Customer Storefront!');
-          loadSellerProducts();
-          try { localStorage.setItem('eco_catalog_updated_at', String(Date.now())); } catch {}
-          window.dispatchEvent(new Event('refresh-products'));
           showToast({
             type: 'success',
             title: 'Product Published',
             message: `"${payload.name}" is now live in the customer catalog.`
           });
-          setTimeout(() => {
-            setIsModalOpen(false);
-          }, 600);
-        } else {
-          setSubmitError(data.message || 'Failed to register product listing. Please check your inputs.');
         }
+        loadSellerProducts();
+        try { localStorage.setItem('eco_catalog_updated_at', String(Date.now())); } catch {}
+        window.dispatchEvent(new Event('refresh-products'));
+        setTimeout(() => {
+          setIsModalOpen(false);
+        }, 600);
+      } else {
+        const statusHint = res ? `Server returned ${res.status}` : 'Network error';
+        setSubmitError(
+          data?.message ||
+          data?.error ||
+          `${editingProduct ? 'Failed to update product details' : 'Failed to register product listing'} (${statusHint}).`
+        );
       }
     } catch (e: any) {
       console.error('Error submitting product form:', e);
@@ -460,6 +493,16 @@ export const SellerDashboard: React.FC = () => {
           >
             <ShoppingBag className="h-4 w-4" />
             View Customer Store
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsBulkImportModalOpen(true)}
+            id="btn-seller-bulk-import"
+            className="px-4 py-2.5 bg-white hover:bg-neutral-50 text-neutral-900 dark:bg-neutral-900 dark:hover:bg-neutral-800 dark:text-white border border-neutral-200 dark:border-neutral-700 font-bold text-xs rounded-xl flex items-center gap-2 transition cursor-pointer shrink-0"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Bulk Import CSV / Excel
           </button>
 
           <button
@@ -1104,6 +1147,23 @@ export const SellerDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      <BulkProductImportModal
+        isOpen={isBulkImportModalOpen}
+        sellerId={activeSellerId}
+        onClose={() => setIsBulkImportModalOpen(false)}
+        onImportComplete={(importedCount) => {
+          showToast(
+            `Imported ${importedCount} product${importedCount === 1 ? '' : 's'} into your catalog!`,
+            'success'
+          );
+          loadSellerProducts();
+          try {
+            localStorage.setItem('eco_catalog_updated_at', String(Date.now()));
+          } catch {}
+          window.dispatchEvent(new Event('refresh-products'));
+        }}
+      />
     </div>
   );
 };

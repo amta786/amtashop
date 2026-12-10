@@ -918,6 +918,159 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     }
   });
 
+  app.post('/api/products/bulk', async (req, res) => {
+    try {
+      const payload = req.body;
+      const rawProducts = Array.isArray(payload?.products) ? payload.products : null;
+
+      if (!rawProducts || rawProducts.length === 0) {
+        return res.status(400).json({ message: 'Please provide a non-empty products array.' });
+      }
+
+      if (rawProducts.length > 500) {
+        return res.status(400).json({ message: 'Bulk import is limited to 500 products per request. Please split larger files into batches.' });
+      }
+
+      const defaultSellerId =
+        payload?.sellerId && String(payload.sellerId).trim() && String(payload.sellerId).trim() !== 'seller_1'
+          ? String(payload.sellerId).trim()
+          : 'user_seller';
+
+      const splitMultiValue = (value: unknown): string[] => {
+        if (Array.isArray(value)) {
+          return value.map((v) => String(v ?? '').trim()).filter(Boolean);
+        }
+        if (typeof value === 'string') {
+          return value
+            .split(/[,|\n;]+/)
+            .map((v) => v.trim())
+            .filter(Boolean);
+        }
+        return [];
+      };
+
+      const createdProducts: any[] = [];
+      const errors: Array<{ row: number; name?: string; message: string }> = [];
+
+      for (let i = 0; i < rawProducts.length; i++) {
+        const item = rawProducts[i];
+        const rowNumber = Number(item?.rowNumber) || i + 1;
+
+        if (!item || typeof item !== 'object') {
+          errors.push({ row: rowNumber, message: 'Invalid row format' });
+          continue;
+        }
+
+        const rawName = String(item.name ?? item.title ?? '').trim();
+        if (!rawName) {
+          errors.push({ row: rowNumber, message: 'Product name is required' });
+          continue;
+        }
+
+        const cleanedPriceStr = String(item.price ?? '').replace(/[^0-9.-]/g, '');
+        const numPrice = Number(cleanedPriceStr);
+        if (cleanedPriceStr === '' || Number.isNaN(numPrice) || numPrice < 0) {
+          errors.push({ row: rowNumber, name: rawName, message: 'Valid non-negative price is required' });
+          continue;
+        }
+
+        const rawDiscount = String(item.discount ?? '0').replace(/[^0-9.-]/g, '');
+        const parsedDiscount = rawDiscount === '' ? 0 : Number(rawDiscount);
+        const discount = Number.isNaN(parsedDiscount) ? 0 : Math.max(0, Math.min(100, parsedDiscount));
+
+        const rawStock = String(item.stock ?? item.quantity ?? item.qty ?? '10').replace(/[^0-9.-]/g, '');
+        const parsedStock = rawStock === '' ? 10 : Number(rawStock);
+        const stock = Number.isNaN(parsedStock) ? 10 : Math.max(0, Math.round(parsedStock));
+
+        const rawImages = splitMultiValue(item.images ?? item.image ?? item.imageUrl ?? item.image_url);
+        const images = rawImages.length > 0 ? rawImages : ['/images/anc-headphones.jpg'];
+
+        const rawTags = splitMultiValue(item.tags);
+        const rawCategory = String(item.category ?? '').trim() || 'Electronics';
+        const rawBrand = String(item.brand ?? '').trim() || 'AWF Brand';
+        const rawSku =
+          String(item.sku ?? '').trim() ||
+          `SKU-${Date.now().toString(36).toUpperCase().slice(-5)}-${String(i + 1).padStart(3, '0')}`;
+        const rawDescription = String(item.description ?? '').trim() || `${rawName} — listed by verified seller.`;
+        const rawShippingSource = item.shippingInfo ?? item.shipping_info;
+        const normalizedShippingInfo =
+          rawShippingSource && typeof rawShippingSource === 'object'
+            ? {
+                weight: Number(rawShippingSource.weight) || 1.2,
+                dimensions: String(rawShippingSource.dimensions || '20 x 15 x 8 cm'),
+                estimatedDays: String(rawShippingSource.estimatedDays || '2-4 Business Days'),
+                returnPolicy: String(rawShippingSource.returnPolicy || '30-Day Hassle-Free Returns'),
+                cost: Number.isFinite(Number(rawShippingSource.cost)) ? Number(rawShippingSource.cost) : 0
+              }
+            : {
+                weight: 1.2,
+                dimensions: '20 x 15 x 8 cm',
+                estimatedDays: String(rawShippingSource ?? '').trim() || '2-4 Business Days',
+                returnPolicy: '30-Day Hassle-Free Returns',
+                cost: 0
+              };
+
+        const rawVideoUrl = String(item.videoUrl ?? item.video_url ?? item.video ?? '').trim() || undefined;
+
+        const rowSellerId =
+          item.sellerId && String(item.sellerId).trim() && String(item.sellerId).trim() !== 'seller_1'
+            ? String(item.sellerId).trim()
+            : defaultSellerId;
+
+        const sanitizedData = {
+          sellerId: rowSellerId,
+          name: rawName,
+          description: rawDescription,
+          price: Number(numPrice.toFixed(2)),
+          discount,
+          category: rawCategory,
+          brand: rawBrand,
+          sku: rawSku,
+          stock,
+          rating: !Number.isNaN(Number(item.rating)) && Number(item.rating) > 0 ? Math.min(5, Number(item.rating)) : 4.5,
+          reviewsCount: !Number.isNaN(Number(item.reviewsCount)) ? Math.max(0, Math.round(Number(item.reviewsCount))) : 0,
+          images,
+          tags: rawTags.length > 0 ? rawTags : [rawCategory.toLowerCase(), rawBrand.toLowerCase()],
+          specifications: item.specifications && typeof item.specifications === 'object' ? item.specifications : {},
+          variants: Array.isArray(item.variants) ? item.variants : [],
+          shippingInfo: normalizedShippingInfo,
+          ...(rawVideoUrl ? { videoUrl: rawVideoUrl } : {})
+        };
+
+        try {
+          const newProduct = await DatasheetService.createRecordAsync('products', sanitizedData);
+          syncProductMediaEntries(newProduct);
+          createdProducts.push(newProduct);
+        } catch (rowErr: any) {
+          errors.push({
+            row: rowNumber,
+            name: rawName,
+            message: rowErr?.message || 'Failed to save product row'
+          });
+        }
+      }
+
+      if (createdProducts.length > 0) {
+        broadcastCatalogUpdate('created', createdProducts[0]?.id);
+      }
+
+      return res.status(createdProducts.length > 0 ? 201 : 400).json({
+        success: createdProducts.length > 0,
+        importedCount: createdProducts.length,
+        skippedCount: errors.length,
+        items: createdProducts,
+        errors,
+        message:
+          createdProducts.length > 0
+            ? `Imported ${createdProducts.length} product${createdProducts.length === 1 ? '' : 's'}${errors.length > 0 ? ` (${errors.length} skipped)` : ''}.`
+            : 'No valid products could be imported from the uploaded file.'
+      });
+    } catch (err: any) {
+      console.error('Error in bulk product import:', err);
+      return res.status(500).json({ message: err.message || 'Failed to process bulk product import' });
+    }
+  });
+
   // Endpoint to bulk sync/insert ALL product JSON data into AWS S3 bucket
   app.post('/api/products/sync-s3', async (req, res) => {
     try {
@@ -1406,7 +1559,7 @@ Respond strictly in JSON format matching the schema.`;
 
   const handleMediaUpload = async (req: express.Request, res: express.Response) => {
     try {
-      const isRawBinary = Buffer.isBuffer(req.body);
+      const isRawBinary = Buffer.isBuffer(req.body) || req.body instanceof Uint8Array;
       const q = req.query || {};
       const bodyObj = !isRawBinary && req.body && typeof req.body === 'object' ? req.body : {};
 
@@ -1422,7 +1575,7 @@ Respond strictly in JSON format matching the schema.`;
         rawMediaType === 'video' ? 'video' : rawMediaType === '3d_model' ? '3d_model' : 'image';
       const encoding = bodyObj.encoding === 'base64url' ? 'base64url' : 'base64';
       const fileData = isRawBinary ? '' : String(bodyObj.fileData || '');
-      const fileBuffer = isRawBinary ? (req.body as Buffer) : undefined;
+      const fileBuffer = isRawBinary ? (Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body)) : undefined;
 
       if (!fileName || (!fileBuffer?.length && !fileData)) {
         return res.status(400).json({ message: 'fileName and file content are required' });
@@ -4861,7 +5014,11 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
 
   // --- API 404 & JSON ERROR HANDLERS ---
   app.all(['/api', '/api/*'], (req, res) => {
-    res.status(404).json({ error: 'API endpoint not found', path: req.path });
+    res.status(404).json({
+      error: 'API endpoint not found',
+      message: `API endpoint not found: ${req.method} ${req.path}`,
+      path: req.path
+    });
   });
 
   app.use('/api', (err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
