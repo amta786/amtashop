@@ -9,6 +9,7 @@ import { Order } from '../types';
 import { Package, Truck, Receipt, Calendar, CreditCard, ChevronRight, XCircle, Clock, Home, CheckCircle2, RotateCcw, Check, Bell, Sparkles, RefreshCw, Volume2, ArrowUpRight, ShoppingBag } from 'lucide-react';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
+import { getCachedOrders } from '../data/fallbackOrders';
 
 interface OrderProgressBarProps {
   order: Order;
@@ -274,11 +275,24 @@ export const OrderHistory: React.FC = () => {
     fetch(url)
       .then(res => res.ok ? parseJsonSafe<{ items?: Order[] }>(res, { items: [] }) : { items: [] })
       .then(data => {
-        setOrders(data.items || []);
+        const serverItems = Array.isArray(data.items) ? data.items : [];
+        const localItems = getCachedOrders(user?.id);
+        const mergedMap = new Map<string, Order>();
+        for (const item of localItems) {
+          mergedMap.set(item.id, item);
+        }
+        for (const item of serverItems) {
+          mergedMap.set(item.id, item);
+        }
+        const combined = Array.from(mergedMap.values()).sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+        setOrders(combined);
         if (!silent) setLoading(false);
       })
       .catch(e => {
         console.warn('Order list fetch notice:', e?.message || e);
+        setOrders(getCachedOrders(user?.id));
         if (!silent) setLoading(false);
       });
   };

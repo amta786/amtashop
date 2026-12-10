@@ -4605,7 +4605,8 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
 
   const shouldAttachVite = options.attachVite ?? (process.env.NODE_ENV !== 'production' && !process.env.VERCEL);
   if (shouldAttachVite && !process.env.VERCEL) {
-    const { createServer: createViteServer } = await import('vite');
+    const vitePkg = 'vite';
+    const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
