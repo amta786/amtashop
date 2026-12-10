@@ -162,7 +162,7 @@ export const initPools = () => {
       ? 5432
       : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432);
 
-    const connTimeout = process.env.VERCEL ? 4000 : 15000;
+    const connTimeout = process.env.VERCEL ? 2500 : 15000;
     backupPool = new Pool({
       host: systemSqlHost,
       user: systemSqlUser,
@@ -263,7 +263,7 @@ export const initPools = () => {
       isPrimaryConfigured: true,
     };
 
-    const primaryConnTimeout = process.env.VERCEL ? 4000 : 8000;
+    const primaryConnTimeout = process.env.VERCEL ? 2500 : 8000;
     primaryPool = new Pool({
       host: customHost,
       user: dbUser,
@@ -471,195 +471,239 @@ export const createPool = () => poolProxy;
 // Initialize Drizzle with the proxy pool and schema
 export const db = drizzle({ client: poolProxy as any, schema });
 
+let schemaEnsurePromise: Promise<boolean> | null = null;
+let schemaEnsuredOk = false;
+let lastSchemaFailureAt = 0;
+const SCHEMA_FAILURE_COOLDOWN_MS = 15000;
+
 // Auto-initialize schema for primary database / Supabase / Backup Pool
-export const ensureDatabaseSchema = async () => {
-  try {
-    initPools();
-    if (!activePool && !backupPool) {
-      return;
-    }
-    await probePrimaryHostIfNeeded();
-    
-    // Attempt with admin credentials only when operating on the platform backup database
+export const ensureDatabaseSchema = async (force: boolean = false): Promise<boolean> => {
+  if (!force && schemaEnsuredOk) return true;
+  if (!force && lastSchemaFailureAt && Date.now() - lastSchemaFailureAt < SCHEMA_FAILURE_COOLDOWN_MS) {
+    return false;
+  }
+  if (schemaEnsurePromise) return schemaEnsurePromise;
+
+  schemaEnsurePromise = (async (): Promise<boolean> => {
     let ddlPool = poolProxy as any;
     let isTempAdminPool = false;
-    const usingPrimary = Boolean(primaryPool && activePool === primaryPool && !isPrimaryFailed);
-    if (!usingPrimary && systemSqlHost && process.env.SQL_ADMIN_USER && process.env.SQL_ADMIN_PASSWORD) {
-      try {
-        const isUnixSocket = systemSqlHost.startsWith('/');
-        ddlPool = new Pool({
-          host: systemSqlHost,
-          user: process.env.SQL_ADMIN_USER,
-          password: process.env.SQL_ADMIN_PASSWORD,
-          database: systemSqlDbName,
-          port: isUnixSocket ? 5432 : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432),
-          connectionTimeoutMillis: 8000,
-        });
-        isTempAdminPool = true;
-      } catch {
-        ddlPool = poolProxy as any;
-      }
-    }
-
-    let existingTables: string[] = [];
     try {
-      const res = await ddlPool.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'");
-      existingTables = res.rows.map((r: any) => r.table_name);
-    } catch (e: any) {
-      console.warn('[PostgreSQL] Could not read existing tables list:', e?.message || e);
-    }
+      initPools();
+      if (!activePool && !backupPool) {
+        return false;
+      }
+      await probePrimaryHostIfNeeded();
 
-    const createStatements: Record<string, string> = {
-      users: `CREATE TABLE IF NOT EXISTS users (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE,
-        password TEXT DEFAULT 'customer123',
-        role TEXT NOT NULL DEFAULT 'customer',
-        avatar TEXT,
-        phone TEXT,
-        addresses TEXT,
-        total_spent DOUBLE PRECISION NOT NULL DEFAULT 0,
-        total_earned DOUBLE PRECISION NOT NULL DEFAULT 0,
-        loyalty_tier TEXT NOT NULL DEFAULT 'Bronze',
-        created_at TIMESTAMP NOT NULL DEFAULT NOW()
-      );`,
-      products: `CREATE TABLE IF NOT EXISTS products (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        description TEXT NOT NULL,
-        images TEXT NOT NULL,
-        price DOUBLE PRECISION NOT NULL,
-        discount DOUBLE PRECISION NOT NULL DEFAULT 0,
-        category TEXT NOT NULL,
-        brand TEXT NOT NULL,
-        sku TEXT NOT NULL,
-        stock INTEGER NOT NULL,
-        rating DOUBLE PRECISION NOT NULL DEFAULT 0,
-        reviews_count INTEGER NOT NULL DEFAULT 0,
-        tags TEXT,
-        specifications TEXT,
-        variants TEXT,
-        shipping_info TEXT,
-        seller_id TEXT,
-        video_url TEXT,
-        created_at TIMESTAMP NOT NULL DEFAULT NOW()
-      );`,
-      product_media: `CREATE TABLE IF NOT EXISTS product_media (
-        id TEXT PRIMARY KEY,
-        product_id TEXT NOT NULL,
-        media_type TEXT NOT NULL,
-        file_name TEXT NOT NULL,
-        media_url TEXT NOT NULL,
-        thumbnail_url TEXT,
-        display_order INTEGER NOT NULL DEFAULT 0,
-        is_primary BOOLEAN NOT NULL DEFAULT FALSE,
-        created_at TIMESTAMP NOT NULL DEFAULT NOW()
-      );`,
-      orders: `CREATE TABLE IF NOT EXISTS orders (
-        id TEXT PRIMARY KEY,
-        user_id TEXT,
-        guest_email TEXT,
-        currency TEXT NOT NULL DEFAULT 'USD',
-        items TEXT NOT NULL,
-        shipping_address TEXT NOT NULL,
-        billing_address TEXT NOT NULL,
-        payment_method TEXT NOT NULL,
-        payment_status TEXT NOT NULL,
-        order_status TEXT NOT NULL,
-        coupon_applied TEXT,
-        discount_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
-        tax_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
-        shipping_cost DOUBLE PRECISION NOT NULL DEFAULT 0,
-        total_amount DOUBLE PRECISION NOT NULL,
-        stock_deducted BOOLEAN NOT NULL DEFAULT TRUE,
-        gateway_order_id TEXT,
-        payment_mode TEXT DEFAULT 'sandbox',
-        transaction_id TEXT,
-        shipping_carrier TEXT,
-        shipping_service TEXT,
-        shipping_label_url TEXT,
-        shipping_track_url TEXT,
-        envia_shipment_id TEXT,
-        tracking_number TEXT,
-        tracking_carrier TEXT,
-        tracking_history TEXT,
-        created_at TIMESTAMP NOT NULL DEFAULT NOW()
-      );`,
-      payments: `CREATE TABLE IF NOT EXISTS payments (
-        id TEXT PRIMARY KEY,
-        order_id TEXT NOT NULL,
-        buyer_id TEXT,
-        seller_id TEXT,
-        amount DOUBLE PRECISION NOT NULL,
-        commission_rate DOUBLE PRECISION NOT NULL DEFAULT 10,
-        buyer_cashback DOUBLE PRECISION NOT NULL DEFAULT 0,
-        status TEXT NOT NULL DEFAULT 'pending',
-        gateway TEXT,
-        payment_method TEXT,
-        gateway_order_id TEXT,
-        transaction_id TEXT,
-        currency TEXT NOT NULL DEFAULT 'USD',
-        payment_mode TEXT DEFAULT 'sandbox',
-        failure_reason TEXT,
-        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-      );`
-    };
-
-    for (const [tbl, stmt] of Object.entries(createStatements)) {
-      if (!existingTables.includes(tbl)) {
+      // Attempt with admin credentials only when operating on the platform backup database
+      const usingPrimary = Boolean(primaryPool && activePool === primaryPool && !isPrimaryFailed);
+      if (!usingPrimary && systemSqlHost && process.env.SQL_ADMIN_USER && process.env.SQL_ADMIN_PASSWORD) {
         try {
-          await ddlPool.query(stmt);
-          existingTables.push(tbl);
-        } catch (stmtErr: any) {
-          // Normal if schema is pre-managed or permission is restricted
+          const isUnixSocket = systemSqlHost.startsWith('/');
+          ddlPool = new Pool({
+            host: systemSqlHost,
+            user: process.env.SQL_ADMIN_USER,
+            password: process.env.SQL_ADMIN_PASSWORD,
+            database: systemSqlDbName,
+            port: isUnixSocket ? 5432 : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432),
+            connectionTimeoutMillis: process.env.VERCEL ? 2500 : 8000,
+          });
+          isTempAdminPool = true;
+        } catch {
+          ddlPool = poolProxy as any;
         }
       }
-    }
 
-    // Ensure new columns exist on existing users, orders, and payments tables
-    const alterStatements = [
-      "ALTER TABLE users ADD COLUMN IF NOT EXISTS password TEXT DEFAULT 'customer123';",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'USD';",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS stock_deducted BOOLEAN NOT NULL DEFAULT TRUE;",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS gateway_order_id TEXT;",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode TEXT DEFAULT 'sandbox';",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS transaction_id TEXT;",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_carrier TEXT;",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_service TEXT;",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_label_url TEXT;",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_track_url TEXT;",
-      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS envia_shipment_id TEXT;",
-      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gateway TEXT;",
-      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_method TEXT;",
-      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gateway_order_id TEXT;",
-      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS transaction_id TEXT;",
-      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'USD';",
-      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_mode TEXT DEFAULT 'sandbox';",
-      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS failure_reason TEXT;",
-      "ALTER TABLE payments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT NOW();"
-    ];
-
-    for (const alterSql of alterStatements) {
+      const existingTables = new Set<string>();
+      const existingColumns = new Map<string, Set<string>>();
       try {
-        await ddlPool.query(alterSql);
-      } catch {
-        // Ignored if column already exists or lacks DDL permission
+        const res = await ddlPool.query(
+          "SELECT t.table_name, c.column_name FROM information_schema.tables t LEFT JOIN information_schema.columns c ON t.table_schema = c.table_schema AND t.table_name = c.table_name WHERE t.table_schema = 'public'"
+        );
+        for (const r of res.rows || []) {
+          if (r.table_name) {
+            existingTables.add(r.table_name);
+            if (!existingColumns.has(r.table_name)) {
+              existingColumns.set(r.table_name, new Set<string>());
+            }
+            if (r.column_name) {
+              existingColumns.get(r.table_name)!.add(r.column_name);
+            }
+          }
+        }
+      } catch (e: any) {
+        lastSchemaFailureAt = Date.now();
+        console.info('[PostgreSQL] Schema probe skipped (database unreachable or auth pending):', e?.message || e);
+        return false;
       }
-    }
 
-    // Grant permissions if admin pool was used
-    if (isTempAdminPool) {
-      try {
-        await ddlPool.query("GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ai_studio_app_user;");
-      } catch {}
-      try {
-        await ddlPool.end();
-      } catch {}
+      const createStatements: Record<string, string> = {
+        users: `CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          email TEXT NOT NULL UNIQUE,
+          password TEXT DEFAULT 'customer123',
+          role TEXT NOT NULL DEFAULT 'customer',
+          avatar TEXT,
+          phone TEXT,
+          addresses TEXT,
+          total_spent DOUBLE PRECISION NOT NULL DEFAULT 0,
+          total_earned DOUBLE PRECISION NOT NULL DEFAULT 0,
+          loyalty_tier TEXT NOT NULL DEFAULT 'Bronze',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );`,
+        products: `CREATE TABLE IF NOT EXISTS products (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL,
+          images TEXT NOT NULL,
+          price DOUBLE PRECISION NOT NULL,
+          discount DOUBLE PRECISION NOT NULL DEFAULT 0,
+          category TEXT NOT NULL,
+          brand TEXT NOT NULL,
+          sku TEXT NOT NULL,
+          stock INTEGER NOT NULL,
+          rating DOUBLE PRECISION NOT NULL DEFAULT 0,
+          reviews_count INTEGER NOT NULL DEFAULT 0,
+          tags TEXT,
+          specifications TEXT,
+          variants TEXT,
+          shipping_info TEXT,
+          seller_id TEXT,
+          video_url TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );`,
+        product_media: `CREATE TABLE IF NOT EXISTS product_media (
+          id TEXT PRIMARY KEY,
+          product_id TEXT NOT NULL,
+          media_type TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          media_url TEXT NOT NULL,
+          thumbnail_url TEXT,
+          display_order INTEGER NOT NULL DEFAULT 0,
+          is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );`,
+        orders: `CREATE TABLE IF NOT EXISTS orders (
+          id TEXT PRIMARY KEY,
+          user_id TEXT,
+          guest_email TEXT,
+          currency TEXT NOT NULL DEFAULT 'USD',
+          items TEXT NOT NULL,
+          shipping_address TEXT NOT NULL,
+          billing_address TEXT NOT NULL,
+          payment_method TEXT NOT NULL,
+          payment_status TEXT NOT NULL,
+          order_status TEXT NOT NULL,
+          coupon_applied TEXT,
+          discount_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+          tax_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+          shipping_cost DOUBLE PRECISION NOT NULL DEFAULT 0,
+          total_amount DOUBLE PRECISION NOT NULL,
+          stock_deducted BOOLEAN NOT NULL DEFAULT TRUE,
+          gateway_order_id TEXT,
+          payment_mode TEXT DEFAULT 'sandbox',
+          transaction_id TEXT,
+          shipping_carrier TEXT,
+          shipping_service TEXT,
+          shipping_label_url TEXT,
+          shipping_track_url TEXT,
+          envia_shipment_id TEXT,
+          tracking_number TEXT,
+          tracking_carrier TEXT,
+          tracking_history TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );`,
+        payments: `CREATE TABLE IF NOT EXISTS payments (
+          id TEXT PRIMARY KEY,
+          order_id TEXT NOT NULL,
+          buyer_id TEXT,
+          seller_id TEXT,
+          amount DOUBLE PRECISION NOT NULL,
+          commission_rate DOUBLE PRECISION NOT NULL DEFAULT 10,
+          buyer_cashback DOUBLE PRECISION NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending',
+          gateway TEXT,
+          payment_method TEXT,
+          gateway_order_id TEXT,
+          transaction_id TEXT,
+          currency TEXT NOT NULL DEFAULT 'USD',
+          payment_mode TEXT DEFAULT 'sandbox',
+          failure_reason TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );`
+      };
+
+      let createdAny = false;
+      for (const [tbl, stmt] of Object.entries(createStatements)) {
+        if (!existingTables.has(tbl)) {
+          try {
+            await ddlPool.query(stmt);
+            existingTables.add(tbl);
+            createdAny = true;
+          } catch {
+            // Normal if schema is pre-managed or permission is restricted
+          }
+        }
+      }
+
+      // Only run ALTER TABLE statements for columns actually missing on existing tables
+      const alterChecks: Array<{ table: string; column: string; sql: string }> = [
+        { table: 'users', column: 'password', sql: "ALTER TABLE users ADD COLUMN IF NOT EXISTS password TEXT DEFAULT 'customer123';" },
+        { table: 'orders', column: 'currency', sql: "ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'USD';" },
+        { table: 'orders', column: 'stock_deducted', sql: 'ALTER TABLE orders ADD COLUMN IF NOT EXISTS stock_deducted BOOLEAN NOT NULL DEFAULT TRUE;' },
+        { table: 'orders', column: 'gateway_order_id', sql: 'ALTER TABLE orders ADD COLUMN IF NOT EXISTS gateway_order_id TEXT;' },
+        { table: 'orders', column: 'payment_mode', sql: "ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode TEXT DEFAULT 'sandbox';" },
+        { table: 'orders', column: 'transaction_id', sql: 'ALTER TABLE orders ADD COLUMN IF NOT EXISTS transaction_id TEXT;' },
+        { table: 'orders', column: 'shipping_carrier', sql: 'ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_carrier TEXT;' },
+        { table: 'orders', column: 'shipping_service', sql: 'ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_service TEXT;' },
+        { table: 'orders', column: 'shipping_label_url', sql: 'ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_label_url TEXT;' },
+        { table: 'orders', column: 'shipping_track_url', sql: 'ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_track_url TEXT;' },
+        { table: 'orders', column: 'envia_shipment_id', sql: 'ALTER TABLE orders ADD COLUMN IF NOT EXISTS envia_shipment_id TEXT;' },
+        { table: 'payments', column: 'gateway', sql: 'ALTER TABLE payments ADD COLUMN IF NOT EXISTS gateway TEXT;' },
+        { table: 'payments', column: 'payment_method', sql: 'ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_method TEXT;' },
+        { table: 'payments', column: 'gateway_order_id', sql: 'ALTER TABLE payments ADD COLUMN IF NOT EXISTS gateway_order_id TEXT;' },
+        { table: 'payments', column: 'transaction_id', sql: 'ALTER TABLE payments ADD COLUMN IF NOT EXISTS transaction_id TEXT;' },
+        { table: 'payments', column: 'currency', sql: "ALTER TABLE payments ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'USD';" },
+        { table: 'payments', column: 'payment_mode', sql: "ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_mode TEXT DEFAULT 'sandbox';" },
+        { table: 'payments', column: 'failure_reason', sql: 'ALTER TABLE payments ADD COLUMN IF NOT EXISTS failure_reason TEXT;' },
+        { table: 'payments', column: 'updated_at', sql: 'ALTER TABLE payments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT NOW();' },
+      ];
+
+      for (const check of alterChecks) {
+        const cols = existingColumns.get(check.table);
+        if (cols && !cols.has(check.column)) {
+          try {
+            await ddlPool.query(check.sql);
+          } catch {
+            // Ignored if column already exists or lacks DDL permission
+          }
+        }
+      }
+
+      if (isTempAdminPool && createdAny) {
+        try {
+          await ddlPool.query('GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ai_studio_app_user;');
+        } catch {}
+      }
+
+      schemaEnsuredOk = true;
+      lastSchemaFailureAt = 0;
+      return true;
+    } catch (err: any) {
+      lastSchemaFailureAt = Date.now();
+      console.info('[PostgreSQL] Database schema initialization notice:', err?.message || err);
+      return false;
+    } finally {
+      if (isTempAdminPool && ddlPool && typeof ddlPool.end === 'function') {
+        try {
+          await ddlPool.end();
+        } catch {}
+      }
+      schemaEnsurePromise = null;
     }
-  } catch (err: any) {
-    console.warn('[PostgreSQL] Database schema initialization notice:', err?.message || err);
-  }
+  })();
+
+  return schemaEnsurePromise;
 };
 

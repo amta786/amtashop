@@ -1238,12 +1238,38 @@ export class DatasheetService {
   }
 
   private static schemaInitialized = false;
+  private static pgWriteCooldownUntil = 0;
+  private static lastWriteNeedsSchemaRetry = false;
+
+  private static isSchemaMissingError(err: any): boolean {
+    const code = err?.code || err?.cause?.code;
+    const msg = String(err?.cause?.message || err?.message || '');
+    return code === '42P01' || code === '42703' || msg.includes('does not exist');
+  }
 
   private static async syncRecordToPostgreSQL(collection: string, action: 'insert' | 'update' | 'delete', record: any): Promise<boolean> {
+    this.lastWriteNeedsSchemaRetry = false;
     if (!isDatabaseConfigured()) return true;
+    if (Date.now() < this.pgWriteCooldownUntil) {
+      if (action !== 'delete' && record?.id) {
+        if (collection === 'products') this.unsyncedProductIds.add(record.id);
+        else if (collection === 'users') this.unsyncedUserIds.add(record.id);
+        else if (collection === 'orders') this.unsyncedOrderIds.add(record.id);
+      }
+      return false;
+    }
     try {
       if (!this.schemaInitialized) {
-        await ensureDatabaseSchema();
+        const schemaOk = await ensureDatabaseSchema();
+        if (!schemaOk) {
+          this.pgWriteCooldownUntil = Date.now() + 15000;
+          if (action !== 'delete' && record?.id) {
+            if (collection === 'products') this.unsyncedProductIds.add(record.id);
+            else if (collection === 'users') this.unsyncedUserIds.add(record.id);
+            else if (collection === 'orders') this.unsyncedOrderIds.add(record.id);
+          }
+          return false;
+        }
         this.schemaInitialized = true;
       }
 
@@ -1438,7 +1464,7 @@ export class DatasheetService {
         }
       }
       return true;
-    } catch (e) {
+    } catch (e: any) {
       if (action !== 'delete' && record?.id) {
         if (collection === 'products') {
           this.unsyncedProductIds.add(record.id);
@@ -1448,7 +1474,12 @@ export class DatasheetService {
           this.unsyncedOrderIds.add(record.id);
         }
       }
-      console.error(`[PostgreSQL] Background sync error for ${collection} (${action}):`, e);
+      if (this.isSchemaMissingError(e)) {
+        this.lastWriteNeedsSchemaRetry = true;
+      } else {
+        this.pgWriteCooldownUntil = Date.now() + 15000;
+      }
+      console.info(`[PostgreSQL] Deferred sync for ${collection} (${action}, saved locally):`, e?.cause?.message || e?.message || e);
       return false;
     }
   }
@@ -1472,9 +1503,15 @@ export class DatasheetService {
   ): Promise<PaymentRecord[]> {
     this.init();
     if (!this.db) throw new Error('Database not initialized');
-    if (!this.schemaInitialized) {
-      await ensureDatabaseSchema();
-      this.schemaInitialized = true;
+    let canWritePg = isDatabaseConfigured() && Date.now() >= this.pgWriteCooldownUntil;
+    if (canWritePg && !this.schemaInitialized) {
+      const schemaOk = await ensureDatabaseSchema();
+      if (schemaOk) {
+        this.schemaInitialized = true;
+      } else {
+        this.pgWriteCooldownUntil = Date.now() + 15000;
+        canWritePg = false;
+      }
     }
 
     const mappedStatus: 'pending' | 'completed' | 'failed' | 'refunded' =
@@ -1563,34 +1600,18 @@ export class DatasheetService {
       }
       savedRecords.push(paymentPayload);
 
-      try {
-        await db.insert(payments)
-          .values({
-            id: uniquePaymentId,
-            orderId: order.id,
-            buyerId,
-            sellerId,
-            amount: itemAmount,
-            commissionRate,
-            buyerCashback,
-            status: mappedStatus,
-            gateway: resolvedGateway,
-            paymentMethod: resolvedPaymentMethod,
-            gatewayOrderId: resolvedGatewayOrderId,
-            transactionId: resolvedTransactionId,
-            currency: resolvedCurrency,
-            paymentMode: resolvedPaymentMode,
-            failureReason: resolvedFailureReason,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: payments.id,
-            set: {
-              status: mappedStatus,
+      if (canWritePg) {
+        try {
+          await db.insert(payments)
+            .values({
+              id: uniquePaymentId,
+              orderId: order.id,
+              buyerId,
+              sellerId,
               amount: itemAmount,
               commissionRate,
               buyerCashback,
+              status: mappedStatus,
               gateway: resolvedGateway,
               paymentMethod: resolvedPaymentMethod,
               gatewayOrderId: resolvedGatewayOrderId,
@@ -1598,11 +1619,31 @@ export class DatasheetService {
               currency: resolvedCurrency,
               paymentMode: resolvedPaymentMode,
               failureReason: resolvedFailureReason,
+              createdAt: now,
               updatedAt: now,
-            },
-          });
-      } catch (err) {
-        console.warn('[PostgreSQL] Payment detail upsert notice:', err);
+            })
+            .onConflictDoUpdate({
+              target: payments.id,
+              set: {
+                status: mappedStatus,
+                amount: itemAmount,
+                commissionRate,
+                buyerCashback,
+                gateway: resolvedGateway,
+                paymentMethod: resolvedPaymentMethod,
+                gatewayOrderId: resolvedGatewayOrderId,
+                transactionId: resolvedTransactionId,
+                currency: resolvedCurrency,
+                paymentMode: resolvedPaymentMode,
+                failureReason: resolvedFailureReason,
+                updatedAt: now,
+              },
+            });
+        } catch (err: any) {
+          this.pgWriteCooldownUntil = Date.now() + 15000;
+          canWritePg = false;
+          console.info('[PostgreSQL] Payment detail upsert deferred (saved locally):', err?.cause?.message || err?.message || err);
+        }
       }
     }
 
@@ -2031,14 +2072,16 @@ export class DatasheetService {
       this.unsyncedOrderIds.add(record.id);
     }
 
-    if (isDatabaseConfigured()) {
+    if (isDatabaseConfigured() && Date.now() >= this.pgWriteCooldownUntil) {
       const syncOp = (async () => {
         const ok = await this.syncRecordToPostgreSQL(collection, 'insert', record);
-        if (!ok) {
+        if (!ok && this.lastWriteNeedsSchemaRetry) {
           this.schemaInitialized = false;
-          await ensureDatabaseSchema();
-          this.schemaInitialized = true;
-          await this.syncRecordToPostgreSQL(collection, 'insert', record);
+          const schemaOk = await ensureDatabaseSchema(true);
+          if (schemaOk) {
+            this.schemaInitialized = true;
+            await this.syncRecordToPostgreSQL(collection, 'insert', record);
+          }
         }
       })();
 
@@ -2146,20 +2189,24 @@ export class DatasheetService {
       this.unsyncedOrderIds.add(updated.id);
     }
 
-    const syncOp = (async () => {
-      const ok = await this.syncRecordToPostgreSQL(collection, 'update', updated);
-      if (!ok) {
-        this.schemaInitialized = false;
-        await ensureDatabaseSchema();
-        this.schemaInitialized = true;
-        await this.syncRecordToPostgreSQL(collection, 'update', updated);
-      }
-    })();
+    if (isDatabaseConfigured() && Date.now() >= this.pgWriteCooldownUntil) {
+      const syncOp = (async () => {
+        const ok = await this.syncRecordToPostgreSQL(collection, 'update', updated);
+        if (!ok && this.lastWriteNeedsSchemaRetry) {
+          this.schemaInitialized = false;
+          const schemaOk = await ensureDatabaseSchema(true);
+          if (schemaOk) {
+            this.schemaInitialized = true;
+            await this.syncRecordToPostgreSQL(collection, 'update', updated);
+          }
+        }
+      })();
 
-    if (collection === 'products' || collection === 'product_media') {
-      await this.trackProductWrite(syncOp);
-    } else {
-      await syncOp;
+      if (collection === 'products' || collection === 'product_media') {
+        await this.trackProductWrite(syncOp);
+      } else {
+        await syncOp;
+      }
     }
 
     if (collection === 'products') {

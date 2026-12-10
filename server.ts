@@ -1594,140 +1594,157 @@ Respond strictly in JSON format matching the schema.`;
 
   // Payments & Checkout flow
   app.post('/api/payments/create', async (req, res) => {
-    const {
-      gateway,
-      items,
-      shippingAddress,
-      billingAddress,
-      userId,
-      guestEmail,
-      currency,
-      couponCode,
-      subtotal,
-      shippingCost,
-      shippingCarrier,
-      shippingService,
-      taxAmount,
-      discountAmount,
-      totalAmount
-    } = req.body;
-
-    if (!items || items.length === 0) {
-      return res.status(400).json({ message: 'No items in checkout order' });
-    }
-
-    // Check stock availability & deduct item count (inventory reservation)
-    for (const item of items) {
-      const product = DatasheetService.getRecord('products', item.productId) as Product | null;
-      if (product && product.stock < item.quantity) {
-        return res.status(400).json({
-          message: `Insufficient stock for "${product.name}". Available stock: ${product.stock}, requested: ${item.quantity}.`
-        });
-      }
-    }
-
-    // Deduct stock for all items in order
-    for (const item of items) {
-      const product = DatasheetService.getRecord('products', item.productId) as Product | null;
-      if (product) {
-        const newStock = Math.max(0, product.stock - item.quantity);
-        await DatasheetService.updateRecordAsync('products', product.id, { stock: newStock });
-        broadcastCatalogUpdate('stock-updated', product.id);
-      }
-    }
-
-    // Generate draft Order in database
-    const draftOrder = await DatasheetService.createRecordAsync('orders', {
-      userId: userId || null,
-      guestEmail,
-      currency: currency || 'USD',
-      items,
-      shippingAddress,
-      billingAddress,
-      paymentMethod: gateway === 'stripe' ? 'Stripe Credit Card' : gateway === 'razorpay' ? 'Razorpay UPI/Card' : 'PayPal Secure Wallet',
-      paymentStatus: 'pending',
-      orderStatus: 'processing',
-      couponApplied: couponCode || null,
-      discountAmount: discountAmount || 0,
-      taxAmount: taxAmount || 0,
-      shippingCost: shippingCost || 0,
-      shippingCarrier: shippingCarrier || undefined,
-      shippingService: shippingService || undefined,
-      totalAmount: totalAmount || 0,
-      stockDeducted: true,
-      trackingNumber: null,
-      trackingCarrier: shippingCarrier || null,
-      trackingHistory: [
-        { status: 'Processing', date: new Date().toISOString(), description: 'Order created, item stock deducted and awaiting payment verification.' }
-      ]
-    }) as Order;
-
     try {
-      // Call payment service strategy
-      const paymentOrder = await PaymentService.createOrder(gateway, draftOrder);
-      const updatedDraft = await DatasheetService.updateRecordAsync('orders', draftOrder.id, {
-        gatewayOrderId: paymentOrder.id,
-        paymentMode: paymentOrder.mode || 'sandbox'
-      }) as Order | null;
-      await DatasheetService.recordOrderPaymentDetailsAsync(updatedDraft || {
-        ...draftOrder,
-        gatewayOrderId: paymentOrder.id,
-        paymentMode: paymentOrder.mode || 'sandbox'
-      }, {
-        gateway,
-        statusOverride: 'pending'
-      });
-      res.json({
-        orderId: draftOrder.id,
-        paymentOrder,
-        success: true
-      });
-    } catch (e: any) {
-      console.error('Payment order creation failed:', e);
-      // Restore stock on order creation failure
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const {
+        gateway: rawGateway,
+        items,
+        shippingAddress,
+        billingAddress,
+        userId,
+        guestEmail,
+        currency,
+        couponCode,
+        shippingCost,
+        shippingCarrier,
+        shippingService,
+        taxAmount,
+        discountAmount,
+        totalAmount
+      } = body;
+
+      const normalizedGateway = typeof rawGateway === 'string' ? rawGateway.trim().toLowerCase() : 'stripe';
+      const gateway: 'stripe' | 'razorpay' | 'paypal' =
+        normalizedGateway === 'razorpay' || normalizedGateway === 'paypal' ? normalizedGateway : 'stripe';
+
+      if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ message: 'No items in checkout order' });
+      }
+
+      // Check stock availability & deduct item count (inventory reservation)
+      for (const item of items) {
+        const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+        if (product && product.stock < (Number(item.quantity) || 1)) {
+          return res.status(400).json({
+            message: `Insufficient stock for "${product.name}". Available stock: ${product.stock}, requested: ${item.quantity}.`
+          });
+        }
+      }
+
+      // Deduct stock for all items in order
       for (const item of items) {
         const product = DatasheetService.getRecord('products', item.productId) as Product | null;
         if (product) {
-          await DatasheetService.updateRecordAsync('products', product.id, { stock: product.stock + item.quantity });
+          const newStock = Math.max(0, product.stock - (Number(item.quantity) || 1));
+          await DatasheetService.updateRecordAsync('products', product.id, { stock: newStock });
           broadcastCatalogUpdate('stock-updated', product.id);
         }
       }
-      const failedDraft = await DatasheetService.updateRecordAsync('orders', draftOrder.id, {
-        paymentStatus: 'failed',
-        stockDeducted: false
-      }) as Order | null;
-      await DatasheetService.recordOrderPaymentDetailsAsync(failedDraft || draftOrder, {
-        gateway,
-        failureReason: e.message || 'Payment Order initialization failed',
-        statusOverride: 'failed'
-      });
-      res.status(500).json({ message: e.message || 'Payment Order initialization failed' });
+
+      // Generate draft Order in database
+      const draftOrder = await DatasheetService.createRecordAsync('orders', {
+        userId: userId || null,
+        guestEmail,
+        currency: currency || 'USD',
+        items,
+        shippingAddress: shippingAddress || {},
+        billingAddress: billingAddress || shippingAddress || {},
+        paymentMethod: gateway === 'stripe' ? 'Stripe Credit Card' : gateway === 'razorpay' ? 'Razorpay UPI/Card' : 'PayPal Secure Wallet',
+        paymentStatus: 'pending',
+        orderStatus: 'processing',
+        couponApplied: couponCode || null,
+        discountAmount: Number(discountAmount) || 0,
+        taxAmount: Number(taxAmount) || 0,
+        shippingCost: Number(shippingCost) || 0,
+        shippingCarrier: shippingCarrier || undefined,
+        shippingService: shippingService || undefined,
+        totalAmount: Number(totalAmount) || 0,
+        stockDeducted: true,
+        trackingNumber: null,
+        trackingCarrier: shippingCarrier || null,
+        trackingHistory: [
+          { status: 'Processing', date: new Date().toISOString(), description: 'Order created, item stock deducted and awaiting payment verification.' }
+        ]
+      }) as Order;
+
+      try {
+        // Call payment service strategy
+        const paymentOrder = await PaymentService.createOrder(gateway, draftOrder);
+        const updatedDraft = await DatasheetService.updateRecordAsync('orders', draftOrder.id, {
+          gatewayOrderId: paymentOrder.id,
+          paymentMode: paymentOrder.mode || 'sandbox'
+        }) as Order | null;
+        await DatasheetService.recordOrderPaymentDetailsAsync(updatedDraft || {
+          ...draftOrder,
+          gatewayOrderId: paymentOrder.id,
+          paymentMode: paymentOrder.mode || 'sandbox'
+        }, {
+          gateway,
+          statusOverride: 'pending'
+        }).catch(payErr => {
+          console.info('[PaymentCreate] Payment detail logging note:', payErr?.message || payErr);
+        });
+        return res.json({
+          orderId: draftOrder.id,
+          paymentOrder,
+          success: true
+        });
+      } catch (e: any) {
+        console.error('Payment order creation failed:', e);
+        // Restore stock on order creation failure
+        for (const item of items) {
+          const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+          if (product) {
+            await DatasheetService.updateRecordAsync('products', product.id, { stock: product.stock + (Number(item.quantity) || 1) }).catch(() => {});
+            broadcastCatalogUpdate('stock-updated', product.id);
+          }
+        }
+        const failedDraft = await DatasheetService.updateRecordAsync('orders', draftOrder.id, {
+          paymentStatus: 'failed',
+          stockDeducted: false
+        }).catch(() => null) as Order | null;
+        await DatasheetService.recordOrderPaymentDetailsAsync(failedDraft || draftOrder, {
+          gateway,
+          failureReason: e?.message || 'Payment Order initialization failed',
+          statusOverride: 'failed'
+        }).catch(() => {});
+        return res.status(500).json({ message: e?.message || 'Payment Order initialization failed' });
+      }
+    } catch (outerErr: any) {
+      console.error('[PaymentCreate] Unexpected error:', outerErr);
+      return res.status(500).json({ message: outerErr?.message || 'Payment Order initialization failed' });
     }
   });
 
   app.post('/api/payments/verify', async (req, res) => {
-    const {
-      orderId,
-      paymentId,
-      signature,
-      gateway,
-      razorpayOrderId,
-      attempt = 1,
-      maxAttempts = 1,
-      deferStockRestore = false
-    } = req.body;
-
-    const order = DatasheetService.getRecord('orders', orderId) as Order | null;
-    if (!order) {
-      console.warn('[PaymentVerify] Verification failed before signature check — order draft not found:', {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const {
         orderId,
-        gateway,
         paymentId,
+        signature,
+        gateway,
         razorpayOrderId,
-        attempt
-      });
-      return res.status(404).json({ message: 'Associated order draft not found', success: false, retryable: false });
-    }
+        attempt = 1,
+        maxAttempts = 1,
+        deferStockRestore = false
+      } = body;
+
+      let order = orderId ? (DatasheetService.getRecord('orders', orderId) as Order | null) : null;
+      if (!order && orderId) {
+        await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+        order = DatasheetService.getRecord('orders', orderId) as Order | null;
+      }
+      if (!order) {
+        console.warn('[PaymentVerify] Verification failed before signature check — order draft not found:', {
+          orderId,
+          gateway,
+          paymentId,
+          razorpayOrderId,
+          attempt
+        });
+        return res.status(404).json({ message: 'Associated order draft not found', success: false, retryable: false });
+      }
 
     // Idempotent guard: if an earlier attempt actually succeeded on the server, return success cleanly
     if (order.paymentStatus === 'paid') {
@@ -1961,6 +1978,14 @@ Respond strictly in JSON format matching the schema.`;
         stockRestored: !shouldDeferRestore,
         attempt,
         success: false
+      });
+    }
+    } catch (verifyOuterErr: any) {
+      console.error('[PaymentVerify] Unexpected outer error:', verifyOuterErr);
+      return res.status(500).json({
+        message: verifyOuterErr?.message || 'Payment verification failed unexpectedly',
+        success: false,
+        retryable: true,
       });
     }
   });
