@@ -648,6 +648,32 @@
       "loyaltyTier": "Bronze"
     },
     {
+      "id": "user_seller",
+      "name": "AWF Merchant Co.",
+      "email": "seller@ecommerce.com",
+      "password": "seller123",
+      "role": "seller",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
+      "phone": "+1 (555) 041-9988",
+      "addresses": [
+        {
+          "id": "addr_seller_wh",
+          "name": "East Coast Distribution Center",
+          "street": "450 Logistics Blvd",
+          "city": "Newark",
+          "state": "NJ",
+          "postalCode": "07101",
+          "country": "United States",
+          "phone": "+1 (555) 041-9988",
+          "type": "shipping"
+        }
+      ],
+      "createdAt": "2026-07-11T05:43:15.721Z",
+      "totalSpent": 48,
+      "totalEarned": 2361.249999999999,
+      "loyaltyTier": "Bronze"
+    },
+    {
       "id": "user_customer",
       "name": "Jane Doe",
       "email": "customer@ecommerce.com",
@@ -684,32 +710,6 @@
       "createdAt": "2026-12-01T14:29:55.718Z",
       "totalSpent": 12,
       "totalEarned": 1183.08,
-      "loyaltyTier": "Bronze"
-    },
-    {
-      "id": "user_seller",
-      "name": "AWF Merchant Co.",
-      "email": "seller@ecommerce.com",
-      "password": "seller123",
-      "role": "seller",
-      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
-      "phone": "+1 (555) 041-9988",
-      "addresses": [
-        {
-          "id": "addr_seller_wh",
-          "name": "East Coast Distribution Center",
-          "street": "450 Logistics Blvd",
-          "city": "Newark",
-          "state": "NJ",
-          "postalCode": "07101",
-          "country": "United States",
-          "phone": "+1 (555) 041-9988",
-          "type": "shipping"
-        }
-      ],
-      "createdAt": "2026-07-11T05:43:15.721Z",
-      "totalSpent": 48,
-      "totalEarned": 2315.169999999999,
       "loyaltyTier": "Bronze"
     }
   ],

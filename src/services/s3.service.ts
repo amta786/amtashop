@@ -124,11 +124,13 @@ export function deleteLocalMediaBuffer(mediaId: string): void {
 export async function uploadToS3(params: {
   mediaId?: string;
   fileName: string;
-  fileData: string; // Base64 string or Data URL
+  fileData?: string; // Base64 string, base64url, or Data URL
+  fileBuffer?: Buffer;
+  encoding?: 'base64' | 'base64url';
   fileType: string;
   productId?: string;
 }): Promise<{ mediaUrl: string; isS3: boolean; key: string; bucket: string; message: string }> {
-  const { fileName, fileData, fileType, productId } = params;
+  const { fileName, fileData = '', fileBuffer, encoding, fileType, productId } = params;
   const targetMediaId = params.mediaId || `med_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
   const cleanFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -136,7 +138,13 @@ export async function uploadToS3(params: {
   const objectKey = `${pathPrefix}/${Date.now()}_${cleanFileName}`;
 
   let buffer: Buffer;
-  if (fileData.startsWith('data:')) {
+  if (fileBuffer && Buffer.isBuffer(fileBuffer)) {
+    buffer = fileBuffer;
+  } else if (encoding === 'base64url') {
+    const standardBase64 = fileData.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = standardBase64 + '='.repeat((4 - (standardBase64.length % 4)) % 4);
+    buffer = Buffer.from(padded, 'base64');
+  } else if (fileData.startsWith('data:')) {
     const base64Content = fileData.split(',')[1] || '';
     buffer = Buffer.from(base64Content, 'base64');
   } else if (fileType === 'application/json' || fileData.trim().startsWith('{') || fileData.trim().startsWith('[')) {

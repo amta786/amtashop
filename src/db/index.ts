@@ -162,7 +162,7 @@ export const initPools = () => {
       ? 5432
       : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432);
 
-    const connTimeout = process.env.VERCEL ? 2500 : 15000;
+    const connTimeout = process.env.VERCEL ? 9000 : 15000;
     backupPool = new Pool({
       host: systemSqlHost,
       user: systemSqlUser,
@@ -171,6 +171,8 @@ export const initPools = () => {
       port,
       ssl: backupSsl ? { rejectUnauthorized: false } : false,
       connectionTimeoutMillis: connTimeout,
+      idleTimeoutMillis: 20000,
+      max: process.env.VERCEL ? 5 : 10,
     });
 
     backupPool.on('error', (err: any) => {
@@ -263,7 +265,7 @@ export const initPools = () => {
       isPrimaryConfigured: true,
     };
 
-    const primaryConnTimeout = process.env.VERCEL ? 2500 : 8000;
+    const primaryConnTimeout = process.env.VERCEL ? 9000 : 12000;
     primaryPool = new Pool({
       host: customHost,
       user: dbUser,
@@ -272,6 +274,8 @@ export const initPools = () => {
       port: dbPort,
       ssl: useSsl ? { rejectUnauthorized: false } : false,
       connectionTimeoutMillis: primaryConnTimeout,
+      idleTimeoutMillis: 20000,
+      max: process.env.VERCEL ? 5 : 10,
     });
 
     primaryPool.on('error', (err: any) => {
@@ -474,7 +478,7 @@ export const db = drizzle({ client: poolProxy as any, schema });
 let schemaEnsurePromise: Promise<boolean> | null = null;
 let schemaEnsuredOk = false;
 let lastSchemaFailureAt = 0;
-const SCHEMA_FAILURE_COOLDOWN_MS = 15000;
+const SCHEMA_FAILURE_COOLDOWN_MS = 3000;
 
 // Auto-initialize schema for primary database / Supabase / Backup Pool
 export const ensureDatabaseSchema = async (force: boolean = false): Promise<boolean> => {
@@ -505,7 +509,7 @@ export const ensureDatabaseSchema = async (force: boolean = false): Promise<bool
             password: process.env.SQL_ADMIN_PASSWORD,
             database: systemSqlDbName,
             port: isUnixSocket ? 5432 : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432),
-            connectionTimeoutMillis: process.env.VERCEL ? 2500 : 8000,
+            connectionTimeoutMillis: process.env.VERCEL ? 9000 : 12000,
           });
           isTempAdminPool = true;
         } catch {

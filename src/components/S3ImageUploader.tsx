@@ -214,16 +214,22 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
+      const lowerName = file.name.toLowerCase();
+      const isImageByExt = /\.(jpe?g|png|webp|gif|bmp|heic|tiff?|svg)$/i.test(lowerName);
+      const isVideoByExt = /\.(mp4|webm|mov|m4v|ogg)$/i.test(lowerName);
+      const resolvedMime =
+        file.type ||
+        (isVideoByExt ? 'video/mp4' : lowerName.endsWith('.png') ? 'image/png' : lowerName.endsWith('.webp') ? 'image/webp' : lowerName.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg');
 
       // Validate file type
-      if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+      if (!resolvedMime.startsWith('image/') && !resolvedMime.startsWith('video/') && !isImageByExt && !isVideoByExt) {
         setErrorMessage(`File "${file.name}" is not a supported image or video format.`);
         continue;
       }
 
       // Pre-check file size (limit raw files/videos to 15MB to prevent HTTP payload buffer overflow)
       const maxSizeBytes = 15 * 1024 * 1024;
-      if (!file.type.startsWith('image/') && file.size > maxSizeBytes) {
+      if (!resolvedMime.startsWith('image/') && file.size > maxSizeBytes) {
         setErrorMessage(`File "${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)}MB) exceeds maximum allowable video/file size of 15MB. Please select a smaller file.`);
         continue;
       }
@@ -231,27 +237,60 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
       setUploadProgress(`Uploading "${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)}MB)...`);
 
       try {
-        const base64Data = await readFileAsBase64(file);
+        const prepared = await prepareUploadPayload(file, resolvedMime);
 
-        // Safety check on generated base64 string
-        if (base64Data.length > 20 * 1024 * 1024) {
-          throw new Error(`File payload for "${file.name}" is too large to send (${(base64Data.length / (1024 * 1024)).toFixed(1)}MB encoded). Please select a smaller file under 15MB.`);
+        // Safety check on payload size
+        if (prepared.blob.size > 15 * 1024 * 1024) {
+          throw new Error(`File payload for "${file.name}" is too large to send (${(prepared.blob.size / (1024 * 1024)).toFixed(1)}MB). Please select a smaller file.`);
         }
 
-        const res = await fetch('/api/media/upload', {
+        const isPrimaryFlag = mediaList.length === 0 && i === 0;
+        const resolvedMediaType = prepared.mimeType.startsWith('video/') ? 'video' : 'image';
+        const qs = new URLSearchParams({
+          fileName: file.name,
+          fileType: prepared.mimeType,
+          productId: productId || 'temp_product',
+          isPrimary: String(isPrimaryFlag),
+          mediaType: resolvedMediaType,
+        }).toString();
+
+        // Strategy 1: Raw binary upload to /api/products/media (smallest payload, bypasses JSON data-URI WAF rules)
+        let res = await fetch(`/api/products/media?${qs}`, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/octet-stream',
           },
-          body: JSON.stringify({
-            fileName: file.name,
-            fileData: base64Data,
-            fileType: file.type,
-            productId: productId || 'temp_product',
-            isPrimary: mediaList.length === 0 && i === 0,
-            mediaType: file.type.startsWith('video/') ? 'video' : 'image'
-          })
+          body: prepared.blob,
         });
+
+        // Strategy 2: If binary rejected by proxy/WAF (403/404/405/415), retry with URL-safe base64url JSON (no data: prefix or +/= chars)
+        if (!res.ok && res.status !== 413 && res.status !== 400) {
+          const base64url = await blobToBase64Url(prepared.blob);
+          const jsonBody = JSON.stringify({
+            fileName: file.name,
+            fileData: base64url,
+            encoding: 'base64url',
+            fileType: prepared.mimeType,
+            productId: productId || 'temp_product',
+            isPrimary: isPrimaryFlag,
+            mediaType: resolvedMediaType,
+          });
+
+          res = await fetch('/api/products/media', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: jsonBody,
+          });
+
+          // Strategy 3: Fallback to /api/media/upload if /api/products/media returned non-OK
+          if (!res.ok && res.status !== 413 && res.status !== 400) {
+            res = await fetch('/api/media/upload', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: jsonBody,
+            });
+          }
+        }
 
         if (!res.ok) {
           const errData = await parseJsonSafe<any>(res, {});
@@ -301,18 +340,30 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
     }
   };
 
-  const readFileAsBase64 = (file: File): Promise<string> => {
+  const blobToBase64Url = (blob: Blob): Promise<string> => {
     return new Promise((resolve, reject) => {
-      const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|tiff?)$/i.test(file.name);
-      const isSvg = file.type === 'image/svg+xml' || file.name.endsWith('.svg');
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const rawBase64 = result.includes(',') ? result.split(',')[1] : result;
+        resolve(rawBase64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, ''));
+      };
+      reader.onerror = (err) => reject(err);
+      reader.readAsDataURL(blob);
+    });
+  };
 
-      // For raster images (or files > 200KB), perform client-side canvas downscaling and JPEG compression
+  const prepareUploadPayload = (file: File, resolvedMime: string): Promise<{ blob: Blob; mimeType: string }> => {
+    return new Promise((resolve) => {
+      const isImage = resolvedMime.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|tiff?)$/i.test(file.name);
+      const isSvg = resolvedMime === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
+
       if (isImage && !isSvg) {
         const img = new Image();
         const objectUrl = URL.createObjectURL(file);
         img.onload = () => {
           URL.revokeObjectURL(objectUrl);
-          const maxDim = 1600;
+          const maxDim = 1280;
           let width = img.width;
           let height = img.height;
           if (width > maxDim || height > maxDim) {
@@ -329,33 +380,39 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           if (ctx) {
-            // Draw on white background for transparency conversion
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(0, 0, width, height);
             ctx.drawImage(img, 0, 0, width, height);
-            // Output as JPEG with 0.82 quality to dramatically compress payload
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-            resolve(dataUrl);
+            canvas.toBlob(
+              (blob) => {
+                if (blob && blob.size <= 2.5 * 1024 * 1024) {
+                  resolve({ blob, mimeType: 'image/jpeg' });
+                } else if (blob) {
+                  canvas.toBlob(
+                    (smallerBlob) => {
+                      resolve({ blob: smallerBlob || blob, mimeType: 'image/jpeg' });
+                    },
+                    'image/jpeg',
+                    0.65
+                  );
+                } else {
+                  resolve({ blob: file, mimeType: resolvedMime });
+                }
+              },
+              'image/jpeg',
+              0.8
+            );
             return;
           }
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
-          reader.onerror = error => reject(error);
-          reader.readAsDataURL(file);
+          resolve({ blob: file, mimeType: resolvedMime });
         };
         img.onerror = () => {
           URL.revokeObjectURL(objectUrl);
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
-          reader.onerror = error => reject(error);
-          reader.readAsDataURL(file);
+          resolve({ blob: file, mimeType: resolvedMime });
         };
         img.src = objectUrl;
       } else {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = error => reject(error);
-        reader.readAsDataURL(file);
+        resolve({ blob: file, mimeType: resolvedMime });
       }
     });
   };

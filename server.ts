@@ -60,7 +60,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   // CORS & Social Crawler Headers Middleware (Facebook Debugger, Twitterbot, LinkedInBot)
   app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, DELETE, OPTIONS');
+    res.header('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
     res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
     if (req.path.startsWith('/api/')) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -94,6 +94,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   // Middleware
+  app.use(express.raw({ type: ['application/octet-stream', 'image/*', 'video/*'], limit: '50mb' }));
   app.use(express.json({ limit: '100mb' }));
   app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 
@@ -382,6 +383,50 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     } catch (err: any) {
       console.error('[Auth] OTP verify handler error:', err);
       res.status(500).json({ message: err?.message || 'OTP verification failed.' });
+    }
+  });
+
+  // Sync a client-authenticated user record into PostgreSQL if it was created during a cold-start fallback
+  app.post('/api/auth/sync', async (req, res) => {
+    try {
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+      const { id, name, email, password, role, avatar, phone, addresses } = req.body || {};
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      if (!normalizedEmail) {
+        return res.status(400).json({ message: 'Valid user email is required' });
+      }
+      const { items: existing } = DatasheetService.listRecords(
+        'users',
+        (u) => u.email.trim().toLowerCase() === normalizedEmail
+      );
+      if (existing.length > 0) {
+        const current = existing[0];
+        const updated = await DatasheetService.updateRecordAsync('users', current.id, {
+          name: name ? String(name).trim() : current.name,
+          phone: phone || current.phone,
+          avatar: avatar || current.avatar,
+        });
+        const { password: _, ...safeUser } = updated || current;
+        return res.json(safeUser);
+      }
+      const created = await DatasheetService.createRecordAsync('users', {
+        id: id && !String(id).startsWith('user_loc_') ? String(id) : undefined,
+        name: String(name || 'Customer').trim(),
+        email: normalizedEmail,
+        password: password || 'customer123',
+        role: role || 'customer',
+        avatar:
+          avatar ||
+          "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
+        phone: phone || undefined,
+        addresses: Array.isArray(addresses) ? addresses : [],
+        createdAt: new Date().toISOString(),
+      });
+      const { password: _, ...safeUser } = created;
+      res.status(201).json(safeUser);
+    } catch (err: any) {
+      console.error('[Auth] Sync user handler error:', err);
+      res.status(500).json({ message: err?.message || 'Unable to sync user right now.' });
     }
   });
 
@@ -1359,30 +1404,54 @@ Respond strictly in JSON format matching the schema.`;
     res.json({ items: media });
   });
 
-  app.post('/api/media/upload', async (req, res) => {
+  const handleMediaUpload = async (req: express.Request, res: express.Response) => {
     try {
-      const { fileName, fileData, fileType, productId, isPrimary, displayOrder, mediaType } = req.body;
+      const isRawBinary = Buffer.isBuffer(req.body);
+      const q = req.query || {};
+      const bodyObj = !isRawBinary && req.body && typeof req.body === 'object' ? req.body : {};
 
-      if (!fileData || !fileName) {
-        return res.status(400).json({ message: 'fileName and fileData (base64) are required' });
+      const fileName = String(bodyObj.fileName || q.fileName || '').trim();
+      const fileType = String(bodyObj.fileType || q.fileType || 'image/jpeg').trim();
+      const productId = bodyObj.productId || (typeof q.productId === 'string' ? q.productId : undefined);
+      const isPrimaryRaw = bodyObj.isPrimary !== undefined ? bodyObj.isPrimary : q.isPrimary;
+      const isPrimaryBool =
+        typeof isPrimaryRaw === 'boolean' ? isPrimaryRaw : String(isPrimaryRaw || '').toLowerCase() === 'true';
+      const displayOrder = bodyObj.displayOrder !== undefined ? bodyObj.displayOrder : q.displayOrder;
+      const rawMediaType = String(bodyObj.mediaType || q.mediaType || (fileType.startsWith('video/') ? 'video' : 'image'));
+      const mediaType: 'image' | 'video' | '3d_model' =
+        rawMediaType === 'video' ? 'video' : rawMediaType === '3d_model' ? '3d_model' : 'image';
+      const encoding = bodyObj.encoding === 'base64url' ? 'base64url' : 'base64';
+      const fileData = isRawBinary ? '' : String(bodyObj.fileData || '');
+      const fileBuffer = isRawBinary ? (req.body as Buffer) : undefined;
+
+      if (!fileName || (!fileBuffer?.length && !fileData)) {
+        return res.status(400).json({ message: 'fileName and file content are required' });
       }
 
       const mediaId = `med_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       const targetProductId = productId || 'temp_product';
-      const isPrimaryBool = isPrimary !== undefined ? Boolean(isPrimary) : false;
 
       // 1. Upload to AWS S3 bucket or store in local media memory cache
       const uploadResult = await uploadToS3({
         mediaId,
         fileName,
         fileData,
-        fileType: fileType || 'image/jpeg',
+        fileBuffer,
+        encoding,
+        fileType,
         productId
       });
 
-      const normalizedDataUri = String(fileData).startsWith('data:')
-        ? String(fileData)
-        : `data:${fileType || 'image/jpeg'};base64,${fileData}`;
+      let standardBase64 = '';
+      if (fileBuffer) {
+        standardBase64 = fileBuffer.toString('base64');
+      } else if (encoding === 'base64url') {
+        const b64 = fileData.replace(/-/g, '+').replace(/_/g, '/');
+        standardBase64 = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      }
+      const normalizedDataUri = fileData.startsWith('data:')
+        ? fileData
+        : `data:${fileType};base64,${standardBase64 || fileData}`;
       const durableThumbnail = !uploadResult.isS3 && normalizedDataUri.length <= 12 * 1024 * 1024
         ? normalizedDataUri
         : uploadResult.mediaUrl;
@@ -1431,7 +1500,10 @@ Respond strictly in JSON format matching the schema.`;
       console.error('[API Media Upload Error]:', err);
       res.status(500).json({ message: err.message || 'Failed to upload product media' });
     }
-  });
+  };
+
+  app.post('/api/media/upload', handleMediaUpload);
+  app.post('/api/products/media', handleMediaUpload);
 
   app.delete('/api/media/:mediaId', async (req, res) => {
     try {
@@ -1698,6 +1770,39 @@ Respond strictly in JSON format matching the schema.`;
         return res.status(400).json({ message: 'No items in checkout order' });
       }
 
+      // Ensure products and users are hydrated from PostgreSQL before stock deduction / seller lookup on cold instances
+      await Promise.all([
+        DatasheetService.syncProductsFromPostgreSQLIfNeeded(),
+        DatasheetService.syncUsersFromPostgreSQLIfNeeded(),
+      ]);
+
+      // Ensure buyer user record exists in PostgreSQL if userSnapshot was provided
+      let resolvedUserId: string | null = userId || null;
+      const userSnapshot = body.userSnapshot && typeof body.userSnapshot === 'object' ? body.userSnapshot : null;
+      if (userSnapshot?.email) {
+        const snapEmail = String(userSnapshot.email).trim().toLowerCase();
+        const { items: matchedUsers } = DatasheetService.listRecords(
+          'users',
+          (u) => u.email.trim().toLowerCase() === snapEmail
+        );
+        if (matchedUsers.length > 0) {
+          resolvedUserId = matchedUsers[0].id;
+        } else {
+          const syncedUser = await DatasheetService.createRecordAsync('users', {
+            id: userSnapshot.id && !String(userSnapshot.id).startsWith('user_loc_') ? String(userSnapshot.id) : undefined,
+            name: String(userSnapshot.name || shippingAddress?.name || 'Customer').trim(),
+            email: snapEmail,
+            password: 'customer123',
+            role: userSnapshot.role || 'customer',
+            avatar: userSnapshot.avatar || '',
+            phone: userSnapshot.phone || shippingAddress?.phone || undefined,
+            addresses: Array.isArray(userSnapshot.addresses) ? userSnapshot.addresses : [],
+            createdAt: userSnapshot.createdAt || new Date().toISOString(),
+          });
+          resolvedUserId = syncedUser.id;
+        }
+      }
+
       // Check stock availability & deduct item count (inventory reservation)
       for (const item of items) {
         const product = DatasheetService.getRecord('products', item.productId) as Product | null;
@@ -1720,7 +1825,7 @@ Respond strictly in JSON format matching the schema.`;
 
       // Generate draft Order in database
       const draftOrder = await DatasheetService.createRecordAsync('orders', {
-        userId: userId || null,
+        userId: resolvedUserId,
         guestEmail,
         currency: currency || 'USD',
         items,
@@ -1797,21 +1902,112 @@ Respond strictly in JSON format matching the schema.`;
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const {
-        orderId,
+        orderId: rawOrderId,
         paymentId,
         signature,
         gateway,
         razorpayOrderId,
         attempt = 1,
         maxAttempts = 1,
-        deferStockRestore = false
+        deferStockRestore = false,
+        orderSnapshot,
+        userSnapshot
       } = body;
 
+      await Promise.all([
+        DatasheetService.syncProductsFromPostgreSQLIfNeeded(),
+        DatasheetService.syncUsersFromPostgreSQLIfNeeded(),
+      ]);
+
+      // Ensure buyer user exists in PostgreSQL if userSnapshot was supplied
+      let snapshotUserId: string | null = orderSnapshot?.userId || null;
+      if (userSnapshot?.email) {
+        const snapEmail = String(userSnapshot.email).trim().toLowerCase();
+        const { items: matchedUsers } = DatasheetService.listRecords(
+          'users',
+          (u) => u.email.trim().toLowerCase() === snapEmail
+        );
+        if (matchedUsers.length > 0) {
+          snapshotUserId = matchedUsers[0].id;
+        } else {
+          const syncedUser = await DatasheetService.createRecordAsync('users', {
+            id: userSnapshot.id && !String(userSnapshot.id).startsWith('user_loc_') ? String(userSnapshot.id) : undefined,
+            name: String(userSnapshot.name || orderSnapshot?.shippingAddress?.name || 'Customer').trim(),
+            email: snapEmail,
+            password: 'customer123',
+            role: userSnapshot.role || 'customer',
+            avatar: userSnapshot.avatar || '',
+            phone: userSnapshot.phone || orderSnapshot?.shippingAddress?.phone || undefined,
+            addresses: Array.isArray(userSnapshot.addresses) ? userSnapshot.addresses : [],
+            createdAt: userSnapshot.createdAt || new Date().toISOString(),
+          });
+          snapshotUserId = syncedUser.id;
+        }
+      }
+
+      let orderId = rawOrderId;
       let order = orderId ? (DatasheetService.getRecord('orders', orderId) as Order | null) : null;
-      if (!order && orderId) {
+      if (!order && orderId && !String(orderId).startsWith('orde_loc_')) {
         await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
         order = DatasheetService.getRecord('orders', orderId) as Order | null;
       }
+
+      // Recover across split serverless instances or client fallback draft IDs by creating the draft order cleanly from orderSnapshot
+      if (!order && orderSnapshot && Array.isArray(orderSnapshot.items) && orderSnapshot.items.length > 0) {
+        const recoveredGateway: 'stripe' | 'razorpay' | 'paypal' =
+          gateway === 'razorpay' || gateway === 'paypal' ? gateway : 'stripe';
+        const persistentOrderId =
+          orderId && !String(orderId).startsWith('orde_loc_')
+            ? String(orderId)
+            : `orde_${Math.random().toString(36).substring(2, 11)}`;
+
+        for (const item of orderSnapshot.items) {
+          const prod = DatasheetService.getRecord('products', item.productId) as Product | null;
+          if (prod) {
+            const newStock = Math.max(0, prod.stock - (Number(item.quantity) || 1));
+            await DatasheetService.updateRecordAsync('products', prod.id, { stock: newStock });
+          }
+        }
+
+        order = (await DatasheetService.createRecordAsync('orders', {
+          id: persistentOrderId,
+          userId: snapshotUserId || null,
+          guestEmail: orderSnapshot.guestEmail || undefined,
+          currency: orderSnapshot.currency || 'USD',
+          items: orderSnapshot.items,
+          shippingAddress: orderSnapshot.shippingAddress || {},
+          billingAddress: orderSnapshot.billingAddress || orderSnapshot.shippingAddress || {},
+          paymentMethod:
+            recoveredGateway === 'stripe'
+              ? 'Stripe Credit Card'
+              : recoveredGateway === 'razorpay'
+                ? 'Razorpay UPI/Card'
+                : 'PayPal Secure Wallet',
+          paymentStatus: 'pending',
+          orderStatus: 'processing',
+          couponApplied: orderSnapshot.couponCode || null,
+          discountAmount: Number(orderSnapshot.discountAmount) || 0,
+          taxAmount: Number(orderSnapshot.taxAmount) || 0,
+          shippingCost: Number(orderSnapshot.shippingCost) || 0,
+          shippingCarrier: orderSnapshot.shippingCarrier || undefined,
+          shippingService: orderSnapshot.shippingService || undefined,
+          totalAmount: Number(orderSnapshot.totalAmount) || 0,
+          stockDeducted: true,
+          gatewayOrderId: razorpayOrderId || paymentId || null,
+          paymentMode: 'sandbox',
+          trackingNumber: null,
+          trackingCarrier: orderSnapshot.shippingCarrier || null,
+          trackingHistory: [
+            {
+              status: 'Processing',
+              date: new Date().toISOString(),
+              description: 'Order draft recovered and awaiting payment verification.',
+            },
+          ],
+        })) as Order;
+        orderId = order.id;
+      }
+
       if (!order) {
         console.warn('[PaymentVerify] Verification failed before signature check — order draft not found:', {
           orderId,

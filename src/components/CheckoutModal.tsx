@@ -74,6 +74,7 @@ export const CheckoutModal: React.FC = () => {
       gateway: 'stripe' | 'razorpay' | 'paypal';
     };
     itemsData: any[];
+    orderSnapshot?: any;
   } | null>(null);
   const [completedOrder, setCompletedOrder] = useState<any | null>(null);
 
@@ -266,8 +267,10 @@ export const CheckoutModal: React.FC = () => {
   const completeOrderSuccess = async (orderId: string, verifyData: any, itemsData: any[]) => {
     window.dispatchEvent(new Event('refresh-products'));
 
+    const resolvedOrderId = verifyData?.orderId || orderId;
+
     const finalOrder = {
-      orderId,
+      orderId: resolvedOrderId,
       transactionId: verifyData.transactionId || null,
       paymentMethod: paymentGateway === 'stripe' ? 'Stripe Credit Card' : paymentGateway === 'razorpay' ? 'Razorpay UPI/Card' : 'PayPal Secure Wallet',
       trackingNumber: verifyData.trackingNumber,
@@ -279,7 +282,7 @@ export const CheckoutModal: React.FC = () => {
     };
 
     cacheOrderRecord({
-      id: orderId,
+      id: resolvedOrderId,
       userId: user?.id || null,
       guestEmail: user ? undefined : 'guest.buyer@gmail.com',
       currency,
@@ -318,7 +321,7 @@ export const CheckoutModal: React.FC = () => {
     showToast({
       type: 'checkout',
       title: 'Order Placed Successfully!',
-      message: `Order #${orderId.slice(-6).toUpperCase()} confirmed (${formatPrice(finalTotal)}). Tracking #: ${verifyData.trackingNumber || 'Processing'}`,
+      message: `Order #${resolvedOrderId.slice(-6).toUpperCase()} confirmed (${formatPrice(finalTotal)}). Tracking #: ${verifyData.trackingNumber || 'Processing'}`,
       actionLabel: 'View Orders',
       onAction: () => setView('orders')
     });
@@ -357,24 +360,9 @@ export const CheckoutModal: React.FC = () => {
       signature: string;
       gateway: 'stripe' | 'razorpay' | 'paypal';
     },
-    itemsData: any[]
+    itemsData: any[],
+    orderSnapshot?: any
   ): Promise<{ verifyData: any }> => {
-    if (verifyPayload.orderId.startsWith('orde_loc_')) {
-      const localRes = verifyFallbackPayment({
-        orderId: verifyPayload.orderId,
-        paymentId: verifyPayload.paymentId,
-        signature: verifyPayload.signature,
-        gateway: verifyPayload.gateway,
-      });
-      if (localRes.success) {
-        setVerifyingStatus(null);
-        return { verifyData: localRes };
-      }
-      const err: any = new Error(localRes.message || 'Payment signature verification failed. Item stock restored.');
-      err.stockRestored = Boolean(localRes.stockRestored);
-      throw err;
-    }
-
     const maxAttempts = 3;
     const gatewayLabel = verifyPayload.gateway.charAt(0).toUpperCase() + verifyPayload.gateway.slice(1);
 
@@ -384,7 +372,9 @@ export const CheckoutModal: React.FC = () => {
         ...verifyPayload,
         attempt,
         maxAttempts,
-        deferStockRestore
+        deferStockRestore,
+        orderSnapshot,
+        userSnapshot: user || undefined,
       };
 
       let verifyRes: Response;
@@ -398,6 +388,11 @@ export const CheckoutModal: React.FC = () => {
         });
         data = await parseJsonSafe<any>(verifyRes, null);
       } catch {
+        if (attempt < maxAttempts) {
+          setVerifyingStatus(`Connection issue — retrying verification (${attempt + 1}/${maxAttempts})...`);
+          await new Promise(resolve => setTimeout(resolve, attempt * 600));
+          continue;
+        }
         const localFallback = verifyFallbackPayment({
           orderId: verifyPayload.orderId,
           paymentId: verifyPayload.paymentId,
@@ -418,8 +413,13 @@ export const CheckoutModal: React.FC = () => {
         return { verifyData: data };
       }
 
-      // If serverless endpoint returned non-JSON or 404/5xx server error, recover via local verification fallback
+      // Retry transient 5xx / non-JSON responses once before using local fallback
       if (!data || verifyRes.status === 404 || verifyRes.status >= 500) {
+        if (attempt < maxAttempts && verifyRes.status >= 500) {
+          setVerifyingStatus(`Server busy — retrying verification (${attempt + 1}/${maxAttempts})...`);
+          await new Promise(resolve => setTimeout(resolve, attempt * 600));
+          continue;
+        }
         const localFallback = verifyFallbackPayment({
           orderId: verifyPayload.orderId,
           paymentId: verifyPayload.paymentId,
@@ -446,7 +446,7 @@ export const CheckoutModal: React.FC = () => {
       }
 
       if (!isSimulated) {
-        setPendingRetryContext({ verifyPayload, itemsData });
+        setPendingRetryContext({ verifyPayload, itemsData, orderSnapshot });
       } else {
         setPendingRetryContext(null);
       }
@@ -467,10 +467,11 @@ export const CheckoutModal: React.FC = () => {
     try {
       const { verifyData } = await verifyPaymentWithRetry(
         pendingRetryContext.verifyPayload,
-        pendingRetryContext.itemsData
+        pendingRetryContext.itemsData,
+        pendingRetryContext.orderSnapshot
       );
       await completeOrderSuccess(
-        pendingRetryContext.verifyPayload.orderId,
+        verifyData?.orderId || pendingRetryContext.verifyPayload.orderId,
         verifyData,
         pendingRetryContext.itemsData
       );
@@ -514,6 +515,7 @@ export const CheckoutModal: React.FC = () => {
         shippingAddress,
         billingAddress: shippingAddress,
         userId: user?.id || null,
+        userSnapshot: user || undefined,
         guestEmail: user ? undefined : 'guest.buyer@gmail.com',
         currency,
         couponCode: coupon?.code || null,
@@ -529,26 +531,35 @@ export const CheckoutModal: React.FC = () => {
       let orderId: string | null = null;
       let paymentOrder: any = null;
 
-      try {
-        const createRes = await fetch('/api/payments/create', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(createPayload)
-        });
-        const data = await parseJsonSafe<any>(createRes, null);
+      for (let createAttempt = 1; createAttempt <= 2; createAttempt++) {
+        try {
+          const createRes = await fetch('/api/payments/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(createPayload)
+          });
+          const data = await parseJsonSafe<any>(createRes, null);
 
-        if (createRes.ok && data?.orderId && data?.paymentOrder) {
-          orderId = data.orderId;
-          paymentOrder = data.paymentOrder;
-        } else if ((createRes.status === 400 || createRes.status === 409 || createRes.status === 422) && data?.message) {
-          throw new Error(data.message);
-        }
-      } catch (createErr: any) {
-        if (
-          createErr?.message &&
-          (createErr.message.includes('Insufficient stock') || createErr.message.includes('No items in checkout order'))
-        ) {
-          throw createErr;
+          if (createRes.ok && data?.orderId && data?.paymentOrder) {
+            orderId = data.orderId;
+            paymentOrder = data.paymentOrder;
+            break;
+          } else if ((createRes.status === 400 || createRes.status === 409 || createRes.status === 422) && data?.message) {
+            throw new Error(data.message);
+          }
+          if (createAttempt < 2) {
+            await new Promise(resolve => setTimeout(resolve, 400));
+          }
+        } catch (createErr: any) {
+          if (
+            createErr?.message &&
+            (createErr.message.includes('Insufficient stock') || createErr.message.includes('No items in checkout order'))
+          ) {
+            throw createErr;
+          }
+          if (createAttempt < 2) {
+            await new Promise(resolve => setTimeout(resolve, 400));
+          }
         }
       }
 
@@ -588,14 +599,14 @@ export const CheckoutModal: React.FC = () => {
             handler: async (response: any) => {
               try {
                 const { verifyData } = await verifyPaymentWithRetry({
-                  orderId,
+                  orderId: orderId!,
                   paymentId: response.razorpay_payment_id,
                   razorpayOrderId: response.razorpay_order_id || paymentOrder.id,
                   signature: response.razorpay_signature,
                   gateway: 'razorpay'
-                }, itemsData);
+                }, itemsData, createPayload);
 
-                await completeOrderSuccess(orderId, verifyData, itemsData);
+                await completeOrderSuccess(verifyData?.orderId || orderId!, verifyData, itemsData);
                 resolve();
               } catch (err: any) {
                 if (err?.stockRestored) {
@@ -633,9 +644,9 @@ export const CheckoutModal: React.FC = () => {
         razorpayOrderId: paymentOrder.id,
         gateway: paymentGateway,
         signature
-      }, itemsData);
+      }, itemsData, createPayload);
 
-      await completeOrderSuccess(orderId, verifyData, itemsData);
+      await completeOrderSuccess(verifyData?.orderId || orderId, verifyData, itemsData);
     } catch (err: any) {
       if (err?.stockRestored) {
         stockAlreadyRestored = true;

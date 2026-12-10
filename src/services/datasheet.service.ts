@@ -1247,10 +1247,15 @@ export class DatasheetService {
     return code === '42P01' || code === '42703' || msg.includes('does not exist');
   }
 
-  private static async syncRecordToPostgreSQL(collection: string, action: 'insert' | 'update' | 'delete', record: any): Promise<boolean> {
+  private static async syncRecordToPostgreSQL(
+    collection: string,
+    action: 'insert' | 'update' | 'delete',
+    record: any,
+    options?: { bypassCooldown?: boolean }
+  ): Promise<boolean> {
     this.lastWriteNeedsSchemaRetry = false;
     if (!isDatabaseConfigured()) return true;
-    if (Date.now() < this.pgWriteCooldownUntil) {
+    if (!options?.bypassCooldown && Date.now() < this.pgWriteCooldownUntil) {
       if (action !== 'delete' && record?.id) {
         if (collection === 'products') this.unsyncedProductIds.add(record.id);
         else if (collection === 'users') this.unsyncedUserIds.add(record.id);
@@ -1260,9 +1265,9 @@ export class DatasheetService {
     }
     try {
       if (!this.schemaInitialized) {
-        const schemaOk = await ensureDatabaseSchema();
+        const schemaOk = await ensureDatabaseSchema(Boolean(options?.bypassCooldown));
         if (!schemaOk) {
-          this.pgWriteCooldownUntil = Date.now() + 15000;
+          this.pgWriteCooldownUntil = Date.now() + 5000;
           if (action !== 'delete' && record?.id) {
             if (collection === 'products') this.unsyncedProductIds.add(record.id);
             else if (collection === 'users') this.unsyncedUserIds.add(record.id);
@@ -1300,10 +1305,11 @@ export class DatasheetService {
       if (collection === 'users') {
         const u = record;
         const addrsVal = typeof u.addresses === 'string' ? u.addresses : JSON.stringify(u.addresses || []);
-        
+        const normalizedEmail = String(u.email || `user_${u.id}@marketplace.local`).trim().toLowerCase();
+
         const cleanUser = {
           name: u.name || 'User',
-          email: u.email || `user_${u.id}@marketplace.local`,
+          email: normalizedEmail,
           password: u.password || 'customer123',
           role: u.role || 'customer',
           avatar: u.avatar || "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
@@ -1314,16 +1320,38 @@ export class DatasheetService {
           loyaltyTier: u.loyaltyTier || 'Bronze'
         };
 
-        await db.insert(users)
-          .values({
-            id: u.id,
-            ...cleanUser,
-            createdAt: u.createdAt ? new Date(u.createdAt) : new Date()
-          })
-          .onConflictDoUpdate({
-            target: users.id,
-            set: cleanUser
-          });
+        try {
+          await db.insert(users)
+            .values({
+              id: u.id,
+              ...cleanUser,
+              createdAt: u.createdAt ? new Date(u.createdAt) : new Date()
+            })
+            .onConflictDoUpdate({
+              target: users.id,
+              set: cleanUser
+            });
+        } catch (userInsertErr: any) {
+          const errCode = userInsertErr?.code || userInsertErr?.cause?.code;
+          const errMsg = String(userInsertErr?.cause?.message || userInsertErr?.message || '');
+          if (errCode === '23505' || errMsg.includes('users_email_key') || errMsg.includes('duplicate key')) {
+            const existingRows = await db
+              .select({ id: users.id })
+              .from(users)
+              .where(sql`LOWER(${users.email}) = ${normalizedEmail}`)
+              .limit(1);
+            if (existingRows.length > 0) {
+              await db
+                .update(users)
+                .set(cleanUser)
+                .where(eq(users.id, existingRows[0].id));
+            } else {
+              throw userInsertErr;
+            }
+          } else {
+            throw userInsertErr;
+          }
+        }
         this.unsyncedUserIds.delete(u.id);
       } else if (collection === 'products') {
         const p = record;
@@ -1477,9 +1505,9 @@ export class DatasheetService {
       if (this.isSchemaMissingError(e)) {
         this.lastWriteNeedsSchemaRetry = true;
       } else {
-        this.pgWriteCooldownUntil = Date.now() + 15000;
+        this.pgWriteCooldownUntil = Date.now() + 5000;
       }
-      console.info(`[PostgreSQL] Deferred sync for ${collection} (${action}, saved locally):`, e?.cause?.message || e?.message || e);
+      console.warn(`[PostgreSQL] Deferred sync for ${collection} (${action}, saved locally):`, e?.cause?.message || e?.message || e);
       return false;
     }
   }
@@ -1503,13 +1531,12 @@ export class DatasheetService {
   ): Promise<PaymentRecord[]> {
     this.init();
     if (!this.db) throw new Error('Database not initialized');
-    let canWritePg = isDatabaseConfigured() && Date.now() >= this.pgWriteCooldownUntil;
+    let canWritePg = isDatabaseConfigured();
     if (canWritePg && !this.schemaInitialized) {
-      const schemaOk = await ensureDatabaseSchema();
+      const schemaOk = await ensureDatabaseSchema(true);
       if (schemaOk) {
         this.schemaInitialized = true;
       } else {
-        this.pgWriteCooldownUntil = Date.now() + 15000;
         canWritePg = false;
       }
     }
@@ -1640,7 +1667,7 @@ export class DatasheetService {
               },
             });
         } catch (err: any) {
-          this.pgWriteCooldownUntil = Date.now() + 15000;
+          this.pgWriteCooldownUntil = Date.now() + 5000;
           canWritePg = false;
           console.info('[PostgreSQL] Payment detail upsert deferred (saved locally):', err?.cause?.message || err?.message || err);
         }
@@ -2072,15 +2099,15 @@ export class DatasheetService {
       this.unsyncedOrderIds.add(record.id);
     }
 
-    if (isDatabaseConfigured() && Date.now() >= this.pgWriteCooldownUntil) {
+    if (isDatabaseConfigured()) {
       const syncOp = (async () => {
-        const ok = await this.syncRecordToPostgreSQL(collection, 'insert', record);
+        const ok = await this.syncRecordToPostgreSQL(collection, 'insert', record, { bypassCooldown: true });
         if (!ok && this.lastWriteNeedsSchemaRetry) {
           this.schemaInitialized = false;
           const schemaOk = await ensureDatabaseSchema(true);
           if (schemaOk) {
             this.schemaInitialized = true;
-            await this.syncRecordToPostgreSQL(collection, 'insert', record);
+            await this.syncRecordToPostgreSQL(collection, 'insert', record, { bypassCooldown: true });
           }
         }
       })();
@@ -2189,15 +2216,15 @@ export class DatasheetService {
       this.unsyncedOrderIds.add(updated.id);
     }
 
-    if (isDatabaseConfigured() && Date.now() >= this.pgWriteCooldownUntil) {
+    if (isDatabaseConfigured()) {
       const syncOp = (async () => {
-        const ok = await this.syncRecordToPostgreSQL(collection, 'update', updated);
+        const ok = await this.syncRecordToPostgreSQL(collection, 'update', updated, { bypassCooldown: true });
         if (!ok && this.lastWriteNeedsSchemaRetry) {
           this.schemaInitialized = false;
           const schemaOk = await ensureDatabaseSchema(true);
           if (schemaOk) {
             this.schemaInitialized = true;
-            await this.syncRecordToPostgreSQL(collection, 'update', updated);
+            await this.syncRecordToPostgreSQL(collection, 'update', updated, { bypassCooldown: true });
           }
         }
       })();

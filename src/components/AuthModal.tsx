@@ -41,6 +41,54 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
+  const postAuthWithRetry = async (url: string, payload: Record<string, any>) => {
+    let lastError: any = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await parseJsonOrNull<any>(res);
+        if (res.status >= 500 && attempt < 2) {
+          await new Promise(resolve => setTimeout(resolve, 400));
+          continue;
+        }
+        return { res, data };
+      } catch (err) {
+        lastError = err;
+        if (attempt < 2) {
+          await new Promise(resolve => setTimeout(resolve, 400));
+          continue;
+        }
+      }
+    }
+    throw lastError || new Error('Network request failed');
+  };
+
+  const syncFallbackUserToServer = async (fallbackUser: any, rawPassword?: string) => {
+    try {
+      const { res, data } = await postAuthWithRetry('/api/auth/sync', {
+        id: fallbackUser.id,
+        name: fallbackUser.name,
+        email: fallbackUser.email,
+        password: rawPassword,
+        role: fallbackUser.role,
+        avatar: fallbackUser.avatar,
+        phone: fallbackUser.phone,
+        addresses: fallbackUser.addresses,
+      });
+      if (res.ok && data && data.id) {
+        cacheAuthUser(data, rawPassword);
+        return data;
+      }
+    } catch {
+      // Keep fallbackUser if server is completely offline
+    }
+    return fallbackUser;
+  };
+
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -51,12 +99,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       let shouldFallback = false;
 
       try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password })
-        });
-        const data = await parseJsonOrNull<any>(res);
+        const { res, data } = await postAuthWithRetry('/api/auth/login', { email, password });
 
         if (res.ok && data && data.id) {
           apiUser = data;
@@ -82,7 +125,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       if (shouldFallback) {
         const fallbackUser = fallbackEmailLogin(email, password);
         if (fallbackUser) {
-          login(fallbackUser);
+          const syncedUser = await syncFallbackUserToServer(fallbackUser, password);
+          login(syncedUser);
           onClose();
           return;
         }
@@ -105,12 +149,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       let shouldFallback = false;
 
       try {
-        const res = await fetch('/api/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, email, password, role })
-        });
-        const data = await parseJsonOrNull<any>(res);
+        const { res, data } = await postAuthWithRetry('/api/auth/register', { name, email, password, role });
 
         if (res.ok && data && data.id) {
           apiUser = data;
@@ -138,7 +177,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
       if (shouldFallback) {
         const localUser = fallbackRegister({ name, email, password, role });
-        login(localUser);
+        const syncedUser = await syncFallbackUserToServer(localUser, password);
+        login(syncedUser);
         onClose();
       }
     } catch (err: any) {
@@ -165,30 +205,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
       let apiUser: any = null;
       try {
-        const res = await fetch('/api/auth/google', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: resolvedEmail,
-            name: resolvedName,
-            googleId: googleUser.uid
-          })
+        const { res, data } = await postAuthWithRetry('/api/auth/google', {
+          email: resolvedEmail,
+          name: resolvedName,
+          googleId: googleUser.uid
         });
-        const data = await parseJsonOrNull<any>(res);
         if (res.ok && data && data.id) {
           apiUser = data;
         }
       } catch {
-        // Fall back to local Google user record below
+        // Fall back to local Google user record + sync below
       }
 
-      const finalUser =
-        apiUser ||
-        fallbackGoogleLogin({
+      let finalUser = apiUser;
+      if (!finalUser) {
+        const localGoogleUser = fallbackGoogleLogin({
           email: resolvedEmail,
           name: resolvedName,
           googleId: googleUser.uid,
         });
+        finalUser = await syncFallbackUserToServer(localGoogleUser);
+      }
 
       cacheAuthUser(finalUser);
       login(finalUser);
@@ -237,12 +274,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       let shouldFallback = false;
 
       try {
-        const res = await fetch('/api/auth/otp-verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phone, otp: otpCode })
-        });
-        const data = await parseJsonOrNull<any>(res);
+        const { res, data } = await postAuthWithRetry('/api/auth/otp-verify', { phone, otp: otpCode });
 
         if (res.ok && data && data.id) {
           apiUser = data;
@@ -267,7 +299,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
       if (shouldFallback) {
         const localUser = fallbackOtpVerify(phone, otpCode);
-        login(localUser);
+        const syncedUser = await syncFallbackUserToServer(localUser);
+        login(syncedUser);
         onClose();
       }
     } catch (err: any) {
