@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState, useRef } from 'react';
-import { useApp } from '../context/AppContext';
+import { useApp, resolvePolicyViewFromLocation, VIEW_TO_PATH, PolicyView } from '../context/AppContext';
 import { Product } from '../types';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 import { findFallbackProductById } from '../data/fallbackCatalog';
@@ -41,12 +41,18 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
   const isInitialMount = useRef(true);
   const hasHydratedInitialUrl = useRef(false);
 
-  // 1. Initial URL param handling (e.g. ?product=... or ?category=... or ?q=...) strictly once on mount
+  // 1. Initial URL param handling (e.g. ?product=... or ?category=... or ?q=... or policy path) strictly once on mount
   useEffect(() => {
     if (typeof window === 'undefined' || hasHydratedInitialUrl.current) return;
     hasHydratedInitialUrl.current = true;
 
     try {
+      const policyView = resolvePolicyViewFromLocation(window.location.pathname, window.location.search);
+      if (policyView) {
+        setView(policyView);
+        return;
+      }
+
       const params = new URLSearchParams(window.location.search);
       const urlProduct = params.get('product');
       const urlCategory = params.get('category');
@@ -71,6 +77,14 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
     if (typeof window === 'undefined') return;
 
     const handlePopState = () => {
+      const policyView = resolvePolicyViewFromLocation(window.location.pathname, window.location.search);
+      if (policyView) {
+        setSelectedCategory(null);
+        setSearchQuery('');
+        setView(policyView);
+        return;
+      }
+
       const params = new URLSearchParams(window.location.search);
       const urlProduct = params.get('product');
       const urlCategory = params.get('category');
@@ -222,6 +236,26 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
     } else if (currentView === 'copilot') {
       title = `AI Innovation Hub & Live Copilot | ${SITE_NAME}`;
       description = `Experience NVIDIA Vultr inference, multi-model OmniRouter video generation, and autonomous price comparison on AWF Store.`;
+    } else if (currentView === 'terms') {
+      title = `Terms and Conditions | ${SITE_NAME}`;
+      description = `Read the official Terms and Conditions governing purchases, user accounts, pricing, and marketplace use on AWF Store.`;
+      canonicalUrl = `${window.location.origin}${VIEW_TO_PATH.terms}`;
+    } else if (currentView === 'privacy') {
+      title = `Privacy Policy | ${SITE_NAME}`;
+      description = `Learn how AWF Store collects, secures, and processes personal, shipping, and encrypted payment data.`;
+      canonicalUrl = `${window.location.origin}${VIEW_TO_PATH.privacy}`;
+    } else if (currentView === 'shipping') {
+      title = `Shipping Policy | ${SITE_NAME}`;
+      description = `Review dispatch windows, USPS, UPS, FedEx & DHL carrier timelines, free delivery thresholds, and shipment tracking on AWF Store.`;
+      canonicalUrl = `${window.location.origin}${VIEW_TO_PATH.shipping}`;
+    } else if (currentView === 'contact') {
+      title = `Contact Us | ${SITE_NAME}`;
+      description = `Get in touch with AWF Store merchant support by email, phone, or direct support ticket for orders, billing, and shipping help.`;
+      canonicalUrl = `${window.location.origin}${VIEW_TO_PATH.contact}`;
+    } else if (currentView === 'refunds') {
+      title = `Cancellation and Refunds | ${SITE_NAME}`;
+      description = `Review order cancellation rules, 30-day return eligibility, and Stripe, Razorpay, and PayPal refund timelines on AWF Store.`;
+      canonicalUrl = `${window.location.origin}${VIEW_TO_PATH.refunds}`;
     } else {
       // Default Homepage view
       title = DEFAULT_TITLE;
@@ -328,6 +362,19 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
           url: window.location.origin
         }
       };
+    } else if (currentView in VIEW_TO_PATH) {
+      structuredData = {
+        '@context': 'https://schema.org',
+        '@type': currentView === 'contact' ? 'ContactPage' : 'WebPage',
+        name: title,
+        description,
+        url: canonicalUrl,
+        isPartOf: {
+          '@type': 'WebSite',
+          name: SITE_NAME,
+          url: window.location.origin
+        }
+      };
     } else {
       structuredData = {
         '@context': 'https://schema.org',
@@ -345,21 +392,29 @@ export const DynamicMetaTagManager: React.FC<DynamicMetaTagManagerProps> = ({ pr
 
     scriptTag.textContent = JSON.stringify(structuredData, null, 2);
 
-    // G. Sync URL Search Params without forcing reload (except during initial mount)
+    // G. Sync URL Search Params without forcing reload (except during initial mount or active policy route)
     if (!isInitialMount.current) {
-      let targetSearch = '';
-      if (currentView === 'product-details' && selectedProductId) {
-        targetSearch = `?product=${encodeURIComponent(selectedProductId)}`;
-      } else if (selectedCategory) {
-        targetSearch = `?category=${encodeURIComponent(selectedCategory)}`;
-      } else if (searchQuery.trim()) {
-        targetSearch = `?q=${encodeURIComponent(searchQuery.trim())}`;
-      }
+      if (currentView in VIEW_TO_PATH) {
+        const policyPath = VIEW_TO_PATH[currentView as PolicyView];
+        if (window.location.pathname !== policyPath || window.location.search) {
+          window.history.replaceState({ view: currentView }, '', policyPath);
+        }
+      } else {
+        let targetSearch = '';
+        if (currentView === 'product-details' && selectedProductId) {
+          targetSearch = `?product=${encodeURIComponent(selectedProductId)}`;
+        } else if (selectedCategory) {
+          targetSearch = `?category=${encodeURIComponent(selectedCategory)}`;
+        } else if (searchQuery.trim()) {
+          targetSearch = `?q=${encodeURIComponent(searchQuery.trim())}`;
+        }
 
-      const currentSearch = window.location.search;
-      if (targetSearch !== currentSearch) {
-        const newUrl = window.location.pathname + targetSearch;
-        window.history.replaceState({ view: currentView, productId: selectedProductId, category: selectedCategory }, '', newUrl);
+        const targetPath = resolvePolicyViewFromLocation(window.location.pathname) ? '/' : window.location.pathname;
+        const currentFull = window.location.pathname + window.location.search;
+        const desiredFull = targetPath + targetSearch;
+        if (desiredFull !== currentFull) {
+          window.history.replaceState({ view: currentView, productId: selectedProductId, category: selectedCategory }, '', desiredFull);
+        }
       }
     } else {
       isInitialMount.current = false;

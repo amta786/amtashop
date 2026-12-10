@@ -53,8 +53,9 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     }
   };
 
-  // In-memory Price Drop Alerts store
+  // In-memory Price Drop Alerts & Customer Contact Inquiries store
   const priceAlertsStore: any[] = [];
+  const contactInquiriesStore: any[] = [];
 
   // CORS & Social Crawler Headers Middleware (Facebook Debugger, Twitterbot, LinkedInBot)
   app.use((req, res, next) => {
@@ -470,6 +471,82 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
       return match;
     });
     res.json({ items });
+  });
+
+  // Customer Contact & Support Inquiry Endpoints
+  app.post('/api/contact', async (req, res) => {
+    try {
+      const rawName = String(req.body?.name || '').trim();
+      const rawEmail = String(req.body?.email || '').trim().toLowerCase();
+      const rawOrderId = String(req.body?.orderId || '').trim();
+      const rawTopic = String(req.body?.topic || 'General Inquiry').trim();
+      const rawMessage = String(req.body?.message || '').trim();
+
+      if (!rawName || rawName.length < 2) {
+        return res.status(400).json({ message: 'Please enter your full name.' });
+      }
+      if (!rawEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+        return res.status(400).json({ message: 'Please enter a valid email address.' });
+      }
+      if (!rawMessage || rawMessage.length < 10) {
+        return res.status(400).json({ message: 'Please provide a message of at least 10 characters.' });
+      }
+
+      const ticketId = `SUP-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+      const inquiryRecord = {
+        id: ticketId,
+        name: rawName.slice(0, 120),
+        email: rawEmail.slice(0, 160),
+        orderId: rawOrderId ? rawOrderId.slice(0, 64) : null,
+        topic: rawTopic.slice(0, 80),
+        message: rawMessage.slice(0, 3000),
+        status: 'received',
+        createdAt: new Date().toISOString(),
+      };
+
+      contactInquiriesStore.unshift(inquiryRecord);
+      if (contactInquiriesStore.length > 200) {
+        contactInquiriesStore.length = 200;
+      }
+
+      // Optional outbound email dispatch when SMTP credentials are configured
+      const smtpHost = process.env.SMTP_HOST?.trim();
+      const emailUser = process.env.EMAIL_USER?.trim();
+      const emailPass = process.env.EMAIL_PASS?.trim();
+      if (smtpHost && emailUser && emailPass) {
+        try {
+          const transporter = nodemailer.createTransport({
+            host: smtpHost,
+            port: Number(process.env.SMTP_PORT || 587),
+            secure: Number(process.env.SMTP_PORT || 587) === 465,
+            auth: { user: emailUser, pass: emailPass },
+          });
+          await transporter.sendMail({
+            from: `"AWF Store Support" <${emailUser}>`,
+            to: process.env.SUPPORT_EMAIL || emailUser,
+            replyTo: rawEmail,
+            subject: `[${ticketId}] ${rawTopic} — ${rawName}`,
+            text: `Ticket ID: ${ticketId}\nFrom: ${rawName} <${rawEmail}>\nOrder ID: ${rawOrderId || 'N/A'}\nTopic: ${rawTopic}\n\nMessage:\n${rawMessage}`,
+          });
+        } catch (mailErr) {
+          console.warn('[Contact] Optional SMTP notification skipped:', (mailErr as any)?.message || mailErr);
+        }
+      }
+
+      res.status(201).json({
+        success: true,
+        ticketId,
+        inquiry: inquiryRecord,
+        message: `Support inquiry ${ticketId} received. Our merchant team will respond to ${rawEmail} within 1 business day.`,
+      });
+    } catch (err: any) {
+      console.error('[Contact] Failed to process support inquiry:', err);
+      res.status(500).json({ message: err?.message || 'Unable to submit support inquiry right now.' });
+    }
+  });
+
+  app.get('/api/contact', (req, res) => {
+    res.json({ items: contactInquiriesStore });
   });
 
   // Product Endpoints

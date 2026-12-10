@@ -11,7 +11,39 @@ import { findFallbackProductById } from '../data/fallbackCatalog';
 
 export type Currency = 'USD' | 'EUR' | 'INR';
 export type Language = 'en' | 'es' | 'hi' | 'ar';
-export type AppView = 'home' | 'products' | 'product-details' | 'checkout' | 'orders' | 'admin' | 'seller' | 'copilot';
+export type PolicyView = 'terms' | 'privacy' | 'shipping' | 'contact' | 'refunds';
+export type AppView = 'home' | 'products' | 'product-details' | 'checkout' | 'orders' | 'admin' | 'seller' | 'copilot' | PolicyView;
+
+export const VIEW_TO_PATH: Record<PolicyView, string> = {
+  terms: '/terms-and-conditions',
+  privacy: '/privacy-policy',
+  shipping: '/shipping-policy',
+  contact: '/contact-us',
+  refunds: '/cancellation-and-refunds',
+};
+
+export function resolvePolicyViewFromLocation(pathname: string, search = ''): PolicyView | null {
+  const normalized = pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (normalized === '/terms-and-conditions' || normalized === '/terms') return 'terms';
+  if (normalized === '/privacy-policy' || normalized === '/privacy') return 'privacy';
+  if (normalized === '/shipping-policy' || normalized === '/shipping') return 'shipping';
+  if (normalized === '/contact-us' || normalized === '/contact') return 'contact';
+  if (
+    normalized === '/cancellation-and-refunds' ||
+    normalized === '/cancellation-refunds' ||
+    normalized === '/refund-policy' ||
+    normalized === '/refunds'
+  ) {
+    return 'refunds';
+  }
+  if (search) {
+    const viewParam = new URLSearchParams(search).get('view')?.toLowerCase();
+    if (viewParam === 'terms' || viewParam === 'privacy' || viewParam === 'shipping' || viewParam === 'contact' || viewParam === 'refunds') {
+      return viewParam;
+    }
+  }
+  return null;
+}
 
 interface AppContextType {
   user: User | null;
@@ -297,7 +329,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currency, setCurrencyState] = useState<Currency>('USD');
   const [language, setLanguageState] = useState<Language>('en');
   const [theme, setThemeState] = useState<'light' | 'dark'>('light');
-  const [currentView, setView] = useState<AppView>('home');
+  const [currentView, setView] = useState<AppView>(() => {
+    if (typeof window !== 'undefined') {
+      const policyView = resolvePolicyViewFromLocation(window.location.pathname, window.location.search);
+      if (policyView) return policyView;
+    }
+    return 'home';
+  });
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -648,6 +686,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const navigateToView = useCallback((view: AppView, productId: string | null = null) => {
     setView(view);
     setSelectedProductId(productId);
+    if (typeof window !== 'undefined') {
+      if (view in VIEW_TO_PATH) {
+        const targetPath = VIEW_TO_PATH[view as PolicyView];
+        if (window.location.pathname !== targetPath || window.location.search) {
+          window.history.pushState({ view }, '', targetPath);
+        }
+      } else {
+        const currentPolicy = resolvePolicyViewFromLocation(window.location.pathname, window.location.search);
+        if (currentPolicy) {
+          const targetSearch = view === 'product-details' && productId ? `?product=${encodeURIComponent(productId)}` : '';
+          window.history.pushState({ view, productId }, '', `/${targetSearch}`);
+        }
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 

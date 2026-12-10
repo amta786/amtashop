@@ -30,6 +30,8 @@ import { IncomingCallNotification } from './components/IncomingCallNotification'
 import { ToastContainer } from './components/ToastContainer';
 import { OmniVideoModal } from './components/OmniVideoModal';
 import { DynamicMetaTagManager } from './components/DynamicMetaTagManager';
+import { LegalSupportPages } from './components/LegalSupportPages';
+import { VIEW_TO_PATH, PolicyView } from './context/AppContext';
 import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldCheck, CreditCard, Lock, Heart, ShoppingCart, Tag, RefreshCw } from 'lucide-react';
 
 export default function App() {
@@ -507,29 +509,71 @@ export default function App() {
           <OrderHistory />
         ) : currentView === 'copilot' ? (
           <InnovationHub />
+        ) : currentView === 'terms' || currentView === 'privacy' || currentView === 'shipping' || currentView === 'contact' || currentView === 'refunds' ? (
+          <LegalSupportPages activeSection={currentView} />
         ) : null}
       </main>
 
       {/* Global persistent Footer */}
       <footer className="w-full bg-white dark:bg-neutral-900 border-t border-neutral-100 dark:border-neutral-800 py-12 px-4 sm:px-6 lg:px-8 mt-16 transition-colors duration-300">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-8 text-neutral-500">
-          <div className="space-y-2 text-center md:text-left">
-            <div className="flex items-center justify-center md:justify-start gap-1">
-              <span className="bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950 px-2 py-0.5 rounded font-mono font-black tracking-widest text-xs">
-                AWF STORE
-              </span>
-              <span className="font-sans font-medium tracking-wider text-[10px] uppercase text-neutral-400">
-                Studio
-              </span>
+        <div className="max-w-7xl mx-auto space-y-8 text-neutral-500">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+            <div className="md:col-span-5 space-y-2 text-center md:text-left">
+              <div className="flex items-center justify-center md:justify-start gap-1">
+                <span className="bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950 px-2 py-0.5 rounded font-mono font-black tracking-widest text-xs">
+                  AWF STORE
+                </span>
+                <span className="font-sans font-medium tracking-wider text-[10px] uppercase text-neutral-400">
+                  Studio
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed max-w-sm mx-auto md:mx-0">
+                Artisanal gear engineered for supreme acoustics, visual productivity, and daily workplace wellness. Certified safe.
+              </p>
+              <p className="text-[11px] text-neutral-400">
+                support@awfstore.com · +1 (415) 555-0199 · 500 Market Street, San Francisco, CA 94105
+              </p>
             </div>
-            <p className="text-[11px] leading-relaxed max-w-sm">
-              Artisanal gear engineered for supreme acoustics, visual productivity, and daily workplace wellness. Certified safe.
-            </p>
+
+            {/* Mandatory Legal & Support Navigation */}
+            <nav aria-label="Policies and Customer Support" className="md:col-span-7 flex flex-col items-center md:items-end gap-3">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-neutral-400">
+                Policies &amp; Support
+              </span>
+              <div className="flex flex-wrap items-center justify-center md:justify-end gap-x-5 gap-y-2 text-xs font-medium">
+                {(
+                  [
+                    { view: 'terms', label: 'Terms and Conditions' },
+                    { view: 'privacy', label: 'Privacy Policy' },
+                    { view: 'shipping', label: 'Shipping Policy' },
+                    { view: 'refunds', label: 'Cancellation and Refunds' },
+                    { view: 'contact', label: 'Contact Us' },
+                  ] as Array<{ view: PolicyView; label: string }>
+                ).map((item) => (
+                  <a
+                    key={item.view}
+                    href={VIEW_TO_PATH[item.view]}
+                    id={`footer-link-${item.view}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setView(item.view);
+                    }}
+                    className={`transition whitespace-nowrap ${
+                      currentView === item.view
+                        ? 'text-neutral-950 dark:text-white font-bold underline underline-offset-4'
+                        : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-950 dark:hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </div>
+            </nav>
           </div>
 
-          {/* Secure system badges */}
-          <div className="flex flex-col sm:flex-row gap-6 items-center text-xs">
-            <div className="flex gap-4 text-neutral-400">
+          {/* Secure system badges & Copyright */}
+          <div className="pt-6 border-t border-neutral-100 dark:border-neutral-800 flex flex-col sm:flex-row justify-between items-center gap-4 text-xs">
+            <div className="flex flex-wrap justify-center gap-4 text-neutral-400">
               <span className="flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-widest">
                 <ShieldCheck className="h-4 w-4 text-emerald-500" />
                 TLS SECURED
@@ -543,7 +587,7 @@ export default function App() {
                 SSL GATEWAY
               </span>
             </div>
-            
+
             <p className="text-[10px] font-mono text-neutral-400">
               © {new Date().getFullYear()} AWF Store Inc. All rights reserved.
             </p>
