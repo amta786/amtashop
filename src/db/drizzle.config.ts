@@ -14,14 +14,27 @@ const systemSqlAdminPassword = process.env.SQL_ADMIN_PASSWORD;
 dotenv.config({ override: true });
 
 // 3. Determine if we should use DATABASE_URL, Supabase, or fall back to system Cloud SQL
-let sqlHost = process.env.SQL_HOST;
+let sqlHost = process.env.SQL_HOST && process.env.SQL_HOST !== systemSqlHost ? process.env.SQL_HOST : undefined;
 const databaseUrl = process.env.DATABASE_URL;
 const supabaseUrl = process.env.SUPABASE_URL;
 
-let sqlDbName = process.env.SQL_DB_NAME || "postgres";
-let user = process.env.SQL_ADMIN_USER || process.env.SQL_USER || "postgres";
-let password = process.env.SUPABASE_DB_PASSWORD || process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD;
-let port = process.env.SQL_PORT ? parseInt(process.env.SQL_PORT, 10) : 5432;
+let sqlDbName =
+  process.env.SUPABASE_DB_NAME ||
+  (process.env.SQL_DB_NAME && process.env.SQL_DB_NAME !== systemSqlDbName ? process.env.SQL_DB_NAME : undefined) ||
+  "postgres";
+let user =
+  process.env.SUPABASE_DB_USER ||
+  (process.env.SQL_USER && process.env.SQL_USER !== systemSqlUser ? process.env.SQL_USER : undefined) ||
+  "postgres";
+let password =
+  process.env.SUPABASE_DB_PASSWORD ||
+  (process.env.SQL_PASSWORD && process.env.SQL_PASSWORD !== systemSqlPassword ? process.env.SQL_PASSWORD : undefined) ||
+  process.env.SQL_ADMIN_PASSWORD;
+let port = process.env.SUPABASE_DB_PORT
+  ? parseInt(process.env.SUPABASE_DB_PORT, 10)
+  : process.env.SQL_PORT && process.env.SQL_PORT !== systemSqlPort
+    ? parseInt(process.env.SQL_PORT, 10)
+    : 5432;
 
 if (databaseUrl && databaseUrl.trim() !== '') {
   try {
@@ -42,6 +55,12 @@ if (databaseUrl && databaseUrl.trim() !== '') {
   } else {
     sqlHost = cleanedUrl;
   }
+} else if (!sqlHost) {
+  sqlHost = systemSqlHost;
+  sqlDbName = systemSqlDbName || sqlDbName;
+  user = systemSqlAdminUser || systemSqlUser || user;
+  password = systemSqlAdminPassword || systemSqlPassword || password;
+  port = systemSqlPort ? parseInt(systemSqlPort, 10) : port;
 }
 
 const isSupabase = Boolean(
@@ -73,6 +92,9 @@ if (!password) {
   throw new Error("SQL_ADMIN_PASSWORD must be set in environment variables.");
 }
 
+const isLocalDbHost = !sqlHost || sqlHost.startsWith('/') || sqlHost === 'localhost' || sqlHost === '127.0.0.1';
+const useExternalSsl = (isSupabase && hasSupabasePassword) || (!isLocalDbHost && (Boolean(databaseUrl) || sqlHost.includes('neon.tech') || sqlHost.includes('layerbase') || process.env.SQL_SSL === 'true'));
+
 export default defineConfig({
   schema: "./src/db/schema.ts",
   out: "./drizzle", // Output directory for migrations.
@@ -83,7 +105,8 @@ export default defineConfig({
     user: user,
     password: password,
     database: sqlDbName,
-    ssl: isSupabase && hasSupabasePassword ? { rejectUnauthorized: false } : false,
+    port,
+    ssl: useExternalSsl ? { rejectUnauthorized: false } : false,
   },
   verbose: true,
 });

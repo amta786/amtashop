@@ -375,7 +375,15 @@ export const SellerDashboard: React.FC = () => {
       }
 
       if (res && res.ok) {
-        if (editingProduct) {
+        if (data?.dbSync && data.dbSync.synced === false) {
+          const dbErrMsg = data.dbSync.error || 'External PostgreSQL database did not confirm insert.';
+          setSubmitSuccess(`Saved locally, but PostgreSQL sync failed: ${dbErrMsg}`);
+          showToast({
+            type: 'warning',
+            title: 'PostgreSQL Sync Notice',
+            message: dbErrMsg
+          });
+        } else if (editingProduct) {
           setSubmitSuccess('Product updated successfully!');
         } else {
           setSubmitSuccess('Product listing registered and published to Customer Storefront!');
@@ -1153,10 +1161,11 @@ export const SellerDashboard: React.FC = () => {
         sellerId={activeSellerId}
         onClose={() => setIsBulkImportModalOpen(false)}
         onImportComplete={(importedCount) => {
-          showToast(
-            `Imported ${importedCount} product${importedCount === 1 ? '' : 's'} into your catalog!`,
-            'success'
-          );
+          showToast({
+            type: 'success',
+            title: 'Bulk Import Complete',
+            message: `Imported ${importedCount} product${importedCount === 1 ? '' : 's'} into your catalog.`
+          });
           loadSellerProducts();
           try {
             localStorage.setItem('eco_catalog_updated_at', String(Date.now()));

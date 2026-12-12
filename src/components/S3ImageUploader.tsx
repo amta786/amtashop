@@ -28,13 +28,18 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
     region: string;
     hasAccessKey: boolean;
     hasSecretKey: boolean;
+    hasBucketName?: boolean;
+    missingVars?: string[];
   }>({
     configured: false,
     bucketName: null,
     region: 'us-east-1',
     hasAccessKey: false,
-    hasSecretKey: false
+    hasSecretKey: false,
+    hasBucketName: false,
+    missingVars: []
   });
+  const [checkingConfig, setCheckingConfig] = useState(true);
 
   const [mediaList, setMediaList] = useState<ProductMedia[]>([]);
   const [loadingMedia, setLoadingMedia] = useState(false);
@@ -168,14 +173,17 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
 
   // Fetch S3 Configuration
   const checkS3Config = async () => {
+    setCheckingConfig(true);
     try {
-      const res = await fetch('/api/media/s3-config');
+      const res = await fetch('/api/media/s3-config', { cache: 'no-store' });
       if (res.ok) {
         const data = await parseJsonOrNull(res);
         if (data) setS3Config(data);
       }
     } catch (err) {
       console.warn('Could not fetch S3 config:', err);
+    } finally {
+      setCheckingConfig(false);
     }
   };
 
@@ -477,7 +485,12 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
 
         {/* S3 Badge */}
         <div className="flex items-center gap-2">
-          {s3Config.configured ? (
+          {checkingConfig ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Checking S3 status...
+            </span>
+          ) : s3Config.configured ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
               <CheckCircle className="w-3.5 h-3.5" />
               S3 Bucket: <span className="font-mono text-emerald-300">{s3Config.bucketName}</span>
@@ -485,7 +498,7 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
           ) : (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30">
               <HardDrive className="w-3.5 h-3.5" />
-              S3 Active (Local Preview Mode)
+              Local Media Storage (S3 Fallback)
             </span>
           )}
           <button
@@ -494,19 +507,29 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
             className="p-1 text-slate-400 hover:text-slate-200 transition"
             title="Refresh S3 Status"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className={`w-3.5 h-3.5 ${checkingConfig ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
       {/* Info Banner if credentials need configuration */}
-      {!s3Config.configured && (
+      {!checkingConfig && !s3Config.configured && (
         <div className="p-3 rounded-lg bg-amber-500/5 border border-amber-500/20 text-xs text-amber-200/90 flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <span className="font-medium text-amber-300">AWS S3 Configuration Status:</span>
             <p>
-              To stream uploads live to your production S3 bucket, specify <code className="bg-amber-950/60 text-amber-200 px-1 py-0.5 rounded font-mono text-[11px]">AWS_ACCESS_KEY_ID</code>, <code className="bg-amber-950/60 text-amber-200 px-1 py-0.5 rounded font-mono text-[11px]">AWS_SECRET_ACCESS_KEY</code> & <code className="bg-amber-950/60 text-amber-200 px-1 py-0.5 rounded font-mono text-[11px]">AWS_S3_BUCKET_NAME</code> in system environment variables.
+              Uploads currently save to PostgreSQL/local storage. To stream uploads live to your production S3 bucket, configure{' '}
+              {(s3Config.missingVars && s3Config.missingVars.length > 0
+                ? s3Config.missingVars
+                : ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_S3_BUCKET_NAME']
+              ).map((envKey, idx, arr) => (
+                <React.Fragment key={envKey}>
+                  <code className="bg-amber-950/60 text-amber-200 px-1 py-0.5 rounded font-mono text-[11px]">{envKey}</code>
+                  {idx < arr.length - 1 ? ', ' : ' '}
+                </React.Fragment>
+              ))}
+              in your runtime Environment Variables / Secrets (note: <code className="bg-amber-950/60 text-amber-200 px-1 py-0.5 rounded font-mono text-[11px]">.env.example</code> is not loaded at runtime).
             </p>
           </div>
         </div>

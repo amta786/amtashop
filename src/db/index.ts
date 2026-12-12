@@ -180,21 +180,40 @@ export const initPools = () => {
     });
   }
 
-  // 2. Create the primary pool if DATABASE_URL, SQL_HOST, or SUPABASE_URL is provided
-  let customHost = stripQuotes(process.env.SQL_HOST);
+  // 2. Create the primary pool if DATABASE_URL, explicit custom SQL_HOST, or SUPABASE_URL is provided
+  const rawSqlHost = stripQuotes(process.env.SQL_HOST);
+  const hasExplicitCustomSqlHost = Boolean(rawSqlHost && rawSqlHost !== systemSqlHost);
+  let customHost = hasExplicitCustomSqlHost ? rawSqlHost : '';
+
   const rawDatabaseUrl = stripQuotes(process.env.DATABASE_URL);
   const rawSupabaseUrl = stripQuotes(process.env.SUPABASE_URL);
   const databaseUrl = rawDatabaseUrl.includes('wyvqkawspjbswrznikoe') ? '' : rawDatabaseUrl;
   const supabaseUrl = rawSupabaseUrl.includes('wyvqkawspjbswrznikoe') ? '' : rawSupabaseUrl;
 
-  let dbUser = stripQuotes(process.env.SQL_USER) || stripQuotes(process.env.SQL_ADMIN_USER) || 'postgres';
+  const explicitSqlUser = stripQuotes(process.env.SQL_USER);
+  const explicitSqlPassword = stripQuotes(process.env.SQL_PASSWORD);
+  const explicitSqlDbName = stripQuotes(process.env.SQL_DB_NAME);
+  const explicitSqlPort = stripQuotes(process.env.SQL_PORT);
+
+  let dbUser =
+    stripQuotes(process.env.SUPABASE_DB_USER) ||
+    (explicitSqlUser && explicitSqlUser !== systemSqlUser ? explicitSqlUser : '') ||
+    stripQuotes(process.env.SQL_ADMIN_USER) ||
+    'postgres';
   let dbPassword =
     stripQuotes(process.env.SUPABASE_DB_PASSWORD) ||
-    stripQuotes(process.env.SQL_PASSWORD) ||
+    (explicitSqlPassword && explicitSqlPassword !== systemSqlPassword ? explicitSqlPassword : '') ||
     stripQuotes(process.env.SQL_ADMIN_PASSWORD) ||
     '';
-  let dbName = stripQuotes(process.env.SQL_DB_NAME) || 'postgres';
-  let dbPort = process.env.SQL_PORT ? parseInt(stripQuotes(process.env.SQL_PORT), 10) : 5432;
+  let dbName =
+    stripQuotes(process.env.SUPABASE_DB_NAME) ||
+    (explicitSqlDbName && explicitSqlDbName !== systemSqlDbName ? explicitSqlDbName : '') ||
+    'postgres';
+  let dbPort = process.env.SUPABASE_DB_PORT
+    ? parseInt(stripQuotes(process.env.SUPABASE_DB_PORT), 10)
+    : explicitSqlPort && explicitSqlPort !== systemSqlPort
+      ? parseInt(explicitSqlPort, 10)
+      : 5432;
   let urlSslMode: string | null = null;
 
   if (databaseUrl !== '') {
@@ -249,10 +268,17 @@ export const initPools = () => {
       : !isInvalidHost
   );
 
+  const isPlaceholderPassword =
+    !dbPassword ||
+    /^\[?YOUR[-_ ]?(DATABASE[-_ ]?)?PASSWORD\]?$/i.test(dbPassword.trim()) ||
+    /^(PLACEHOLDER|REPLACE_ME)$/i.test(dbPassword.trim());
+
   if (hasPrimary) {
-    if (isSupabase && !hasSupabasePassword) {
-      lastPrimaryError = 'Supabase database password is not set';
-      console.warn('[Supabase Setup] SUPABASE_DB_PASSWORD / DATABASE_URL password is not set or empty. Falling back to platform-provided Google Cloud SQL database.');
+    if (isSupabase && (!hasSupabasePassword || isPlaceholderPassword)) {
+      lastPrimaryError = isPlaceholderPassword
+        ? 'Replace [YOUR-DATABASE-PASSWORD] in DATABASE_URL with your actual Supabase database password.'
+        : 'Supabase database password is not set in runtime environment variables';
+      console.warn(`[Supabase Setup] ${lastPrimaryError}. Falling back to platform-provided Google Cloud SQL database.`);
       activePool = backupPool;
       return;
     }
@@ -280,11 +306,11 @@ export const initPools = () => {
 
     primaryPool.on('error', (err: any) => {
       const msg = err?.message || String(err);
-      lastPrimaryError = msg;
-      if (!isPrimaryFailed && backupPool) {
+      lastPrimaryError = formatPrimaryError(err);
+      if (isPrimaryConnectionFailure(err) && !isPrimaryFailed && backupPool) {
         isPrimaryFailed = true;
         activePool = backupPool;
-        console.info(`[PostgreSQL] Primary pool unavailable (${activeDbMeta.primaryHost}); using built-in Cloud SQL database.`);
+        console.info(`[PostgreSQL] Primary pool unavailable (${activeDbMeta.primaryHost}): ${lastPrimaryError}; using built-in Cloud SQL database.`);
       }
     });
 
@@ -293,6 +319,40 @@ export const initPools = () => {
     activePool = backupPool;
   }
 };
+
+function formatPrimaryError(err: any): string {
+  const code = err?.code || err?.cause?.code || '';
+  const msg = String(err?.message || err || 'Unknown PostgreSQL connection error');
+  const host = activeDbMeta.primaryHost || '';
+  if (
+    host.includes('.supabase.co') &&
+    host.startsWith('db.') &&
+    (code === 'ENETUNREACH' || code === 'ENOTFOUND' || code === 'EAI_AGAIN' || msg.includes('ENETUNREACH'))
+  ) {
+    return `${msg} — Note: Direct Supabase host (${host}) is IPv6-only. From IPv4 hosts like Vercel, use the Supabase Session Pooler connection string (aws-0-<region>.pooler.supabase.com:5432) in DATABASE_URL.`;
+  }
+  return msg;
+}
+
+function isPrimaryConnectionFailure(err: any): boolean {
+  const code = String(err?.code || err?.cause?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  if (['ENOTFOUND', 'ENETUNREACH', 'ECONNREFUSED', 'ECONNRESET', 'EAI_AGAIN', 'ETIMEDOUT', 'EPIPE', '28P01', '28000', '3D000'].includes(code)) {
+    return true;
+  }
+  if (
+    msg.includes('password authentication failed') ||
+    msg.includes('connection terminated') ||
+    msg.includes('timeout expired') ||
+    msg.includes('getaddrinfo') ||
+    msg.includes('enetunreach') ||
+    msg.includes('econnrefused') ||
+    msg.includes('no pg_hba.conf')
+  ) {
+    return true;
+  }
+  return false;
+}
 
 const probePrimaryHostIfNeeded = async (): Promise<void> => {
   initPools();
@@ -370,11 +430,16 @@ export const poolProxy = new Proxy(Object.create(Pool.prototype) as Record<strin
           try {
             return await pool.query(...args);
           } catch (err: any) {
-            lastPrimaryError = err?.message || String(err);
-            if (!backupPool) throw err;
+            if (!isPrimaryConnectionFailure(err)) {
+              throw err;
+            }
+            lastPrimaryError = formatPrimaryError(err);
+            if (!backupPool) {
+              throw new Error(lastPrimaryError);
+            }
             isPrimaryFailed = true;
             activePool = backupPool;
-            console.info(`[PostgreSQL] Primary host unreachable (${activeDbMeta.primaryHost}); switched to built-in Cloud SQL database.`);
+            console.info(`[PostgreSQL] Primary host unreachable (${activeDbMeta.primaryHost}): ${lastPrimaryError}; switched to built-in Cloud SQL database.`);
             return await backupPool.query(...args);
           }
         }
@@ -411,11 +476,16 @@ export const poolProxy = new Proxy(Object.create(Pool.prototype) as Record<strin
             });
             return client;
           } catch (err: any) {
-            lastPrimaryError = err?.message || String(err);
-            if (!backupPool) throw err;
+            if (!isPrimaryConnectionFailure(err)) {
+              throw err;
+            }
+            lastPrimaryError = formatPrimaryError(err);
+            if (!backupPool) {
+              throw new Error(lastPrimaryError);
+            }
             isPrimaryFailed = true;
             activePool = backupPool;
-            console.info(`[PostgreSQL] Primary host unreachable (${activeDbMeta.primaryHost}); switched to built-in Cloud SQL database.`);
+            console.info(`[PostgreSQL] Primary host unreachable (${activeDbMeta.primaryHost}): ${lastPrimaryError}; switched to built-in Cloud SQL database.`);
             const bClient = await backupPool.connect(...args);
             bClient.on('error', (e: any) => {
               console.info('[PostgreSQL] Cloud SQL client notice:', e.message || e);

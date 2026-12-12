@@ -7,30 +7,53 @@ import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command, 
 import fs from 'fs';
 import path from 'path';
 
-const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1';
-const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
-const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
-const bucketName = process.env.AWS_S3_BUCKET_NAME || process.env.AWS_BUCKET_NAME || 'my-product-media-bucket';
-
 const BUNDLED_MEDIA_DIR = path.join(process.cwd(), 'datasheet', 'media');
 const TMP_MEDIA_DIR = path.join('/tmp', 'datasheet', 'media');
 let writableMediaDir = process.env.VERCEL ? TMP_MEDIA_DIR : BUNDLED_MEDIA_DIR;
 
+function isConfiguredValue(val: string | undefined): val is string {
+  if (!val) return false;
+  const trimmed = val.trim();
+  if (!trimmed) return false;
+  if (/^(MY_|YOUR_|PLACEHOLDER|REPLACE_ME)/i.test(trimmed)) return false;
+  return true;
+}
+
+export function getS3Env() {
+  const region = (process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1').trim() || 'us-east-1';
+  const accessKeyId = (process.env.AWS_ACCESS_KEY_ID || '').trim();
+  const secretAccessKey = (process.env.AWS_SECRET_ACCESS_KEY || '').trim();
+  const bucketName = (process.env.AWS_S3_BUCKET_NAME || process.env.AWS_BUCKET_NAME || '').trim();
+  return { region, accessKeyId, secretAccessKey, bucketName };
+}
+
 export const isS3Configured = (): boolean => {
-  return Boolean(
-    accessKeyId && accessKeyId.trim() !== '' &&
-    secretAccessKey && secretAccessKey.trim() !== '' &&
-    bucketName && bucketName.trim() !== ''
+  const { accessKeyId, secretAccessKey, bucketName } = getS3Env();
+  return (
+    isConfiguredValue(accessKeyId) &&
+    isConfiguredValue(secretAccessKey) &&
+    isConfiguredValue(bucketName)
   );
 };
 
 export const getS3ConfigInfo = () => {
+  const { region, accessKeyId, secretAccessKey, bucketName } = getS3Env();
+  const hasAccessKey = isConfiguredValue(accessKeyId);
+  const hasSecretKey = isConfiguredValue(secretAccessKey);
+  const hasBucketName = isConfiguredValue(bucketName);
+  const missingVars: string[] = [];
+  if (!hasAccessKey) missingVars.push('AWS_ACCESS_KEY_ID');
+  if (!hasSecretKey) missingVars.push('AWS_SECRET_ACCESS_KEY');
+  if (!hasBucketName) missingVars.push('AWS_S3_BUCKET_NAME');
+
   return {
-    configured: isS3Configured(),
-    bucketName: bucketName || null,
-    region: region,
-    hasAccessKey: Boolean(accessKeyId && accessKeyId.trim() !== ''),
-    hasSecretKey: Boolean(secretAccessKey && secretAccessKey.trim() !== '')
+    configured: hasAccessKey && hasSecretKey && hasBucketName,
+    bucketName: hasBucketName ? bucketName : null,
+    region,
+    hasAccessKey,
+    hasSecretKey,
+    hasBucketName,
+    missingVars
   };
 };
 
@@ -157,14 +180,17 @@ export async function uploadToS3(params: {
     }
   }
 
+  const { region, accessKeyId, secretAccessKey, bucketName } = getS3Env();
+  let s3FailureReason: string | undefined;
+
   if (isS3Configured()) {
     let activeRegion = region;
     try {
       const createClient = (reg: string) => new S3Client({
         region: reg,
         credentials: {
-          accessKeyId: accessKeyId!,
-          secretAccessKey: secretAccessKey!,
+          accessKeyId,
+          secretAccessKey,
         },
       });
 
@@ -206,7 +232,8 @@ export async function uploadToS3(params: {
         message: `Successfully uploaded ${fileName} to AWS S3 bucket (${bucketName} in ${activeRegion})`
       };
     } catch (err: any) {
-      console.warn('[AWS S3 Upload Warning]:', err.message || err);
+      s3FailureReason = err?.message || String(err);
+      console.warn('[AWS S3 Upload Warning]:', s3FailureReason);
     }
   }
 
@@ -218,8 +245,10 @@ export async function uploadToS3(params: {
       mediaUrl: `/api/media/file/${targetMediaId}`,
       isS3: false,
       key: objectKey,
-      bucket: bucketName || 'configured-aws-s3-bucket',
-      message: 'Stored in persistent local media storage & served via local endpoint.'
+      bucket: bucketName || 'local-media-storage',
+      message: s3FailureReason
+        ? `Stored locally because S3 upload failed (${s3FailureReason}).`
+        : 'Stored in persistent local media storage & served via local endpoint.'
     };
   }
 
@@ -228,8 +257,10 @@ export async function uploadToS3(params: {
     mediaUrl: `data:${fileType || 'application/json'};charset=utf-8,${encodeURIComponent(textData.slice(0, 1000))}`,
     isS3: false,
     key: objectKey,
-    bucket: bucketName || 'configured-aws-s3-bucket',
-    message: 'JSON stored in local preview database.'
+    bucket: bucketName || 'local-media-storage',
+    message: s3FailureReason
+      ? `JSON stored locally because S3 upload failed (${s3FailureReason}).`
+      : 'JSON stored in local preview database.'
   };
 }
 
@@ -254,13 +285,14 @@ export async function uploadProductJsonToS3(product: any): Promise<{
 
 export async function deleteFromS3(objectKey: string): Promise<boolean> {
   if (!isS3Configured() || !objectKey) return false;
+  const { region, accessKeyId, secretAccessKey, bucketName } = getS3Env();
   let activeRegion = region;
   try {
     const createClient = (reg: string) => new S3Client({
       region: reg,
       credentials: {
-        accessKeyId: accessKeyId!,
-        secretAccessKey: secretAccessKey!,
+        accessKeyId,
+        secretAccessKey,
       },
     });
 
@@ -305,14 +337,15 @@ export async function listS3Objects(prefix: string = ''): Promise<{
   }>;
   message: string;
 }> {
+  const { region, accessKeyId, secretAccessKey, bucketName } = getS3Env();
   if (isS3Configured()) {
     let activeRegion = region;
     try {
       const createClient = (reg: string) => new S3Client({
         region: reg,
         credentials: {
-          accessKeyId: accessKeyId!,
-          secretAccessKey: secretAccessKey!,
+          accessKeyId,
+          secretAccessKey,
         },
       });
 
@@ -357,17 +390,22 @@ export async function listS3Objects(prefix: string = ''): Promise<{
       };
     } catch (err: any) {
       console.warn('[AWS S3 List Objects Warning]:', err.message || err);
+      return {
+        isS3: false,
+        bucket: bucketName,
+        region: activeRegion,
+        items: [],
+        message: `AWS S3 connection warning: ${err?.message || 'Unable to list objects'}`
+      };
     }
   }
 
   return {
     isS3: false,
-    bucket: bucketName || 'configured-aws-s3-bucket',
-    region: region,
+    bucket: bucketName || 'local-media-storage',
+    region,
     items: [],
-    message: isS3Configured()
-      ? 'Attempted S3 bucket list (AWS S3 connection note).'
-      : 'S3 bucket listing in local preview mode.'
+    message: 'S3 bucket listing in local preview mode.'
   };
 }
 
@@ -377,14 +415,15 @@ export async function getS3Object(objectKey: string): Promise<{
   content: string;
   message: string;
 }> {
+  const { region, accessKeyId, secretAccessKey, bucketName } = getS3Env();
   if (isS3Configured() && objectKey) {
     let activeRegion = region;
     try {
       const createClient = (reg: string) => new S3Client({
         region: reg,
         credentials: {
-          accessKeyId: accessKeyId!,
-          secretAccessKey: secretAccessKey!,
+          accessKeyId,
+          secretAccessKey,
         },
       });
 

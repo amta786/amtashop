@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { MapPin, Radio, Users, Send, Sparkles, Phone, MessageSquare, Check, ArrowRight, Compass, Shield, ShoppingBag, Info, Heart } from 'lucide-react';
 import { Product } from '../types';
 import { useApp } from '../context/AppContext';
-import { parseJsonOrThrow } from '../utils/safeJson';
+import { parseJsonOrNull } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 
 interface NearbyLead {
@@ -93,28 +93,46 @@ export const SellerLocationMarketing: React.FC<SellerLocationMarketingProps> = (
   const handleGenerateCopy = async () => {
     if (!selectedProduct || !selectedLead) return;
     setIsGenerating(true);
-    const finalPrice = selectedProduct.price * (1 - selectedProduct.discount / 100);
+
+    const buildLocalTemplate = () =>
+      `Hey ${selectedLead.name}! AWF Store is launching a local special nearby at our ${activeHub.name} hub. Get "${selectedProduct.name}" today with ${selectedProduct.discount}% off! Check your DM ${selectedLead.social} or visit us locally. Reply STOP to opt-out.`;
 
     try {
-      const response = await fetch('/api/gemini/marketing-copy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          productName: selectedProduct.name,
-          discount: selectedProduct.discount,
-          storeLocationName: activeHub.name,
-          customerName: selectedLead.name,
-          customerSocial: selectedLead.social,
-          phone: selectedLead.phone
-        })
+      const payload = JSON.stringify({
+        productName: selectedProduct.name,
+        discount: selectedProduct.discount,
+        storeLocationName: activeHub.name,
+        customerName: selectedLead.name,
+        customerSocial: selectedLead.social,
+        phone: selectedLead.phone
       });
 
-      const data = await parseJsonOrThrow<{ message?: string }>(response, 'Failed to generate marketing copy');
-      setDraftMessage(data.message || '');
-      addLog(`AI Campaign Draft compiled successfully for ${selectedLead.name}`, 'success');
-    } catch (err) {
-      console.error(err);
-      addLog('Failed to generate copy from AI, fallback active.', 'warn');
+      let parsedData: { message?: string } | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await fetch('/api/gemini/marketing-copy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload
+        });
+        if (response.ok) {
+          parsedData = await parseJsonOrNull<{ message?: string }>(response);
+          if (parsedData?.message) break;
+        }
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+      }
+
+      if (parsedData?.message) {
+        setDraftMessage(parsedData.message);
+        addLog(`AI Campaign Draft compiled successfully for ${selectedLead.name}`, 'success');
+      } else {
+        setDraftMessage(buildLocalTemplate());
+        addLog(`Campaign draft generated via local template for ${selectedLead.name}`, 'info');
+      }
+    } catch {
+      setDraftMessage(buildLocalTemplate());
+      addLog(`Campaign draft generated via local template for ${selectedLead.name}`, 'info');
     } finally {
       setIsGenerating(false);
     }

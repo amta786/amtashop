@@ -1240,6 +1240,15 @@ export class DatasheetService {
   private static schemaInitialized = false;
   private static pgWriteCooldownUntil = 0;
   private static lastWriteNeedsSchemaRetry = false;
+  private static lastWriteError: string | null = null;
+  private static lastWriteSynced = true;
+
+  public static getLastWriteStatus() {
+    return {
+      synced: this.lastWriteSynced,
+      error: this.lastWriteError,
+    };
+  }
 
   private static isSchemaMissingError(err: any): boolean {
     const code = err?.code || err?.cause?.code;
@@ -1254,8 +1263,15 @@ export class DatasheetService {
     options?: { bypassCooldown?: boolean }
   ): Promise<boolean> {
     this.lastWriteNeedsSchemaRetry = false;
-    if (!isDatabaseConfigured()) return true;
+    this.lastWriteError = null;
+    if (!isDatabaseConfigured()) {
+      this.lastWriteSynced = false;
+      this.lastWriteError = 'PostgreSQL database is not configured in runtime environment variables.';
+      return false;
+    }
     if (!options?.bypassCooldown && Date.now() < this.pgWriteCooldownUntil) {
+      this.lastWriteSynced = false;
+      this.lastWriteError = 'PostgreSQL write temporarily deferred due to recent connection cooldown.';
       if (action !== 'delete' && record?.id) {
         if (collection === 'products') this.unsyncedProductIds.add(record.id);
         else if (collection === 'users') this.unsyncedUserIds.add(record.id);
@@ -1268,6 +1284,8 @@ export class DatasheetService {
         const schemaOk = await ensureDatabaseSchema(Boolean(options?.bypassCooldown));
         if (!schemaOk) {
           this.pgWriteCooldownUntil = Date.now() + 5000;
+          this.lastWriteSynced = false;
+          this.lastWriteError = 'Failed to initialize PostgreSQL schema or connect to active database.';
           if (action !== 'delete' && record?.id) {
             if (collection === 'products') this.unsyncedProductIds.add(record.id);
             else if (collection === 'users') this.unsyncedUserIds.add(record.id);
@@ -1491,8 +1509,13 @@ export class DatasheetService {
             .where(eq(productMedia.id, m.id));
         }
       }
+      this.lastWriteSynced = true;
+      this.lastWriteError = null;
       return true;
     } catch (e: any) {
+      const errDetail = e?.cause?.message || e?.message || String(e);
+      this.lastWriteSynced = false;
+      this.lastWriteError = errDetail;
       if (action !== 'delete' && record?.id) {
         if (collection === 'products') {
           this.unsyncedProductIds.add(record.id);
@@ -1507,7 +1530,7 @@ export class DatasheetService {
       } else {
         this.pgWriteCooldownUntil = Date.now() + 5000;
       }
-      console.warn(`[PostgreSQL] Deferred sync for ${collection} (${action}, saved locally):`, e?.cause?.message || e?.message || e);
+      console.warn(`[PostgreSQL] Deferred sync for ${collection} (${action}, saved locally):`, errDetail);
       return false;
     }
   }
@@ -2101,13 +2124,13 @@ export class DatasheetService {
 
     if (isDatabaseConfigured()) {
       const syncOp = (async () => {
-        const ok = await this.syncRecordToPostgreSQL(collection, 'insert', record, { bypassCooldown: true });
-        if (!ok && this.lastWriteNeedsSchemaRetry) {
+        let ok = await this.syncRecordToPostgreSQL(collection, 'insert', record, { bypassCooldown: true });
+        if (!ok) {
           this.schemaInitialized = false;
           const schemaOk = await ensureDatabaseSchema(true);
           if (schemaOk) {
             this.schemaInitialized = true;
-            await this.syncRecordToPostgreSQL(collection, 'insert', record, { bypassCooldown: true });
+            ok = await this.syncRecordToPostgreSQL(collection, 'insert', record, { bypassCooldown: true });
           }
         }
       })();
@@ -2117,6 +2140,9 @@ export class DatasheetService {
       } else {
         await syncOp;
       }
+    } else {
+      this.lastWriteSynced = false;
+      this.lastWriteError = 'PostgreSQL database is not configured in runtime environment variables.';
     }
 
     if (collection === 'products') {

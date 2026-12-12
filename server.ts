@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import 'dotenv/config';
 import dotenv from 'dotenv';
 dotenv.config({ override: true });
 import http from 'http';
@@ -166,6 +167,9 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         isPrimaryConfigured: dbMeta.isPrimaryConfigured,
         isPrimaryFailed: dbMeta.isPrimaryFailed,
         lastPrimaryError: dbMeta.lastPrimaryError,
+        runtimeEnvHint: !dbMeta.isPrimaryConfigured
+          ? 'External PostgreSQL/Supabase env vars (SUPABASE_URL + SUPABASE_DB_PASSWORD or DATABASE_URL) are not set in runtime Secrets/Environment Variables (.env.example is not loaded at runtime).'
+          : null,
         counts: {
           users: parseInt(usersRes.rows[0].count, 10),
           products: parseInt(productsRes.rows[0].count, 10),
@@ -907,10 +911,24 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         console.warn(`[AWS S3 Note] Product JSON S3 processing note:`, s3Err.message || s3Err);
       }
 
+      const writeStatus = DatasheetService.getLastWriteStatus();
+      const { getActiveDatabaseInfo } = await import('./src/db/index.ts');
+      const dbMeta = getActiveDatabaseInfo();
+
       res.status(201).json({
         ...newProduct,
         insertedMedia,
-        s3Info: s3Result
+        s3Info: s3Result,
+        dbSync: {
+          synced: writeStatus.synced,
+          error: writeStatus.error,
+          target: dbMeta.activeTarget,
+          host: dbMeta.host,
+          database: dbMeta.database,
+          isPrimaryConfigured: dbMeta.isPrimaryConfigured,
+          isPrimaryFailed: dbMeta.isPrimaryFailed,
+          lastPrimaryError: dbMeta.lastPrimaryError
+        }
       });
     } catch (err: any) {
       console.error('Error creating product:', err);
@@ -1322,7 +1340,7 @@ Please identify:
 Respond strictly in JSON format matching the schema.`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
+        model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
           responseMimeType: "application/json",
@@ -2890,7 +2908,7 @@ The active Gemini API profile on this environment is currently running at its qu
     try {
       // 1. ATTEMPT #1: Normal request with Google Search Grounding Tool
       const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
+        model: "gemini-4-hydrogen",
         contents: `You are a professional price comparison and shopping assistant agent.
 Compare the pricing of the following product against other online sources/catalogs on the live web.
 
@@ -2951,7 +2969,7 @@ Then, generate detailed, professional, and unbiased buying advice comparing warr
       try {
         // 2. ATTEMPT #2: Search grounding has separate strict quotas. Try WITHOUT search grounding to see if API is accessible!
         const searchFreeResponse = await ai.models.generateContent({
-          model: "gemini-3.5-flash",
+          model: "gemini-4-hydrogen",
           contents: `You are a professional price comparison and shopping assistant agent. 
 Since live Google Search is currently rate-limited, provide a simulated, realistic price comparison matrix and shopping advice for this product based on your pre-trained market knowledge:
 
@@ -3038,7 +3056,7 @@ Then, generate detailed advice comparing warranties, shipping, and convenience. 
       });
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
+        model: "gemini-4-hydrogen",
         contents: `Write a punchy, highly engaging, personalized localized SMS / DM invitation for a nearby customer.
 Keep it strictly under 140 characters so it fits as a clean SMS or direct message notification.
 Include their name, store location, the product name, and a call-to-action mentioning the discount.
@@ -3150,7 +3168,7 @@ Customer: ${message}
 Copilot:`;
 
         const response = await ai.models.generateContent({
-          model: "gemini-3.5-flash",
+          model: "gemini-4-hydrogen",
           contents: prompt,
         });
 
@@ -3204,7 +3222,7 @@ Return your output in strict JSON format matching this schema:
 Output ONLY the JSON. No markdown backticks or extra text.`;
 
         const response = await ai.models.generateContent({
-          model: "gemini-3.5-flash",
+          model: "gemini-4-hydrogen",
           contents: prompt,
           config: {
             responseMimeType: "application/json"
@@ -3260,7 +3278,7 @@ Product B:
 Write a structured, concise verdict paragraph of about 4-5 sentences outlining the strengths of each and a direct recommendation on which one to purchase.`;
 
         const response = await ai.models.generateContent({
-          model: "gemini-3.5-flash",
+          model: "gemini-4-hydrogen",
           contents: prompt,
         });
 
@@ -4670,7 +4688,7 @@ Include:
 Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do not include quotes or filler text.`;
 
             const aiRes = await ai.models.generateContent({
-              model: 'gemini-3.8-flash',
+              model: 'gemini-4-hydrogen',
               contents: [
                 {
                   role: 'user',
@@ -4686,7 +4704,7 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
             if (text) {
               return res.json({
                 cinematicPrompt: text,
-                source: 'gemini-3.8-flash',
+                source: 'gemini-4-hydrogen',
                 cameraMove: cameraStyle
               });
             }
