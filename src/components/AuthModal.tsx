@@ -103,13 +103,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
         if (res.ok && data && data.id) {
           apiUser = data;
-        } else if ((res.status === 400 || res.status === 401 || res.status === 403) && data?.message) {
+        } else if ((res.status === 400 || res.status === 401 || res.status === 403 || res.status === 503) && data?.message) {
           throw new Error(data.message);
         } else {
           shouldFallback = true;
         }
       } catch (fetchErr: any) {
-        if (fetchErr?.message === 'Invalid email or password') {
+        if (fetchErr?.message === 'Invalid email or password' || fetchErr?.message?.includes('PostgreSQL')) {
           throw fetchErr;
         }
         shouldFallback = true;
@@ -153,7 +153,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
         if (res.ok && data && data.id) {
           apiUser = data;
-        } else if ((res.status === 400 || res.status === 409) && data?.message) {
+        } else if ((res.status === 400 || res.status === 409 || res.status === 503) && data?.message) {
           throw new Error(data.message);
         } else {
           shouldFallback = true;
@@ -161,7 +161,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       } catch (fetchErr: any) {
         if (
           fetchErr?.message === 'Email already registered' ||
-          fetchErr?.message === 'Name, email, and password are required.'
+          fetchErr?.message === 'Name, email, and password are required.' ||
+          fetchErr?.message?.includes('PostgreSQL')
         ) {
           throw fetchErr;
         }
@@ -212,8 +213,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         });
         if (res.ok && data && data.id) {
           apiUser = data;
+        } else if (res.status === 503 && data?.message) {
+          throw new Error(data.message);
         }
-      } catch {
+      } catch (googleApiErr: any) {
+        if (googleApiErr?.message?.includes('PostgreSQL')) {
+          throw googleApiErr;
+        }
         // Fall back to local Google user record + sync below
       }
 
@@ -278,13 +284,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
         if (res.ok && data && data.id) {
           apiUser = data;
-        } else if (res.status === 400 && data?.message) {
+        } else if ((res.status === 400 || res.status === 503) && data?.message) {
           throw new Error(data.message);
         } else {
           shouldFallback = true;
         }
       } catch (fetchErr: any) {
-        if (fetchErr?.message?.includes('Invalid OTP') || fetchErr?.message?.includes('Phone number')) {
+        if (
+          fetchErr?.message?.includes('Invalid OTP') ||
+          fetchErr?.message?.includes('Phone number') ||
+          fetchErr?.message?.includes('PostgreSQL')
+        ) {
           throw fetchErr;
         }
         shouldFallback = true;

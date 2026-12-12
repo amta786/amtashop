@@ -9,15 +9,7 @@
   },
   "rewrites": [
     {
-      "source": "/api/:slug*",
-      "destination": "/api/index?__vercel_path=:slug*"
-    },
-    {
-      "source": "/api",
-      "destination": "/api/index"
-    },
-    {
-      "source": "/((?!api/|assets/|images/|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/((?!api$|api/|assets/|images/|robots\\.txt|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ]

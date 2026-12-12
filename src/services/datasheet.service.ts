@@ -6,8 +6,8 @@
 import fs from 'fs';
 import path from 'path';
 import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary, ProductMedia, PaymentRecord } from '../types';
-import { db, ensureDatabaseSchema, poolProxy, isDatabaseConfigured } from '../db/index.ts';
-import { users, products, orders, payments, productMedia } from '../db/schema.ts';
+import { db, ensureDatabaseSchema, poolProxy, isDatabaseConfigured } from '../db/index';
+import { users, products, orders, payments, productMedia } from '../db/schema';
 import { eq, sql, desc } from 'drizzle-orm';
 
 const BUNDLED_DB_DIR = path.join(process.cwd(), 'datasheet');

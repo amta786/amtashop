@@ -32,7 +32,7 @@ dotenv.config({ override: true });
 
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pkg from 'pg';
-import * as schema from './schema.ts';
+import * as schema from './schema';
 
 const { Pool } = pkg;
 
@@ -306,7 +306,8 @@ export const initPools = () => {
       isPrimaryConfigured: true,
     };
 
-    const primaryConnTimeout = process.env.VERCEL ? 10000 : 12000;
+    const isNeonHost = customHost.includes('neon.tech');
+    const primaryConnTimeout = isNeonHost ? 20000 : (process.env.VERCEL ? 12000 : 15000);
     primaryPool = new Pool({
       host: customHost,
       user: dbUser,
@@ -327,7 +328,7 @@ export const initPools = () => {
         return;
       }
       lastPrimaryError = formatPrimaryError(err);
-      if (isPrimaryConnectionFailure(err) && !isPrimaryFailed && backupPool) {
+      if (!isNeonHost && isPrimaryConnectionFailure(err) && !isPrimaryFailed && backupPool) {
         isPrimaryFailed = true;
         activePool = backupPool;
         console.info(`[PostgreSQL] Primary pool unavailable (${activeDbMeta.primaryHost}): ${lastPrimaryError}; using built-in Cloud SQL database.`);
@@ -357,12 +358,15 @@ function formatPrimaryError(err: any): string {
 function isTransientConnectionReset(err: any): boolean {
   const code = String(err?.code || err?.cause?.code || '');
   const msg = String(err?.message || '').toLowerCase();
-  if (['ECONNRESET', 'EPIPE', '57P01', '57P02', '57P03'].includes(code)) {
+  if (['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'EAI_AGAIN', '57P01', '57P02', '57P03'].includes(code)) {
     return true;
   }
   return (
     msg.includes('connection terminated unexpectedly') ||
     msg.includes('connection ended unexpectedly') ||
+    msg.includes('connection terminated') ||
+    msg.includes('timeout expired') ||
+    msg.includes('connection timeout') ||
     msg.includes('client has encountered a connection error') ||
     msg.includes('server closed the connection unexpectedly')
   );
@@ -371,13 +375,12 @@ function isTransientConnectionReset(err: any): boolean {
 function isPrimaryConnectionFailure(err: any): boolean {
   const code = String(err?.code || err?.cause?.code || '');
   const msg = String(err?.message || '').toLowerCase();
-  if (['ENOTFOUND', 'ENETUNREACH', 'ECONNREFUSED', 'ECONNRESET', 'EAI_AGAIN', 'ETIMEDOUT', 'EPIPE', '28P01', '28000', '3D000'].includes(code)) {
+  // Deterministic/permanent network or auth failures
+  if (['ENOTFOUND', 'ENETUNREACH', 'ECONNREFUSED', '28P01', '28000', '3D000'].includes(code)) {
     return true;
   }
   if (
     msg.includes('password authentication failed') ||
-    msg.includes('connection terminated') ||
-    msg.includes('timeout expired') ||
     msg.includes('getaddrinfo') ||
     msg.includes('enetunreach') ||
     msg.includes('econnrefused') ||
@@ -394,10 +397,17 @@ const probePrimaryHostIfNeeded = async (): Promise<void> => {
   if (!primaryProbePromise) {
     primaryProbePromise = (async () => {
       const host = activeDbMeta.primaryHost;
-      if (!host || host.startsWith('/')) return;
+      if (!host || host.startsWith('/') || host.includes('neon.tech')) return;
       try {
         await dns.lookup(host);
-      } catch {
+      } catch (lookupErr: any) {
+        if (lookupErr?.code === 'EAI_AGAIN') {
+          await new Promise(resolve => setTimeout(resolve, 350));
+          try {
+            await dns.lookup(host);
+            return;
+          } catch {}
+        }
         lastPrimaryError = `Host ${host} could not be resolved`;
         isPrimaryFailed = true;
         activePool = backupPool;
@@ -466,12 +476,15 @@ export const poolProxy = new Proxy(Object.create(Pool.prototype) as Record<strin
           } catch (err: any) {
             if (isTransientConnectionReset(err)) {
               try {
+                await new Promise(resolve => setTimeout(resolve, 250));
                 return await pool.query(...args);
               } catch (retryErr: any) {
                 err = retryErr;
               }
             }
-            if (!isPrimaryConnectionFailure(err)) {
+            const isNeonPrimary = activeDbMeta.primaryHost.includes('neon.tech');
+            if (!isPrimaryConnectionFailure(err) || isNeonPrimary) {
+              lastPrimaryError = formatPrimaryError(err);
               throw err;
             }
             lastPrimaryError = formatPrimaryError(err);
@@ -517,7 +530,21 @@ export const poolProxy = new Proxy(Object.create(Pool.prototype) as Record<strin
             });
             return client;
           } catch (err: any) {
-            if (!isPrimaryConnectionFailure(err)) {
+            if (isTransientConnectionReset(err)) {
+              try {
+                await new Promise(resolve => setTimeout(resolve, 250));
+                const retryClient = await pool.connect(...args);
+                retryClient.on('error', (e: any) => {
+                  console.info('[PostgreSQL] Primary client notice:', e.message || e);
+                });
+                return retryClient;
+              } catch (retryErr: any) {
+                err = retryErr;
+              }
+            }
+            const isNeonPrimary = activeDbMeta.primaryHost.includes('neon.tech');
+            if (!isPrimaryConnectionFailure(err) || isNeonPrimary) {
+              lastPrimaryError = formatPrimaryError(err);
               throw err;
             }
             lastPrimaryError = formatPrimaryError(err);

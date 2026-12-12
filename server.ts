@@ -14,7 +14,7 @@ import express from 'express';
 import path from 'path';
 import nodemailer from 'nodemailer';
 import { DatasheetService } from './src/services/datasheet.service';
-import { poolProxy, getActiveDatabaseInfo } from './src/db/index.ts';
+import { poolProxy, getActiveDatabaseInfo } from './src/db/index';
 import { PaymentService } from './src/services/payment/payment.service';
 import { StripeGateway } from './src/services/payment/stripe';
 import { RazorpayGateway } from './src/services/payment/razorpay';
@@ -30,9 +30,31 @@ PaymentService.registerGateway('stripe', new StripeGateway());
 PaymentService.registerGateway('razorpay', new RazorpayGateway());
 PaymentService.registerGateway('paypal', new PaypalGateway());
 
+const shouldFailOnDbWriteError = (writeStatus: { synced: boolean; error: string | null }, dbMeta: ReturnType<typeof getActiveDatabaseInfo>): boolean => {
+  if (!writeStatus.synced) {
+    return Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production' || dbMeta.isPrimaryConfigured);
+  }
+  if (dbMeta.isPrimaryConfigured && dbMeta.activeTarget !== 'primary') {
+    return true;
+  }
+  return false;
+};
+
+const formatDbSyncFailureHint = (writeStatus: { synced: boolean; error: string | null }, dbMeta: ReturnType<typeof getActiveDatabaseInfo>): string => {
+  if (!dbMeta.isPrimaryConfigured) {
+    return process.env.VERCEL
+      ? 'Set DATABASE_URL (or POSTGRES_URL) in Vercel Project Settings > Environment Variables and redeploy.'
+      : (writeStatus.error || 'PostgreSQL database is not configured in production environment variables.');
+  }
+  if (dbMeta.activeTarget !== 'primary') {
+    return dbMeta.lastPrimaryError || writeStatus.error || 'Primary PostgreSQL database is unreachable.';
+  }
+  return dbMeta.lastPrimaryError || writeStatus.error || 'PostgreSQL write did not succeed.';
+};
+
 export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   // Real-time connected catalog clients for cross-user live product updates
   const catalogClients = new Set<WebSocket & { isAlive?: boolean }>();
@@ -188,6 +210,11 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         host: dbMeta.host,
         isPrimaryConfigured: dbMeta.isPrimaryConfigured,
         lastPrimaryError: dbMeta.lastPrimaryError,
+        runtimeEnvHint: !dbMeta.isPrimaryConfigured
+          ? (process.env.VERCEL
+              ? 'External PostgreSQL env var (DATABASE_URL or POSTGRES_URL) is not set in Vercel Project Settings > Environment Variables, or deployment needs a Redeploy after saving it.'
+              : 'External PostgreSQL/Supabase env vars (DATABASE_URL or SUPABASE_URL + SUPABASE_DB_PASSWORD) are not set in runtime Secrets/Environment Variables (.env.example is not loaded at runtime).')
+          : null,
         message: err.message || 'Database connection error'
       });
     }
@@ -304,9 +331,10 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
       });
 
       const writeStatus = DatasheetService.getLastWriteStatus();
-      if (process.env.VERCEL && !writeStatus.synced) {
+      const dbMeta = getActiveDatabaseInfo();
+      if (shouldFailOnDbWriteError(writeStatus, dbMeta)) {
         return res.status(503).json({
-          message: `Failed to save account to PostgreSQL: ${writeStatus.error || 'Database unreachable.'}`
+          message: `Failed to save account to PostgreSQL: ${formatDbSyncFailureHint(writeStatus, dbMeta)}`
         });
       }
 
@@ -342,6 +370,14 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         addresses: [],
         createdAt: new Date().toISOString()
       });
+
+      const writeStatus = DatasheetService.getLastWriteStatus();
+      const dbMeta = getActiveDatabaseInfo();
+      if (shouldFailOnDbWriteError(writeStatus, dbMeta)) {
+        return res.status(503).json({
+          message: `Failed to save Google user to PostgreSQL: ${formatDbSyncFailureHint(writeStatus, dbMeta)}`
+        });
+      }
 
       const { password: _, ...safeUser } = newUser;
       res.json(safeUser);
@@ -397,6 +433,14 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         createdAt: new Date().toISOString()
       });
 
+      const writeStatus = DatasheetService.getLastWriteStatus();
+      const dbMeta = getActiveDatabaseInfo();
+      if (shouldFailOnDbWriteError(writeStatus, dbMeta)) {
+        return res.status(503).json({
+          message: `Failed to save OTP user to PostgreSQL: ${formatDbSyncFailureHint(writeStatus, dbMeta)}`
+        });
+      }
+
       const { password: _, ...safeUser } = newUser;
       res.json(safeUser);
     } catch (err: any) {
@@ -442,9 +486,10 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         createdAt: new Date().toISOString(),
       });
       const writeStatus = DatasheetService.getLastWriteStatus();
-      if (process.env.VERCEL && !writeStatus.synced) {
+      const dbMeta = getActiveDatabaseInfo();
+      if (shouldFailOnDbWriteError(writeStatus, dbMeta)) {
         return res.status(503).json({
-          message: `Failed to sync user to PostgreSQL: ${writeStatus.error || 'Database unreachable.'}`
+          message: `Failed to sync user to PostgreSQL: ${formatDbSyncFailureHint(writeStatus, dbMeta)}`
         });
       }
       const { password: _, ...safeUser } = created;
@@ -924,8 +969,8 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
       const dbMeta = getActiveDatabaseInfo();
 
       const dbSync = {
-        synced: productWriteStatus.synced,
-        error: productWriteStatus.error,
+        synced: productWriteStatus.synced && (!dbMeta.isPrimaryConfigured || dbMeta.activeTarget === 'primary'),
+        error: productWriteStatus.error || (dbMeta.isPrimaryConfigured && dbMeta.activeTarget !== 'primary' ? dbMeta.lastPrimaryError : null),
         target: dbMeta.activeTarget,
         host: dbMeta.host,
         database: dbMeta.database,
@@ -934,12 +979,9 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         lastPrimaryError: dbMeta.lastPrimaryError
       };
 
-      if (process.env.VERCEL && !productWriteStatus.synced) {
-        const hint = !dbMeta.isPrimaryConfigured
-          ? 'Set DATABASE_URL (or POSTGRES_URL) in Vercel Project Settings > Environment Variables and redeploy.'
-          : (dbMeta.lastPrimaryError || productWriteStatus.error || 'PostgreSQL insert did not succeed.');
+      if (shouldFailOnDbWriteError(productWriteStatus, dbMeta)) {
         return res.status(503).json({
-          message: `Failed to insert product into PostgreSQL: ${hint}`,
+          message: `Failed to insert product into PostgreSQL: ${formatDbSyncFailureHint(productWriteStatus, dbMeta)}`,
           dbSync
         });
       }
@@ -1094,11 +1136,12 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         try {
           const newProduct = await DatasheetService.createRecordAsync('products', sanitizedData);
           const rowWriteStatus = DatasheetService.getLastWriteStatus();
-          if (process.env.VERCEL && !rowWriteStatus.synced) {
+          const rowDbMeta = getActiveDatabaseInfo();
+          if (shouldFailOnDbWriteError(rowWriteStatus, rowDbMeta)) {
             errors.push({
               row: rowNumber,
               name: rawName,
-              message: rowWriteStatus.error || 'PostgreSQL database write failed on Vercel.'
+              message: formatDbSyncFailureHint(rowWriteStatus, rowDbMeta)
             });
             continue;
           }
@@ -1119,16 +1162,17 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
 
       const lastWriteStatus = DatasheetService.getLastWriteStatus();
       const dbMeta = getActiveDatabaseInfo();
+      const dbWriteFailed = shouldFailOnDbWriteError(lastWriteStatus, dbMeta);
 
-      return res.status(createdProducts.length > 0 ? 201 : (process.env.VERCEL && !lastWriteStatus.synced ? 503 : 400)).json({
+      return res.status(createdProducts.length > 0 ? 201 : (dbWriteFailed ? 503 : 400)).json({
         success: createdProducts.length > 0,
         importedCount: createdProducts.length,
         skippedCount: errors.length,
         items: createdProducts,
         errors,
         dbSync: {
-          synced: lastWriteStatus.synced,
-          error: lastWriteStatus.error,
+          synced: lastWriteStatus.synced && (!dbMeta.isPrimaryConfigured || dbMeta.activeTarget === 'primary'),
+          error: lastWriteStatus.error || (dbMeta.isPrimaryConfigured && dbMeta.activeTarget !== 'primary' ? dbMeta.lastPrimaryError : null),
           target: dbMeta.activeTarget,
           host: dbMeta.host,
           database: dbMeta.database,
@@ -1536,17 +1580,17 @@ Respond strictly in JSON format matching the schema.`;
       const productWriteStatus = DatasheetService.getLastWriteStatus();
       const dbMeta = getActiveDatabaseInfo();
       const dbSync = {
-        synced: productWriteStatus.synced,
-        error: productWriteStatus.error,
+        synced: productWriteStatus.synced && (!dbMeta.isPrimaryConfigured || dbMeta.activeTarget === 'primary'),
+        error: productWriteStatus.error || (dbMeta.isPrimaryConfigured && dbMeta.activeTarget !== 'primary' ? dbMeta.lastPrimaryError : null),
         target: dbMeta.activeTarget,
         host: dbMeta.host,
         database: dbMeta.database,
         isPrimaryConfigured: dbMeta.isPrimaryConfigured,
       };
 
-      if (process.env.VERCEL && !productWriteStatus.synced) {
+      if (shouldFailOnDbWriteError(productWriteStatus, dbMeta)) {
         return res.status(503).json({
-          message: `Failed to update product in PostgreSQL: ${productWriteStatus.error || 'Database unreachable.'}`,
+          message: `Failed to update product in PostgreSQL: ${formatDbSyncFailureHint(productWriteStatus, dbMeta)}`,
           dbSync
         });
       }
@@ -1604,9 +1648,10 @@ Respond strictly in JSON format matching the schema.`;
       return res.status(404).json({ message: 'Product not found' });
     }
     const writeStatus = DatasheetService.getLastWriteStatus();
-    if (process.env.VERCEL && !writeStatus.synced) {
+    const dbMeta = getActiveDatabaseInfo();
+    if (shouldFailOnDbWriteError(writeStatus, dbMeta)) {
       return res.status(503).json({
-        message: `Failed to delete product in PostgreSQL: ${writeStatus.error || 'Database unreachable.'}`
+        message: `Failed to delete product in PostgreSQL: ${formatDbSyncFailureHint(writeStatus, dbMeta)}`
       });
     }
     broadcastCatalogUpdate('deleted', req.params.id);
@@ -1735,6 +1780,14 @@ Respond strictly in JSON format matching the schema.`;
         isPrimary: isPrimaryBool,
         createdAt: new Date().toISOString()
       });
+
+      const mediaWriteStatus = DatasheetService.getLastWriteStatus();
+      const mediaDbMeta = getActiveDatabaseInfo();
+      if (shouldFailOnDbWriteError(mediaWriteStatus, mediaDbMeta)) {
+        return res.status(503).json({
+          message: `Failed to save product media in PostgreSQL: ${formatDbSyncFailureHint(mediaWriteStatus, mediaDbMeta)}`
+        });
+      }
 
       // 3. If tied to an active product, update product images array
       if (productId && productId !== 'temp_product') {
@@ -2137,9 +2190,10 @@ Respond strictly in JSON format matching the schema.`;
       }) as Order;
 
       const orderCreateWriteStatus = DatasheetService.getLastWriteStatus();
-      if (process.env.VERCEL && !orderCreateWriteStatus.synced) {
+      const orderCreateDbMeta = getActiveDatabaseInfo();
+      if (shouldFailOnDbWriteError(orderCreateWriteStatus, orderCreateDbMeta)) {
         return res.status(503).json({
-          message: `Failed to insert order into PostgreSQL: ${orderCreateWriteStatus.error || 'Database unreachable.'}`
+          message: `Failed to insert order into PostgreSQL: ${formatDbSyncFailureHint(orderCreateWriteStatus, orderCreateDbMeta)}`
         });
       }
 
@@ -2420,6 +2474,16 @@ Respond strictly in JSON format matching the schema.`;
             ...order.trackingHistory
           ]
         });
+
+        const verifyWriteStatus = DatasheetService.getLastWriteStatus();
+        const verifyDbMeta = getActiveDatabaseInfo();
+        if (shouldFailOnDbWriteError(verifyWriteStatus, verifyDbMeta)) {
+          return res.status(503).json({
+            message: `Failed to save verified order in PostgreSQL: ${formatDbSyncFailureHint(verifyWriteStatus, verifyDbMeta)}`,
+            success: false,
+            retryable: true,
+          });
+        }
 
         res.json({
           message: 'Payment successfully captured and verified.',
@@ -2937,7 +3001,12 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   // Admin Analytics Summary
-  app.get('/api/admin/analytics', (req, res) => {
+  app.get('/api/admin/analytics', async (req, res) => {
+    await Promise.all([
+      DatasheetService.syncOrdersFromPostgreSQLIfNeeded(),
+      DatasheetService.syncUsersFromPostgreSQLIfNeeded(),
+      DatasheetService.syncProductsFromPostgreSQLIfNeeded(),
+    ]);
     const summary = DatasheetService.getAnalyticsSummary();
     res.json(summary);
   });

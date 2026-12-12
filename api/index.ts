@@ -14,10 +14,18 @@ function normalizeVercelRequestUrl(req: IncomingMessage) {
   try {
     const rawUrl = req.url || '/';
     const parsed = new URL(rawUrl, 'http://localhost');
-    const rewrittenPath = parsed.searchParams.get('__vercel_path');
-    if (rewrittenPath !== null && rewrittenPath !== '$1' && !rewrittenPath.startsWith(':')) {
+    const pathSegments = parsed.searchParams
+      .getAll('__vercel_path')
+      .concat(parsed.searchParams.getAll('slug'))
+      .filter((seg) => Boolean(seg) && seg !== '$1' && !seg.startsWith(':'));
+
+    if (parsed.searchParams.has('__vercel_path') || parsed.searchParams.has('slug')) {
       parsed.searchParams.delete('__vercel_path');
-      const cleanSubpath = rewrittenPath.replace(/^\/+/, '');
+      parsed.searchParams.delete('slug');
+      const cleanSubpath = pathSegments
+        .join('/')
+        .replace(/^\/+|\/+$/g, '')
+        .replace(/\/+/g, '/');
       const remainingQuery = parsed.searchParams.toString();
       req.url = cleanSubpath
         ? `/api/${cleanSubpath}${remainingQuery ? `?${remainingQuery}` : ''}`
@@ -28,32 +36,61 @@ function normalizeVercelRequestUrl(req: IncomingMessage) {
   }
 }
 
+function setReqBodySafely(req: any, value: any) {
+  try {
+    Object.defineProperty(req, 'body', {
+      value,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+  } catch {
+    try {
+      req.body = value;
+    } catch {
+      // Ignore if non-configurable getter
+    }
+  }
+}
+
 export default async function handler(req: IncomingMessage & { body?: any; _body?: boolean }, res: ServerResponse) {
   try {
     normalizeVercelRequestUrl(req);
+    if (req.url === '/' || req.url === '') {
+      req.url = '/api';
+    }
 
-    // Only bypass Express body-parser when Vercel actually populated a non-empty parsed body
-    if (req.body !== undefined && req.body !== null && req.body !== '') {
+    let rawBody: any = undefined;
+    try {
+      rawBody = req.body;
+    } catch {
+      rawBody = undefined;
+    }
+
+    // Only bypass Express body-parser when Vercel actually populated a parsed body
+    if (rawBody !== undefined && rawBody !== null && rawBody !== '') {
       const contentType = String(req.headers['content-type'] || '').toLowerCase();
-      if (Buffer.isBuffer(req.body) && contentType.includes('application/json')) {
+      if (Buffer.isBuffer(rawBody) && contentType.includes('application/json')) {
         try {
-          req.body = JSON.parse(req.body.toString('utf-8'));
+          setReqBodySafely(req, JSON.parse(rawBody.toString('utf-8')));
         } catch {
           // Leave as Buffer if invalid JSON
         }
-      } else if (typeof req.body === 'string') {
-        const trimmedBody = req.body.trim();
+      } else if (typeof rawBody === 'string') {
+        const trimmedBody = rawBody.trim();
         if (trimmedBody.startsWith('{') || trimmedBody.startsWith('[')) {
           try {
-            req.body = JSON.parse(trimmedBody);
+            setReqBodySafely(req, JSON.parse(trimmedBody));
           } catch {
             // Leave as-is if not valid JSON
           }
         }
       }
       req._body = true;
-    } else if (req.body === '' || req.body === null) {
-      delete req.body;
+    } else if ((req as any).readableEnded) {
+      // Stream already consumed by Vercel runtime with empty body; prevent body-parser from hanging
+      setReqBodySafely(req, {});
+      req._body = true;
     }
 
     const app = await getExpressApp();

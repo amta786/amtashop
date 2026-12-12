@@ -413,6 +413,12 @@ export const CheckoutModal: React.FC = () => {
         return { verifyData: data };
       }
 
+      if (verifyRes.status === 503 && data?.message) {
+        const dbErr: any = new Error(data.message);
+        dbErr.isDatabaseError = true;
+        throw dbErr;
+      }
+
       // Retry transient 5xx / non-JSON responses once before using local fallback
       if (!data || verifyRes.status === 404 || verifyRes.status >= 500) {
         if (attempt < maxAttempts && verifyRes.status >= 500) {
@@ -544,16 +550,24 @@ export const CheckoutModal: React.FC = () => {
             orderId = data.orderId;
             paymentOrder = data.paymentOrder;
             break;
-          } else if ((createRes.status === 400 || createRes.status === 409 || createRes.status === 422) && data?.message) {
-            throw new Error(data.message);
+          } else if (
+            (createRes.status === 400 || createRes.status === 409 || createRes.status === 422 || createRes.status === 503) &&
+            data?.message
+          ) {
+            const apiErr: any = new Error(data.message);
+            apiErr.isFatalApiError = true;
+            throw apiErr;
           }
           if (createAttempt < 2) {
             await new Promise(resolve => setTimeout(resolve, 400));
           }
         } catch (createErr: any) {
           if (
-            createErr?.message &&
-            (createErr.message.includes('Insufficient stock') || createErr.message.includes('No items in checkout order'))
+            createErr?.isFatalApiError ||
+            (createErr?.message &&
+              (createErr.message.includes('Insufficient stock') ||
+                createErr.message.includes('No items in checkout order') ||
+                createErr.message.includes('PostgreSQL')))
           ) {
             throw createErr;
           }
