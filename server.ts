@@ -14,6 +14,7 @@ import express from 'express';
 import path from 'path';
 import nodemailer from 'nodemailer';
 import { DatasheetService } from './src/services/datasheet.service';
+import { poolProxy, getActiveDatabaseInfo } from './src/db/index.ts';
 import { PaymentService } from './src/services/payment/payment.service';
 import { StripeGateway } from './src/services/payment/stripe';
 import { RazorpayGateway } from './src/services/payment/razorpay';
@@ -120,9 +121,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   // Synchronize with PostgreSQL database asynchronously on startup (on long-lived servers)
   if (!process.env.VERCEL) {
     DatasheetService.syncFromPostgreSQL()
-      .then(() => {
-        syncAllProductsMedia();
-      })
+      .then(() => syncAllProductsMediaAsync())
       .catch((err) => {
         console.error('Failed to sync PostgreSQL during server startup background task:', err);
       });
@@ -133,7 +132,6 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   // Database Health & Status Endpoint
   app.get('/api/db/status', async (req, res) => {
     try {
-      const { poolProxy, getActiveDatabaseInfo } = await import('./src/db/index.ts');
       const dbMeta = getActiveDatabaseInfo();
       const dbIdentityRes = await (poolProxy as any).query('SELECT current_database() AS db_name');
       const usersRes = await (poolProxy as any).query('SELECT COUNT(*) FROM users');
@@ -149,17 +147,20 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
 
       const activeHost = dbMeta.host || '';
       const isSupabase = activeHost.includes('supabase');
+      const isNeon = activeHost.includes('neon.tech');
       const isLayerbase = activeHost.includes('layerbase');
 
       res.json({
         status: 'connected',
-        provider: isSupabase
-          ? 'Supabase PostgreSQL'
-          : isLayerbase
-            ? 'Layerbase PostgreSQL'
-            : dbMeta.activeTarget === 'primary'
-              ? 'External PostgreSQL'
-              : 'Google Cloud SQL',
+        provider: isNeon
+          ? 'Neon PostgreSQL'
+          : isSupabase
+            ? 'Supabase PostgreSQL'
+            : isLayerbase
+              ? 'Layerbase PostgreSQL'
+              : dbMeta.activeTarget === 'primary'
+                ? 'External PostgreSQL'
+                : 'Google Cloud SQL',
         activeTarget: dbMeta.activeTarget,
         database: dbIdentityRes.rows?.[0]?.db_name || dbMeta.database,
         host: dbMeta.host,
@@ -168,7 +169,9 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         isPrimaryFailed: dbMeta.isPrimaryFailed,
         lastPrimaryError: dbMeta.lastPrimaryError,
         runtimeEnvHint: !dbMeta.isPrimaryConfigured
-          ? 'External PostgreSQL/Supabase env vars (SUPABASE_URL + SUPABASE_DB_PASSWORD or DATABASE_URL) are not set in runtime Secrets/Environment Variables (.env.example is not loaded at runtime).'
+          ? (process.env.VERCEL
+              ? 'External PostgreSQL env var (DATABASE_URL or POSTGRES_URL) is not set in Vercel Project Settings > Environment Variables, or deployment needs a Redeploy after saving it.'
+              : 'External PostgreSQL/Supabase env vars (DATABASE_URL or SUPABASE_URL + SUPABASE_DB_PASSWORD) are not set in runtime Secrets/Environment Variables (.env.example is not loaded at runtime).')
           : null,
         counts: {
           users: parseInt(usersRes.rows[0].count, 10),
@@ -178,8 +181,13 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         }
       });
     } catch (err: any) {
+      const dbMeta = getActiveDatabaseInfo();
       res.status(500).json({
         status: 'error',
+        activeTarget: dbMeta.activeTarget,
+        host: dbMeta.host,
+        isPrimaryConfigured: dbMeta.isPrimaryConfigured,
+        lastPrimaryError: dbMeta.lastPrimaryError,
         message: err.message || 'Database connection error'
       });
     }
@@ -294,6 +302,13 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         addresses: [],
         createdAt: new Date().toISOString()
       });
+
+      const writeStatus = DatasheetService.getLastWriteStatus();
+      if (process.env.VERCEL && !writeStatus.synced) {
+        return res.status(503).json({
+          message: `Failed to save account to PostgreSQL: ${writeStatus.error || 'Database unreachable.'}`
+        });
+      }
 
       const { password: _, ...safeUser } = newUser;
       res.status(201).json(safeUser);
@@ -426,6 +441,12 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         addresses: Array.isArray(addresses) ? addresses : [],
         createdAt: new Date().toISOString(),
       });
+      const writeStatus = DatasheetService.getLastWriteStatus();
+      if (process.env.VERCEL && !writeStatus.synced) {
+        return res.status(503).json({
+          message: `Failed to sync user to PostgreSQL: ${writeStatus.error || 'Database unreachable.'}`
+        });
+      }
       const { password: _, ...safeUser } = created;
       res.status(201).json(safeUser);
     } catch (err: any) {
@@ -751,7 +772,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   // Helper to ensure product images & video are inserted into product_media table
-  function syncProductMediaEntries(product: any): any[] {
+  async function syncProductMediaEntriesAsync(product: any): Promise<any[]> {
     if (!product || !product.id) return [];
     const productId = product.id;
     const { items: existingMedia } = DatasheetService.listRecords('product_media', (m) => m.productId === productId);
@@ -770,21 +791,26 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     };
 
     // Backfill cross-instance data URI fallback for any already-linked local media records
-    existingMedia.forEach((m: any) => {
+    for (const m of existingMedia as any[]) {
       const localMatch = typeof m.mediaUrl === 'string' && m.mediaUrl.match(/\/api\/media\/file\/([^/?#]+)$/);
       if (localMatch && localMatch[1] && (!m.thumbnailUrl || !String(m.thumbnailUrl).startsWith('data:'))) {
         const dataUri = getLocalDataUriFallback(localMatch[1]);
         if (dataUri) {
-          DatasheetService.updateRecord('product_media', m.id, { thumbnailUrl: dataUri });
+          await DatasheetService.updateRecordAsync('product_media', m.id, { thumbnailUrl: dataUri });
         }
       }
-    });
+    }
 
-    images.forEach((imgUrl: string, idx: number) => {
+    for (let idx = 0; idx < images.length; idx++) {
+      const imgUrl = images[idx];
       if (imgUrl && typeof imgUrl === 'string' && !existingUrls.has(imgUrl)) {
         const localMatch = imgUrl.match(/\/api\/media\/file\/([^/?#]+)$/);
         if (localMatch && localMatch[1]) {
-          const existingLocalMedia = DatasheetService.getRecord('product_media', localMatch[1]);
+          let existingLocalMedia = DatasheetService.getRecord('product_media', localMatch[1]);
+          if (!existingLocalMedia) {
+            await DatasheetService.syncProductMediaFromPostgreSQLIfNeeded();
+            existingLocalMedia = DatasheetService.getRecord('product_media', localMatch[1]);
+          }
           if (existingLocalMedia) {
             const updates: any = {};
             if (existingLocalMedia.productId === 'temp_product') {
@@ -797,16 +823,16 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
               if (dataUri) updates.thumbnailUrl = dataUri;
             }
             if (Object.keys(updates).length > 0) {
-              const updatedLocal = DatasheetService.updateRecord('product_media', existingLocalMedia.id, updates);
+              const updatedLocal = await DatasheetService.updateRecordAsync('product_media', existingLocalMedia.id, updates);
               if (updatedLocal) newRecords.push(updatedLocal);
             }
             existingUrls.add(imgUrl);
-            return;
+            continue;
           }
         }
 
         const mediaId = `med_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        const newMedia = DatasheetService.createRecord('product_media', {
+        const newMedia = await DatasheetService.createRecordAsync('product_media', {
           id: mediaId,
           productId: productId,
           mediaType: 'image',
@@ -820,11 +846,11 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         existingUrls.add(imgUrl);
         newRecords.push(newMedia);
       }
-    });
+    }
 
     if (product.videoUrl && typeof product.videoUrl === 'string' && !existingUrls.has(product.videoUrl)) {
       const mediaId = `med_v_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const newMedia = DatasheetService.createRecord('product_media', {
+      const newMedia = await DatasheetService.createRecordAsync('product_media', {
         id: mediaId,
         productId: productId,
         mediaType: 'video',
@@ -842,12 +868,12 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     return newRecords;
   }
 
-  function syncAllProductsMedia(): { totalProducts: number; insertedMediaCount: number } {
+  async function syncAllProductsMediaAsync(): Promise<{ totalProducts: number; insertedMediaCount: number }> {
     try {
       const { items: allProducts } = DatasheetService.listRecords('products');
       let inserted = 0;
       for (const prod of allProducts) {
-        const created = syncProductMediaEntries(prod);
+        const created = await syncProductMediaEntriesAsync(prod);
         inserted += created.length;
       }
       console.log(`[Product Media Sync] Verified product_media table for ${allProducts.length} products (${inserted} new records inserted).`);
@@ -894,9 +920,32 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
       };
 
       const newProduct = await DatasheetService.createRecordAsync('products', sanitizedData);
+      const productWriteStatus = DatasheetService.getLastWriteStatus();
+      const dbMeta = getActiveDatabaseInfo();
 
-      // Automatically insert product images & media into product_media table
-      const insertedMedia = syncProductMediaEntries(newProduct);
+      const dbSync = {
+        synced: productWriteStatus.synced,
+        error: productWriteStatus.error,
+        target: dbMeta.activeTarget,
+        host: dbMeta.host,
+        database: dbMeta.database,
+        isPrimaryConfigured: dbMeta.isPrimaryConfigured,
+        isPrimaryFailed: dbMeta.isPrimaryFailed,
+        lastPrimaryError: dbMeta.lastPrimaryError
+      };
+
+      if (process.env.VERCEL && !productWriteStatus.synced) {
+        const hint = !dbMeta.isPrimaryConfigured
+          ? 'Set DATABASE_URL (or POSTGRES_URL) in Vercel Project Settings > Environment Variables and redeploy.'
+          : (dbMeta.lastPrimaryError || productWriteStatus.error || 'PostgreSQL insert did not succeed.');
+        return res.status(503).json({
+          message: `Failed to insert product into PostgreSQL: ${hint}`,
+          dbSync
+        });
+      }
+
+      // Automatically insert product images & media into product_media table (awaited for serverless safety)
+      const insertedMedia = await syncProductMediaEntriesAsync(newProduct);
       console.log(`[product_media Table] Inserted ${insertedMedia.length} media records for product ${newProduct.id}`);
 
       // Broadcast real-time catalog update to all connected customer/seller clients
@@ -911,24 +960,11 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         console.warn(`[AWS S3 Note] Product JSON S3 processing note:`, s3Err.message || s3Err);
       }
 
-      const writeStatus = DatasheetService.getLastWriteStatus();
-      const { getActiveDatabaseInfo } = await import('./src/db/index.ts');
-      const dbMeta = getActiveDatabaseInfo();
-
       res.status(201).json({
         ...newProduct,
         insertedMedia,
         s3Info: s3Result,
-        dbSync: {
-          synced: writeStatus.synced,
-          error: writeStatus.error,
-          target: dbMeta.activeTarget,
-          host: dbMeta.host,
-          database: dbMeta.database,
-          isPrimaryConfigured: dbMeta.isPrimaryConfigured,
-          isPrimaryFailed: dbMeta.isPrimaryFailed,
-          lastPrimaryError: dbMeta.lastPrimaryError
-        }
+        dbSync
       });
     } catch (err: any) {
       console.error('Error creating product:', err);
@@ -1057,7 +1093,16 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
 
         try {
           const newProduct = await DatasheetService.createRecordAsync('products', sanitizedData);
-          syncProductMediaEntries(newProduct);
+          const rowWriteStatus = DatasheetService.getLastWriteStatus();
+          if (process.env.VERCEL && !rowWriteStatus.synced) {
+            errors.push({
+              row: rowNumber,
+              name: rawName,
+              message: rowWriteStatus.error || 'PostgreSQL database write failed on Vercel.'
+            });
+            continue;
+          }
+          await syncProductMediaEntriesAsync(newProduct);
           createdProducts.push(newProduct);
         } catch (rowErr: any) {
           errors.push({
@@ -1072,16 +1117,27 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         broadcastCatalogUpdate('created', createdProducts[0]?.id);
       }
 
-      return res.status(createdProducts.length > 0 ? 201 : 400).json({
+      const lastWriteStatus = DatasheetService.getLastWriteStatus();
+      const dbMeta = getActiveDatabaseInfo();
+
+      return res.status(createdProducts.length > 0 ? 201 : (process.env.VERCEL && !lastWriteStatus.synced ? 503 : 400)).json({
         success: createdProducts.length > 0,
         importedCount: createdProducts.length,
         skippedCount: errors.length,
         items: createdProducts,
         errors,
+        dbSync: {
+          synced: lastWriteStatus.synced,
+          error: lastWriteStatus.error,
+          target: dbMeta.activeTarget,
+          host: dbMeta.host,
+          database: dbMeta.database,
+          isPrimaryConfigured: dbMeta.isPrimaryConfigured,
+        },
         message:
           createdProducts.length > 0
             ? `Imported ${createdProducts.length} product${createdProducts.length === 1 ? '' : 's'}${errors.length > 0 ? ` (${errors.length} skipped)` : ''}.`
-            : 'No valid products could be imported from the uploaded file.'
+            : (errors[0]?.message || 'No valid products could be imported from the uploaded file.')
       });
     } catch (err: any) {
       console.error('Error in bulk product import:', err);
@@ -1133,7 +1189,11 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   // Endpoint to sync a single product JSON data to AWS S3
   app.post('/api/products/:id/sync-s3', async (req, res) => {
     try {
-      const prod = DatasheetService.getRecord('products', req.params.id);
+      let prod = DatasheetService.getRecord('products', req.params.id);
+      if (!prod) {
+        await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
+        prod = DatasheetService.getRecord('products', req.params.id);
+      }
       if (!prod) {
         return res.status(404).json({ message: 'Product not found' });
       }
@@ -1192,7 +1252,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
           for (const item of productsToImport) {
             if (item.name && (item.price || item.id)) {
               const targetId = item.id || `prod_s3_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-              const updated = DatasheetService.upsertRecord('products', {
+              const updated = await DatasheetService.upsertRecordAsync('products', {
                 ...item,
                 id: targetId,
                 updatedAt: new Date().toISOString()
@@ -1215,7 +1275,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
                   for (const prodItem of productsToImport) {
                     if (prodItem.name) {
                       const targetId = prodItem.id || `prod_s3_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-                      const updated = DatasheetService.upsertRecord('products', {
+                      const updated = await DatasheetService.upsertRecordAsync('products', {
                         ...prodItem,
                         id: targetId,
                         updatedAt: new Date().toISOString()
@@ -1456,6 +1516,10 @@ Respond strictly in JSON format matching the schema.`;
         return res.status(400).json({ message: 'Invalid product payload provided' });
       }
 
+      if (!DatasheetService.getRecord('products', req.params.id)) {
+        await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
+      }
+
       const sanitizedData = {
         ...productData,
         ...(productData.name && { name: String(productData.name).trim() }),
@@ -1469,8 +1533,26 @@ Respond strictly in JSON format matching the schema.`;
         return res.status(404).json({ message: 'Product record not found' });
       }
 
+      const productWriteStatus = DatasheetService.getLastWriteStatus();
+      const dbMeta = getActiveDatabaseInfo();
+      const dbSync = {
+        synced: productWriteStatus.synced,
+        error: productWriteStatus.error,
+        target: dbMeta.activeTarget,
+        host: dbMeta.host,
+        database: dbMeta.database,
+        isPrimaryConfigured: dbMeta.isPrimaryConfigured,
+      };
+
+      if (process.env.VERCEL && !productWriteStatus.synced) {
+        return res.status(503).json({
+          message: `Failed to update product in PostgreSQL: ${productWriteStatus.error || 'Database unreachable.'}`,
+          dbSync
+        });
+      }
+
       // Automatically insert / sync updated product images into product_media table
-      const insertedMedia = syncProductMediaEntries(updated);
+      const insertedMedia = await syncProductMediaEntriesAsync(updated);
       broadcastCatalogUpdate('updated', updated.id);
 
       // Sync updated product JSON data into AWS S3 bucket
@@ -1485,7 +1567,8 @@ Respond strictly in JSON format matching the schema.`;
       res.json({
         ...updated,
         insertedMedia,
-        s3Info: s3Result
+        s3Info: s3Result,
+        dbSync
       });
     } catch (err: any) {
       console.error('Error updating product:', err);
@@ -1494,9 +1577,10 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   // Explicit route to sync all product media images into product_media table
-  app.post('/api/products/sync-media', (req, res) => {
+  app.post('/api/products/sync-media', async (req, res) => {
     try {
-      const syncResult = syncAllProductsMedia();
+      await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
+      const syncResult = await syncAllProductsMediaAsync();
       const { items: allMedia } = DatasheetService.listRecords('product_media');
       res.json({
         success: true,
@@ -1512,9 +1596,18 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   app.delete('/api/products/:id', async (req, res) => {
+    if (!DatasheetService.getRecord('products', req.params.id)) {
+      await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
+    }
     const deleted = await DatasheetService.deleteRecordAsync('products', req.params.id);
     if (!deleted) {
       return res.status(404).json({ message: 'Product not found' });
+    }
+    const writeStatus = DatasheetService.getLastWriteStatus();
+    if (process.env.VERCEL && !writeStatus.synced) {
+      return res.status(503).json({
+        message: `Failed to delete product in PostgreSQL: ${writeStatus.error || 'Database unreachable.'}`
+      });
     }
     broadcastCatalogUpdate('deleted', req.params.id);
     res.json({ message: 'Product deleted successfully', success: true });
@@ -1566,10 +1659,13 @@ Respond strictly in JSON format matching the schema.`;
 
   app.get('/api/products/:productId/media', async (req, res) => {
     const { productId } = req.params;
-    await DatasheetService.syncProductsFromPostgreSQLIfNeeded();
+    await Promise.all([
+      DatasheetService.syncProductsFromPostgreSQLIfNeeded(),
+      DatasheetService.syncProductMediaFromPostgreSQLIfNeeded(productId),
+    ]);
     const prod = DatasheetService.getRecord('products', productId);
     if (prod) {
-      syncProductMediaEntries(prod);
+      await syncProductMediaEntriesAsync(prod);
     }
     const { items: media } = DatasheetService.listRecords('product_media', (m) => m.productId === productId);
     res.json({ items: media });
@@ -1642,7 +1738,11 @@ Respond strictly in JSON format matching the schema.`;
 
       // 3. If tied to an active product, update product images array
       if (productId && productId !== 'temp_product') {
-        const prod = DatasheetService.getRecord('products', productId);
+        let prod = DatasheetService.getRecord('products', productId);
+        if (!prod) {
+          await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
+          prod = DatasheetService.getRecord('products', productId);
+        }
         if (prod) {
           let updatedImages = Array.isArray(prod.images) ? [...prod.images] : [];
           if (isPrimaryBool) {
@@ -1679,7 +1779,11 @@ Respond strictly in JSON format matching the schema.`;
   app.delete('/api/media/:mediaId', async (req, res) => {
     try {
       const { mediaId } = req.params;
-      const mediaItem = DatasheetService.getRecord('product_media', mediaId);
+      let mediaItem = DatasheetService.getRecord('product_media', mediaId);
+      if (!mediaItem) {
+        await DatasheetService.syncProductMediaFromPostgreSQLIfNeeded();
+        mediaItem = DatasheetService.getRecord('product_media', mediaId);
+      }
       if (!mediaItem) {
         return res.status(404).json({ message: 'Media record not found' });
       }
@@ -1695,7 +1799,11 @@ Respond strictly in JSON format matching the schema.`;
       await DatasheetService.deleteRecordAsync('product_media', mediaId);
 
       if (mediaItem.productId) {
-        const prod = DatasheetService.getRecord('products', mediaItem.productId);
+        let prod = DatasheetService.getRecord('products', mediaItem.productId);
+        if (!prod) {
+          await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
+          prod = DatasheetService.getRecord('products', mediaItem.productId);
+        }
         if (prod && Array.isArray(prod.images)) {
           const newImages = prod.images.filter(img => img !== mediaItem.mediaUrl);
           await DatasheetService.updateRecordAsync('products', mediaItem.productId, { images: newImages });
@@ -1712,18 +1820,26 @@ Respond strictly in JSON format matching the schema.`;
   app.patch('/api/media/:mediaId/primary', async (req, res) => {
     try {
       const { mediaId } = req.params;
-      const targetMedia = DatasheetService.getRecord('product_media', mediaId);
+      let targetMedia = DatasheetService.getRecord('product_media', mediaId);
+      if (!targetMedia) {
+        await DatasheetService.syncProductMediaFromPostgreSQLIfNeeded();
+        targetMedia = DatasheetService.getRecord('product_media', mediaId);
+      }
       if (!targetMedia) {
         return res.status(404).json({ message: 'Media record not found' });
       }
 
       const { items: allMedia } = DatasheetService.listRecords('product_media', m => m.productId === targetMedia.productId);
       
-      allMedia.forEach(m => {
-        DatasheetService.updateRecord('product_media', m.id, { isPrimary: m.id === mediaId });
-      });
+      for (const m of allMedia) {
+        await DatasheetService.updateRecordAsync('product_media', m.id, { isPrimary: m.id === mediaId });
+      }
 
-      const prod = DatasheetService.getRecord('products', targetMedia.productId);
+      let prod = DatasheetService.getRecord('products', targetMedia.productId);
+      if (!prod) {
+        await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
+        prod = DatasheetService.getRecord('products', targetMedia.productId);
+      }
       if (prod && Array.isArray(prod.images)) {
         const newImages = [targetMedia.mediaUrl, ...prod.images.filter(img => img !== targetMedia.mediaUrl)];
         await DatasheetService.updateRecordAsync('products', targetMedia.productId, { images: newImages });
@@ -2019,6 +2135,13 @@ Respond strictly in JSON format matching the schema.`;
           { status: 'Processing', date: new Date().toISOString(), description: 'Order created, item stock deducted and awaiting payment verification.' }
         ]
       }) as Order;
+
+      const orderCreateWriteStatus = DatasheetService.getLastWriteStatus();
+      if (process.env.VERCEL && !orderCreateWriteStatus.synced) {
+        return res.status(503).json({
+          message: `Failed to insert order into PostgreSQL: ${orderCreateWriteStatus.error || 'Database unreachable.'}`
+        });
+      }
 
       try {
         // Call payment service strategy
@@ -2441,7 +2564,11 @@ Respond strictly in JSON format matching the schema.`;
       return res.status(400).json({ message: 'orderId is required' });
     }
 
-    const order = DatasheetService.getRecord('orders', orderId) as Order | null;
+    let order = DatasheetService.getRecord('orders', orderId) as Order | null;
+    if (!order) {
+      await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+      order = DatasheetService.getRecord('orders', orderId) as Order | null;
+    }
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }

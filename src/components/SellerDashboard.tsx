@@ -377,28 +377,30 @@ export const SellerDashboard: React.FC = () => {
       if (res && res.ok) {
         if (data?.dbSync && data.dbSync.synced === false) {
           const dbErrMsg = data.dbSync.error || 'External PostgreSQL database did not confirm insert.';
-          setSubmitSuccess(`Saved locally, but PostgreSQL sync failed: ${dbErrMsg}`);
+          setSubmitError(`PostgreSQL sync failed: ${dbErrMsg}`);
           showToast({
             type: 'warning',
             title: 'PostgreSQL Sync Notice',
             message: dbErrMsg
           });
-        } else if (editingProduct) {
-          setSubmitSuccess('Product updated successfully!');
         } else {
-          setSubmitSuccess('Product listing registered and published to Customer Storefront!');
-          showToast({
-            type: 'success',
-            title: 'Product Published',
-            message: `"${payload.name}" is now live in the customer catalog.`
-          });
+          if (editingProduct) {
+            setSubmitSuccess('Product updated successfully!');
+          } else {
+            setSubmitSuccess('Product listing registered and published to Customer Storefront!');
+            showToast({
+              type: 'success',
+              title: 'Product Published',
+              message: `"${payload.name}" is now live in the customer catalog.`
+            });
+          }
+          loadSellerProducts();
+          try { localStorage.setItem('eco_catalog_updated_at', String(Date.now())); } catch {}
+          window.dispatchEvent(new Event('refresh-products'));
+          setTimeout(() => {
+            setIsModalOpen(false);
+          }, 600);
         }
-        loadSellerProducts();
-        try { localStorage.setItem('eco_catalog_updated_at', String(Date.now())); } catch {}
-        window.dispatchEvent(new Event('refresh-products'));
-        setTimeout(() => {
-          setIsModalOpen(false);
-        }, 600);
       } else {
         const statusHint = res ? `Server returned ${res.status}` : 'Network error';
         setSubmitError(

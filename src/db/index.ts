@@ -17,6 +17,15 @@ const systemSqlPassword = stripQuotes(process.env.SQL_PASSWORD);
 const systemSqlDbName = stripQuotes(process.env.SQL_DB_NAME);
 const systemSqlPort = stripQuotes(process.env.SQL_PORT);
 
+const cleanDatabaseUrlInput = (val?: string): string => {
+  let s = stripQuotes(val);
+  if (!s) return '';
+  if (/^psql\s+/i.test(s)) {
+    s = stripQuotes(s.replace(/^psql\s+/i, ''));
+  }
+  return s;
+};
+
 import dotenv from 'dotenv';
 import dns from 'dns/promises';
 dotenv.config({ override: true });
@@ -162,7 +171,7 @@ export const initPools = () => {
       ? 5432
       : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432);
 
-    const connTimeout = process.env.VERCEL ? 9000 : 15000;
+    const connTimeout = process.env.VERCEL ? 10000 : 15000;
     backupPool = new Pool({
       host: systemSqlHost,
       user: systemSqlUser,
@@ -171,8 +180,9 @@ export const initPools = () => {
       port,
       ssl: backupSsl ? { rejectUnauthorized: false } : false,
       connectionTimeoutMillis: connTimeout,
-      idleTimeoutMillis: 20000,
-      max: process.env.VERCEL ? 5 : 10,
+      idleTimeoutMillis: process.env.VERCEL ? 5000 : 20000,
+      max: process.env.VERCEL ? 3 : 10,
+      ...(process.env.VERCEL ? { allowExitOnIdle: true } : {}),
     });
 
     backupPool.on('error', (err: any) => {
@@ -180,12 +190,17 @@ export const initPools = () => {
     });
   }
 
-  // 2. Create the primary pool if DATABASE_URL, explicit custom SQL_HOST, or SUPABASE_URL is provided
+  // 2. Create the primary pool if DATABASE_URL (or Vercel/Neon POSTGRES_URL aliases), explicit custom SQL_HOST, or SUPABASE_URL is provided
   const rawSqlHost = stripQuotes(process.env.SQL_HOST);
   const hasExplicitCustomSqlHost = Boolean(rawSqlHost && rawSqlHost !== systemSqlHost);
   let customHost = hasExplicitCustomSqlHost ? rawSqlHost : '';
 
-  const rawDatabaseUrl = stripQuotes(process.env.DATABASE_URL);
+  const rawDatabaseUrl =
+    cleanDatabaseUrlInput(process.env.DATABASE_URL) ||
+    cleanDatabaseUrlInput(process.env.POSTGRES_URL) ||
+    cleanDatabaseUrlInput(process.env.NEON_DATABASE_URL) ||
+    cleanDatabaseUrlInput(process.env.POSTGRES_URL_NON_POOLING) ||
+    cleanDatabaseUrlInput(process.env.POSTGRES_PRISMA_URL);
   const rawSupabaseUrl = stripQuotes(process.env.SUPABASE_URL);
   const databaseUrl = rawDatabaseUrl.includes('wyvqkawspjbswrznikoe') ? '' : rawDatabaseUrl;
   const supabaseUrl = rawSupabaseUrl.includes('wyvqkawspjbswrznikoe') ? '' : rawSupabaseUrl;
@@ -241,7 +256,7 @@ export const initPools = () => {
   const isInvalidHost = !customHost || !customHost.trim();
   const isSupabase = Boolean(
     !isInvalidHost &&
-      (customHost.includes('supabase') || databaseUrl.includes('supabase') || supabaseUrl)
+      (customHost.includes('supabase') || databaseUrl.includes('supabase') || (databaseUrl === '' && Boolean(supabaseUrl)))
   );
   const hasSupabasePassword = Boolean(dbPassword && dbPassword.trim() !== '');
 
@@ -291,7 +306,7 @@ export const initPools = () => {
       isPrimaryConfigured: true,
     };
 
-    const primaryConnTimeout = process.env.VERCEL ? 9000 : 12000;
+    const primaryConnTimeout = process.env.VERCEL ? 10000 : 12000;
     primaryPool = new Pool({
       host: customHost,
       user: dbUser,
@@ -300,12 +315,17 @@ export const initPools = () => {
       port: dbPort,
       ssl: useSsl ? { rejectUnauthorized: false } : false,
       connectionTimeoutMillis: primaryConnTimeout,
-      idleTimeoutMillis: 20000,
-      max: process.env.VERCEL ? 5 : 10,
+      idleTimeoutMillis: process.env.VERCEL ? 5000 : 20000,
+      max: process.env.VERCEL ? 3 : 10,
+      ...(process.env.VERCEL ? { allowExitOnIdle: true } : {}),
     });
 
     primaryPool.on('error', (err: any) => {
       const msg = err?.message || String(err);
+      if (isTransientConnectionReset(err)) {
+        console.info(`[PostgreSQL] Primary idle client reset (${activeDbMeta.primaryHost}), next query will reconnect:`, msg);
+        return;
+      }
       lastPrimaryError = formatPrimaryError(err);
       if (isPrimaryConnectionFailure(err) && !isPrimaryFailed && backupPool) {
         isPrimaryFailed = true;
@@ -332,6 +352,20 @@ function formatPrimaryError(err: any): string {
     return `${msg} — Note: Direct Supabase host (${host}) is IPv6-only. From IPv4 hosts like Vercel, use the Supabase Session Pooler connection string (aws-0-<region>.pooler.supabase.com:5432) in DATABASE_URL.`;
   }
   return msg;
+}
+
+function isTransientConnectionReset(err: any): boolean {
+  const code = String(err?.code || err?.cause?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  if (['ECONNRESET', 'EPIPE', '57P01', '57P02', '57P03'].includes(code)) {
+    return true;
+  }
+  return (
+    msg.includes('connection terminated unexpectedly') ||
+    msg.includes('connection ended unexpectedly') ||
+    msg.includes('client has encountered a connection error') ||
+    msg.includes('server closed the connection unexpectedly')
+  );
 }
 
 function isPrimaryConnectionFailure(err: any): boolean {
@@ -430,6 +464,13 @@ export const poolProxy = new Proxy(Object.create(Pool.prototype) as Record<strin
           try {
             return await pool.query(...args);
           } catch (err: any) {
+            if (isTransientConnectionReset(err)) {
+              try {
+                return await pool.query(...args);
+              } catch (retryErr: any) {
+                err = retryErr;
+              }
+            }
             if (!isPrimaryConnectionFailure(err)) {
               throw err;
             }

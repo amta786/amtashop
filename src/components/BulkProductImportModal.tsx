@@ -396,6 +396,7 @@ export const BulkProductImportModal: React.FC<BulkProductImportModalProps> = ({
               importedCount?: number;
               skippedCount?: number;
               errors?: Array<{ row: number; name?: string; message: string }>;
+              dbSync?: { synced?: boolean; error?: string | null };
               message?: string;
             }>(response, {})
           : {};
@@ -411,6 +412,9 @@ export const BulkProductImportModal: React.FC<BulkProductImportModalProps> = ({
           totalSkipped += Number(data.skippedCount || 0);
           if (Array.isArray(data.errors)) {
             allErrors.push(...data.errors);
+          }
+          if (data.dbSync?.synced === false && data.dbSync?.error) {
+            setParseError(`PostgreSQL sync notice: ${data.dbSync.error}`);
           }
         }
 

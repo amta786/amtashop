@@ -33,16 +33,26 @@ export default async function handler(req: IncomingMessage & { body?: any; _body
     normalizeVercelRequestUrl(req);
 
     // Only bypass Express body-parser when Vercel actually populated a non-empty parsed body
-    if (req.body !== undefined && req.body !== '') {
-      if (typeof req.body === 'string' && req.body.trim().startsWith('{')) {
+    if (req.body !== undefined && req.body !== null && req.body !== '') {
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      if (Buffer.isBuffer(req.body) && contentType.includes('application/json')) {
         try {
-          req.body = JSON.parse(req.body);
+          req.body = JSON.parse(req.body.toString('utf-8'));
         } catch {
-          // Leave as-is if not valid JSON
+          // Leave as Buffer if invalid JSON
+        }
+      } else if (typeof req.body === 'string') {
+        const trimmedBody = req.body.trim();
+        if (trimmedBody.startsWith('{') || trimmedBody.startsWith('[')) {
+          try {
+            req.body = JSON.parse(trimmedBody);
+          } catch {
+            // Leave as-is if not valid JSON
+          }
         }
       }
       req._body = true;
-    } else if (req.body === '') {
+    } else if (req.body === '' || req.body === null) {
       delete req.body;
     }
 

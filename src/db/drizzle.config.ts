@@ -15,7 +15,14 @@ dotenv.config({ override: true });
 
 // 3. Determine if we should use DATABASE_URL, Supabase, or fall back to system Cloud SQL
 let sqlHost = process.env.SQL_HOST && process.env.SQL_HOST !== systemSqlHost ? process.env.SQL_HOST : undefined;
-const databaseUrl = process.env.DATABASE_URL;
+const rawUrlCandidate =
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL ||
+  process.env.NEON_DATABASE_URL ||
+  process.env.POSTGRES_URL_NON_POOLING ||
+  process.env.POSTGRES_PRISMA_URL ||
+  '';
+const databaseUrl = rawUrlCandidate.trim().replace(/^psql\s+/i, '').replace(/^['"]|['"]$/g, '').trim();
 const supabaseUrl = process.env.SUPABASE_URL;
 
 let sqlDbName =
@@ -36,9 +43,9 @@ let port = process.env.SUPABASE_DB_PORT
     ? parseInt(process.env.SQL_PORT, 10)
     : 5432;
 
-if (databaseUrl && databaseUrl.trim() !== '') {
+if (databaseUrl !== '') {
   try {
-    const parsed = new URL(databaseUrl.trim());
+    const parsed = new URL(databaseUrl);
     sqlHost = parsed.hostname;
     if (parsed.port) port = parseInt(parsed.port, 10);
     if (parsed.username) user = decodeURIComponent(parsed.username);
@@ -66,7 +73,7 @@ if (databaseUrl && databaseUrl.trim() !== '') {
 const isSupabase = Boolean(
   (sqlHost && sqlHost.includes("supabase")) || 
   (databaseUrl && databaseUrl.includes("supabase")) || 
-  supabaseUrl
+  (!databaseUrl && supabaseUrl)
 );
 const hasSupabasePassword = Boolean(password && password.trim() !== "");
 

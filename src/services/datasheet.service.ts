@@ -1122,6 +1122,46 @@ export class DatasheetService {
     return localRecord;
   }
 
+  public static async syncProductMediaFromPostgreSQLIfNeeded(productId?: string): Promise<void> {
+    this.init();
+    if (!isDatabaseConfigured()) return;
+    try {
+      if (!this.schemaInitialized) {
+        const schemaOk = await ensureDatabaseSchema();
+        if (schemaOk) this.schemaInitialized = true;
+      }
+      const hasMedia = await this.checkProductMediaTableExists();
+      if (!hasMedia) return;
+
+      const rows = productId
+        ? await db.select().from(productMedia).where(eq(productMedia.productId, productId))
+        : await db.select().from(productMedia);
+
+      if (rows.length > 0) {
+        const mapped = rows.map(m => ({
+          id: m.id,
+          productId: m.productId,
+          mediaType: m.mediaType as any,
+          fileName: m.fileName,
+          mediaUrl: m.mediaUrl,
+          thumbnailUrl: m.thumbnailUrl || undefined,
+          displayOrder: m.displayOrder,
+          isPrimary: m.isPrimary,
+          createdAt: m.createdAt ? m.createdAt.toISOString() : undefined,
+        }));
+        if (productId) {
+          const other = this.db!.product_media.filter(m => m.productId !== productId);
+          this.db!.product_media = [...other, ...mapped];
+        } else {
+          this.db!.product_media = mapped;
+        }
+        this.save();
+      }
+    } catch (err: any) {
+      console.info('[PostgreSQL] On-demand product_media sync skipped:', err?.cause?.message || err?.message || err);
+    }
+  }
+
   private static async seedPostgreSQL() {
     try {
       // Seed users
@@ -1317,6 +1357,8 @@ export class DatasheetService {
             await db.delete(productMedia).where(eq(productMedia.id, record.id));
           }
         }
+        this.lastWriteSynced = true;
+        this.lastWriteError = null;
         return true;
       }
 
@@ -1479,7 +1521,11 @@ export class DatasheetService {
         }
       } else if (collection === 'product_media') {
         const hasMedia = await this.checkProductMediaTableExists();
-        if (!hasMedia) return false;
+        if (!hasMedia) {
+          this.lastWriteSynced = false;
+          this.lastWriteError = 'product_media table does not exist in PostgreSQL.';
+          return false;
+        }
 
         const m = record;
         const cleanMedia = {
@@ -1651,49 +1697,77 @@ export class DatasheetService {
       savedRecords.push(paymentPayload);
 
       if (canWritePg) {
+        const paymentValues = {
+          id: uniquePaymentId,
+          orderId: order.id,
+          buyerId,
+          sellerId,
+          amount: itemAmount,
+          commissionRate,
+          buyerCashback,
+          status: mappedStatus,
+          gateway: resolvedGateway,
+          paymentMethod: resolvedPaymentMethod,
+          gatewayOrderId: resolvedGatewayOrderId,
+          transactionId: resolvedTransactionId,
+          currency: resolvedCurrency,
+          paymentMode: resolvedPaymentMode,
+          failureReason: resolvedFailureReason,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const paymentSet = {
+          status: mappedStatus,
+          amount: itemAmount,
+          commissionRate,
+          buyerCashback,
+          gateway: resolvedGateway,
+          paymentMethod: resolvedPaymentMethod,
+          gatewayOrderId: resolvedGatewayOrderId,
+          transactionId: resolvedTransactionId,
+          currency: resolvedCurrency,
+          paymentMode: resolvedPaymentMode,
+          failureReason: resolvedFailureReason,
+          updatedAt: now,
+        };
         try {
-          await db.insert(payments)
-            .values({
-              id: uniquePaymentId,
-              orderId: order.id,
-              buyerId,
-              sellerId,
-              amount: itemAmount,
-              commissionRate,
-              buyerCashback,
-              status: mappedStatus,
-              gateway: resolvedGateway,
-              paymentMethod: resolvedPaymentMethod,
-              gatewayOrderId: resolvedGatewayOrderId,
-              transactionId: resolvedTransactionId,
-              currency: resolvedCurrency,
-              paymentMode: resolvedPaymentMode,
-              failureReason: resolvedFailureReason,
-              createdAt: now,
-              updatedAt: now,
-            })
-            .onConflictDoUpdate({
-              target: payments.id,
-              set: {
-                status: mappedStatus,
-                amount: itemAmount,
-                commissionRate,
-                buyerCashback,
-                gateway: resolvedGateway,
-                paymentMethod: resolvedPaymentMethod,
-                gatewayOrderId: resolvedGatewayOrderId,
-                transactionId: resolvedTransactionId,
-                currency: resolvedCurrency,
-                paymentMode: resolvedPaymentMode,
-                failureReason: resolvedFailureReason,
-                updatedAt: now,
-              },
-            });
+          await db.insert(payments).values(paymentValues).onConflictDoUpdate({
+            target: payments.id,
+            set: paymentSet,
+          });
+          this.lastWriteSynced = true;
+          this.lastWriteError = null;
         } catch (err: any) {
-          this.pgWriteCooldownUntil = Date.now() + 5000;
-          canWritePg = false;
-          console.info('[PostgreSQL] Payment detail upsert deferred (saved locally):', err?.cause?.message || err?.message || err);
+          let recovered = false;
+          if (this.isSchemaMissingError(err)) {
+            this.schemaInitialized = false;
+            const ok = await ensureDatabaseSchema(true);
+            if (ok) {
+              this.schemaInitialized = true;
+              try {
+                await db.insert(payments).values(paymentValues).onConflictDoUpdate({
+                  target: payments.id,
+                  set: paymentSet,
+                });
+                recovered = true;
+                this.lastWriteSynced = true;
+                this.lastWriteError = null;
+              } catch (retryErr: any) {
+                err = retryErr;
+              }
+            }
+          }
+          if (!recovered) {
+            this.pgWriteCooldownUntil = Date.now() + 5000;
+            this.lastWriteSynced = false;
+            this.lastWriteError = err?.cause?.message || err?.message || String(err);
+            canWritePg = false;
+            console.info('[PostgreSQL] Payment detail upsert deferred (saved locally):', this.lastWriteError);
+          }
         }
+      } else {
+        this.lastWriteSynced = false;
+        this.lastWriteError = 'PostgreSQL database is not configured or schema initialization failed.';
       }
     }
 
@@ -2145,11 +2219,11 @@ export class DatasheetService {
       this.lastWriteError = 'PostgreSQL database is not configured in runtime environment variables.';
     }
 
-    if (collection === 'products') {
+    if (collection === 'products' && this.lastProductsSyncAt > 0) {
       this.lastProductsSyncAt = Date.now();
-    } else if (collection === 'users') {
+    } else if (collection === 'users' && this.lastUsersSyncAt > 0) {
       this.lastUsersSyncAt = Date.now();
-    } else if (collection === 'orders') {
+    } else if (collection === 'orders' && this.lastOrdersSyncAt > 0) {
       this.lastOrdersSyncAt = Date.now();
     }
 
@@ -2168,6 +2242,21 @@ export class DatasheetService {
       return this.updateRecord(collection, id, data) || existing;
     } else {
       return this.createRecord(collection, { ...data, id });
+    }
+  }
+
+  public static async upsertRecordAsync<K extends keyof DatasheetDb>(
+    collection: K,
+    data: any
+  ): Promise<DatasheetDb[K][number]> {
+    this.init();
+    if (!this.db) throw new Error('Database not initialized');
+    const id = data.id || `${collection.slice(0, 4)}_${Math.random().toString(36).substring(2, 9)}`;
+    const existing = this.getRecord(collection, id);
+    if (existing) {
+      return (await this.updateRecordAsync(collection, id, data)) || existing;
+    } else {
+      return this.createRecordAsync(collection, { ...data, id });
     }
   }
 
@@ -2244,8 +2333,8 @@ export class DatasheetService {
 
     if (isDatabaseConfigured()) {
       const syncOp = (async () => {
-        const ok = await this.syncRecordToPostgreSQL(collection, 'update', updated, { bypassCooldown: true });
-        if (!ok && this.lastWriteNeedsSchemaRetry) {
+        let ok = await this.syncRecordToPostgreSQL(collection, 'update', updated, { bypassCooldown: true });
+        if (!ok) {
           this.schemaInitialized = false;
           const schemaOk = await ensureDatabaseSchema(true);
           if (schemaOk) {
@@ -2260,13 +2349,16 @@ export class DatasheetService {
       } else {
         await syncOp;
       }
+    } else {
+      this.lastWriteSynced = false;
+      this.lastWriteError = 'PostgreSQL database is not configured in runtime environment variables.';
     }
 
-    if (collection === 'products') {
+    if (collection === 'products' && this.lastProductsSyncAt > 0) {
       this.lastProductsSyncAt = Date.now();
-    } else if (collection === 'users') {
+    } else if (collection === 'users' && this.lastUsersSyncAt > 0) {
       this.lastUsersSyncAt = Date.now();
-    } else if (collection === 'orders') {
+    } else if (collection === 'orders' && this.lastOrdersSyncAt > 0) {
       this.lastOrdersSyncAt = Date.now();
     }
 
@@ -2331,12 +2423,14 @@ export class DatasheetService {
     }
 
     const syncOp = (async () => {
-      const ok = await this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord);
+      const ok = await this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord, { bypassCooldown: true });
       if (!ok) {
         this.schemaInitialized = false;
-        await ensureDatabaseSchema();
-        this.schemaInitialized = true;
-        await this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord);
+        const schemaOk = await ensureDatabaseSchema(true);
+        if (schemaOk) {
+          this.schemaInitialized = true;
+          await this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord, { bypassCooldown: true });
+        }
       }
     })();
 
@@ -2346,11 +2440,11 @@ export class DatasheetService {
       await syncOp;
     }
 
-    if (collection === 'products') {
+    if (collection === 'products' && this.lastProductsSyncAt > 0) {
       this.lastProductsSyncAt = Date.now();
-    } else if (collection === 'users') {
+    } else if (collection === 'users' && this.lastUsersSyncAt > 0) {
       this.lastUsersSyncAt = Date.now();
-    } else if (collection === 'orders') {
+    } else if (collection === 'orders' && this.lastOrdersSyncAt > 0) {
       this.lastOrdersSyncAt = Date.now();
     }
 
