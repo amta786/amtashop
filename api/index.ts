@@ -30,6 +30,13 @@ function normalizeVercelRequestUrl(req: IncomingMessage) {
       req.url = cleanSubpath
         ? `/api/${cleanSubpath}${remainingQuery ? `?${remainingQuery}` : ''}`
         : `/api${remainingQuery ? `?${remainingQuery}` : ''}`;
+      return;
+    }
+
+    if (parsed.pathname === '/' || parsed.pathname === '') {
+      req.url = `/api${parsed.search || ''}`;
+    } else if (parsed.pathname !== '/api' && !parsed.pathname.startsWith('/api/')) {
+      req.url = `/api${parsed.pathname.startsWith('/') ? '' : '/'}${parsed.pathname}${parsed.search || ''}`;
     }
   } catch {
     // Keep original req.url if URL parsing fails
@@ -70,7 +77,22 @@ export default async function handler(req: IncomingMessage & { body?: any; _body
     // Only bypass Express body-parser when Vercel actually populated a parsed body
     if (rawBody !== undefined && rawBody !== null && rawBody !== '') {
       const contentType = String(req.headers['content-type'] || '').toLowerCase();
-      if (Buffer.isBuffer(rawBody) && contentType.includes('application/json')) {
+      const isBinaryUpload =
+        contentType.includes('application/octet-stream') ||
+        contentType.startsWith('image/') ||
+        contentType.startsWith('video/');
+
+      if (isBinaryUpload) {
+        if (Buffer.isBuffer(rawBody)) {
+          setReqBodySafely(req, rawBody);
+        } else if (rawBody instanceof ArrayBuffer) {
+          setReqBodySafely(req, Buffer.from(rawBody));
+        } else if (ArrayBuffer.isView(rawBody)) {
+          setReqBodySafely(req, Buffer.from(rawBody.buffer, rawBody.byteOffset, rawBody.byteLength));
+        } else if (typeof rawBody === 'string') {
+          setReqBodySafely(req, Buffer.from(rawBody, 'binary'));
+        }
+      } else if (Buffer.isBuffer(rawBody) && contentType.includes('application/json')) {
         try {
           setReqBodySafely(req, JSON.parse(rawBody.toString('utf-8')));
         } catch {
@@ -85,6 +107,8 @@ export default async function handler(req: IncomingMessage & { body?: any; _body
             // Leave as-is if not valid JSON
           }
         }
+      } else if (typeof rawBody === 'object') {
+        setReqBodySafely(req, rawBody);
       }
       req._body = true;
     } else if ((req as any).readableEnded) {

@@ -11,7 +11,7 @@ import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '..
 import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 import { findFallbackProductById } from '../data/fallbackCatalog';
-import { cacheOrderRecord, createFallbackPaymentOrder, verifyFallbackPayment } from '../data/fallbackOrders';
+import { cacheOrderRecord } from '../data/fallbackOrders';
 
 export const CheckoutModal: React.FC = () => {
   const {
@@ -387,25 +387,13 @@ export const CheckoutModal: React.FC = () => {
           body: JSON.stringify(requestBody)
         });
         data = await parseJsonSafe<any>(verifyRes, null);
-      } catch {
+      } catch (networkErr: any) {
         if (attempt < maxAttempts) {
           setVerifyingStatus(`Connection issue — retrying verification (${attempt + 1}/${maxAttempts})...`);
           await new Promise(resolve => setTimeout(resolve, attempt * 600));
           continue;
         }
-        const localFallback = verifyFallbackPayment({
-          orderId: verifyPayload.orderId,
-          paymentId: verifyPayload.paymentId,
-          signature: verifyPayload.signature,
-          gateway: verifyPayload.gateway,
-        });
-        if (localFallback.success) {
-          setVerifyingStatus(null);
-          return { verifyData: localFallback };
-        }
-        const err: any = new Error(localFallback.message || `${gatewayLabel} payment signature verification failed`);
-        err.stockRestored = Boolean(localFallback.stockRestored);
-        throw err;
+        throw new Error(networkErr?.message || `Unable to reach ${gatewayLabel} payment verification API. Order was not saved.`);
       }
 
       if (verifyRes.ok && data?.success) {
@@ -419,26 +407,14 @@ export const CheckoutModal: React.FC = () => {
         throw dbErr;
       }
 
-      // Retry transient 5xx / non-JSON responses once before using local fallback
+      // Retry transient 5xx responses before surfacing explicit error
       if (!data || verifyRes.status === 404 || verifyRes.status >= 500) {
         if (attempt < maxAttempts && verifyRes.status >= 500) {
           setVerifyingStatus(`Server busy — retrying verification (${attempt + 1}/${maxAttempts})...`);
           await new Promise(resolve => setTimeout(resolve, attempt * 600));
           continue;
         }
-        const localFallback = verifyFallbackPayment({
-          orderId: verifyPayload.orderId,
-          paymentId: verifyPayload.paymentId,
-          signature: verifyPayload.signature,
-          gateway: verifyPayload.gateway,
-        });
-        if (localFallback.success) {
-          setVerifyingStatus(null);
-          return { verifyData: localFallback };
-        }
-        const err: any = new Error(localFallback.message || 'Payment signature verification failed. Item stock restored.');
-        err.stockRestored = Boolean(localFallback.stockRestored);
-        throw err;
+        throw new Error(data?.message || `Payment verification failed (HTTP ${verifyRes.status}). Order could not be saved to database.`);
       }
 
       const isSimulated = data?.code === 'SIMULATED_FAILURE';
@@ -536,6 +512,7 @@ export const CheckoutModal: React.FC = () => {
 
       let orderId: string | null = null;
       let paymentOrder: any = null;
+      let lastCreateError: string | null = null;
 
       for (let createAttempt = 1; createAttempt <= 2; createAttempt++) {
         try {
@@ -557,20 +534,17 @@ export const CheckoutModal: React.FC = () => {
             const apiErr: any = new Error(data.message);
             apiErr.isFatalApiError = true;
             throw apiErr;
+          } else {
+            lastCreateError = data?.message || `Checkout API error (HTTP ${createRes.status}). Order was not saved to PostgreSQL.`;
           }
           if (createAttempt < 2) {
             await new Promise(resolve => setTimeout(resolve, 400));
           }
         } catch (createErr: any) {
-          if (
-            createErr?.isFatalApiError ||
-            (createErr?.message &&
-              (createErr.message.includes('Insufficient stock') ||
-                createErr.message.includes('No items in checkout order') ||
-                createErr.message.includes('PostgreSQL')))
-          ) {
+          if (createErr?.isFatalApiError) {
             throw createErr;
           }
+          lastCreateError = createErr?.message || 'Unable to connect to checkout API.';
           if (createAttempt < 2) {
             await new Promise(resolve => setTimeout(resolve, 400));
           }
@@ -578,9 +552,7 @@ export const CheckoutModal: React.FC = () => {
       }
 
       if (!orderId || !paymentOrder) {
-        const fallbackCreated = createFallbackPaymentOrder(createPayload);
-        orderId = fallbackCreated.orderId;
-        paymentOrder = fallbackCreated.paymentOrder;
+        throw new Error(lastCreateError || 'Failed to create order in PostgreSQL database.');
       }
       createdOrderId = orderId;
 
@@ -928,6 +900,24 @@ export const CheckoutModal: React.FC = () => {
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </div>
+                {(simulateFailure || (paymentGateway === 'razorpay' && razorpayMethod === 'upi_id' && upiId.toLowerCase().includes('fail'))) && (
+                  <div className="pl-6">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSimulateFailure(false);
+                        if (upiId.toLowerCase().includes('fail')) {
+                          setUpiId('success@razorpay');
+                        }
+                        setError(null);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Zap className="h-3.5 w-3.5" />
+                      Switch to Normal Payment &amp; Clear Error
+                    </button>
+                  </div>
+                )}
                 {pendingRetryContext && (
                   <div className="pl-6">
                     <button

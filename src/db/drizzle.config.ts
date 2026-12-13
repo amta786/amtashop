@@ -11,15 +11,24 @@ const systemSqlAdminUser = process.env.SQL_ADMIN_USER;
 const systemSqlAdminPassword = process.env.SQL_ADMIN_PASSWORD;
 
 // 2. Load .env file
-dotenv.config({ override: true });
+dotenv.config({ override: !process.env.VERCEL });
 
 // 3. Determine if we should use DATABASE_URL, Supabase, or fall back to system Cloud SQL
-let sqlHost = process.env.SQL_HOST && process.env.SQL_HOST !== systemSqlHost ? process.env.SQL_HOST : undefined;
+const splitPgHost =
+  process.env.POSTGRES_HOST ||
+  process.env.PGHOST ||
+  process.env.PGHOST_UNPOOLED;
+let sqlHost =
+  (process.env.SQL_HOST && process.env.SQL_HOST !== systemSqlHost ? process.env.SQL_HOST : undefined) ||
+  (splitPgHost && splitPgHost !== systemSqlHost ? splitPgHost : undefined);
 const rawUrlCandidate =
   process.env.DATABASE_URL ||
+  process.env.DATABASE_URL_UNPOOLED ||
   process.env.POSTGRES_URL ||
   process.env.NEON_DATABASE_URL ||
+  process.env.NEON_URL ||
   process.env.POSTGRES_URL_NON_POOLING ||
+  process.env.POSTGRES_URL_NO_SSL ||
   process.env.POSTGRES_PRISMA_URL ||
   '';
 const databaseUrl = rawUrlCandidate.trim().replace(/^psql\s+/i, '').replace(/^['"]|['"]$/g, '').trim();
@@ -27,21 +36,29 @@ const supabaseUrl = process.env.SUPABASE_URL;
 
 let sqlDbName =
   process.env.SUPABASE_DB_NAME ||
+  process.env.POSTGRES_DATABASE ||
+  process.env.PGDATABASE ||
   (process.env.SQL_DB_NAME && process.env.SQL_DB_NAME !== systemSqlDbName ? process.env.SQL_DB_NAME : undefined) ||
   "postgres";
 let user =
   process.env.SUPABASE_DB_USER ||
+  process.env.POSTGRES_USER ||
+  process.env.PGUSER ||
   (process.env.SQL_USER && process.env.SQL_USER !== systemSqlUser ? process.env.SQL_USER : undefined) ||
   "postgres";
 let password =
   process.env.SUPABASE_DB_PASSWORD ||
+  process.env.POSTGRES_PASSWORD ||
+  process.env.PGPASSWORD ||
   (process.env.SQL_PASSWORD && process.env.SQL_PASSWORD !== systemSqlPassword ? process.env.SQL_PASSWORD : undefined) ||
   process.env.SQL_ADMIN_PASSWORD;
 let port = process.env.SUPABASE_DB_PORT
   ? parseInt(process.env.SUPABASE_DB_PORT, 10)
-  : process.env.SQL_PORT && process.env.SQL_PORT !== systemSqlPort
-    ? parseInt(process.env.SQL_PORT, 10)
-    : 5432;
+  : process.env.PGPORT
+    ? parseInt(process.env.PGPORT, 10)
+    : process.env.SQL_PORT && process.env.SQL_PORT !== systemSqlPort
+      ? parseInt(process.env.SQL_PORT, 10)
+      : 5432;
 
 if (databaseUrl !== '') {
   try {

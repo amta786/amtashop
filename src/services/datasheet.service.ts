@@ -492,14 +492,17 @@ export class DatasheetService {
   }
 
   private static async checkProductMediaTableExists(): Promise<boolean> {
-    if (this.hasProductMediaTable !== null) return this.hasProductMediaTable;
+    if (this.hasProductMediaTable === true) return true;
     try {
-      const res = await (poolProxy as any).query("SELECT 1 FROM information_schema.tables WHERE table_name = 'product_media' LIMIT 1");
-      this.hasProductMediaTable = Boolean(res?.rows?.length && res.rows.length > 0);
+      const res = await (poolProxy as any).query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'product_media' LIMIT 1");
+      const exists = Boolean(res?.rows?.length && res.rows.length > 0);
+      if (exists) {
+        this.hasProductMediaTable = true;
+      }
+      return exists;
     } catch {
-      this.hasProductMediaTable = false;
+      return false;
     }
-    return Boolean(this.hasProductMediaTable);
   }
 
   // Initialize and load database (safe on both writable Node hosts and read-only serverless runtimes)
@@ -1334,6 +1337,7 @@ export class DatasheetService {
           return false;
         }
         this.schemaInitialized = true;
+        this.hasProductMediaTable = null;
       }
 
       if (action === 'delete') {
@@ -2422,22 +2426,27 @@ export class DatasheetService {
       this.unsyncedOrderIds.delete(id);
     }
 
-    const syncOp = (async () => {
-      const ok = await this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord, { bypassCooldown: true });
-      if (!ok) {
-        this.schemaInitialized = false;
-        const schemaOk = await ensureDatabaseSchema(true);
-        if (schemaOk) {
-          this.schemaInitialized = true;
-          await this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord, { bypassCooldown: true });
+    if (isDatabaseConfigured()) {
+      const syncOp = (async () => {
+        const ok = await this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord, { bypassCooldown: true });
+        if (!ok) {
+          this.schemaInitialized = false;
+          const schemaOk = await ensureDatabaseSchema(true);
+          if (schemaOk) {
+            this.schemaInitialized = true;
+            await this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord, { bypassCooldown: true });
+          }
         }
-      }
-    })();
+      })();
 
-    if (collection === 'products' || collection === 'product_media') {
-      await this.trackProductWrite(syncOp);
+      if (collection === 'products' || collection === 'product_media') {
+        await this.trackProductWrite(syncOp);
+      } else {
+        await syncOp;
+      }
     } else {
-      await syncOp;
+      this.lastWriteSynced = false;
+      this.lastWriteError = 'PostgreSQL database is not configured in runtime environment variables.';
     }
 
     if (collection === 'products' && this.lastProductsSyncAt > 0) {

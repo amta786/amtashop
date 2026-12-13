@@ -8,13 +8,7 @@ import { useApp } from '../context/AppContext';
 import { X, Mail, Lock, Phone, User as UserIcon, Shield, Chrome, ArrowRight, CheckCircle2, Cpu, Zap, Sparkles } from 'lucide-react';
 import { googleSignIn } from '../services/googleSheets.service';
 import { parseJsonOrNull } from '../utils/safeJson';
-import {
-  cacheAuthUser,
-  fallbackEmailLogin,
-  fallbackGoogleLogin,
-  fallbackOtpVerify,
-  fallbackRegister,
-} from '../data/fallbackAuth';
+import { cacheAuthUser } from '../data/fallbackAuth';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -67,71 +61,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     throw lastError || new Error('Network request failed');
   };
 
-  const syncFallbackUserToServer = async (fallbackUser: any, rawPassword?: string) => {
-    try {
-      const { res, data } = await postAuthWithRetry('/api/auth/sync', {
-        id: fallbackUser.id,
-        name: fallbackUser.name,
-        email: fallbackUser.email,
-        password: rawPassword,
-        role: fallbackUser.role,
-        avatar: fallbackUser.avatar,
-        phone: fallbackUser.phone,
-        addresses: fallbackUser.addresses,
-      });
-      if (res.ok && data && data.id) {
-        cacheAuthUser(data, rawPassword);
-        return data;
-      }
-    } catch {
-      // Keep fallbackUser if server is completely offline
-    }
-    return fallbackUser;
-  };
-
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
 
     try {
-      let apiUser: any = null;
-      let shouldFallback = false;
+      const { res, data } = await postAuthWithRetry('/api/auth/login', { email, password });
 
-      try {
-        const { res, data } = await postAuthWithRetry('/api/auth/login', { email, password });
-
-        if (res.ok && data && data.id) {
-          apiUser = data;
-        } else if ((res.status === 400 || res.status === 401 || res.status === 403 || res.status === 503) && data?.message) {
-          throw new Error(data.message);
-        } else {
-          shouldFallback = true;
-        }
-      } catch (fetchErr: any) {
-        if (fetchErr?.message === 'Invalid email or password' || fetchErr?.message?.includes('PostgreSQL')) {
-          throw fetchErr;
-        }
-        shouldFallback = true;
-      }
-
-      if (apiUser) {
-        cacheAuthUser(apiUser, password);
-        login(apiUser);
+      if (res.ok && data && data.id) {
+        cacheAuthUser(data, password);
+        login(data);
         onClose();
         return;
       }
 
-      if (shouldFallback) {
-        const fallbackUser = fallbackEmailLogin(email, password);
-        if (fallbackUser) {
-          const syncedUser = await syncFallbackUserToServer(fallbackUser, password);
-          login(syncedUser);
-          onClose();
-          return;
-        }
-        throw new Error('Invalid email or password');
-      }
+      throw new Error(data?.message || (res.status >= 500 || res.status === 404
+        ? `Authentication service error (HTTP ${res.status}).`
+        : 'Invalid email or password'));
     } catch (err: any) {
       setError(err.message || 'Invalid email or password');
     } finally {
@@ -145,43 +92,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setLoading(true);
 
     try {
-      let apiUser: any = null;
-      let shouldFallback = false;
+      const { res, data } = await postAuthWithRetry('/api/auth/register', { name, email, password, role });
 
-      try {
-        const { res, data } = await postAuthWithRetry('/api/auth/register', { name, email, password, role });
-
-        if (res.ok && data && data.id) {
-          apiUser = data;
-        } else if ((res.status === 400 || res.status === 409 || res.status === 503) && data?.message) {
-          throw new Error(data.message);
-        } else {
-          shouldFallback = true;
-        }
-      } catch (fetchErr: any) {
-        if (
-          fetchErr?.message === 'Email already registered' ||
-          fetchErr?.message === 'Name, email, and password are required.' ||
-          fetchErr?.message?.includes('PostgreSQL')
-        ) {
-          throw fetchErr;
-        }
-        shouldFallback = true;
-      }
-
-      if (apiUser) {
-        cacheAuthUser(apiUser, password);
-        login(apiUser);
+      if (res.ok && data && data.id) {
+        cacheAuthUser(data, password);
+        login(data);
         onClose();
         return;
       }
 
-      if (shouldFallback) {
-        const localUser = fallbackRegister({ name, email, password, role });
-        const syncedUser = await syncFallbackUserToServer(localUser, password);
-        login(syncedUser);
-        onClose();
-      }
+      throw new Error(data?.message || `Registration failed (HTTP ${res.status}). Account could not be saved to PostgreSQL.`);
     } catch (err: any) {
       setError(err.message || 'Registration failed');
     } finally {
@@ -204,38 +124,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       const resolvedEmail = googleUser.email || 'google.user@gmail.com';
       const resolvedName = googleUser.displayName || 'Google Guest User';
 
-      let apiUser: any = null;
-      try {
-        const { res, data } = await postAuthWithRetry('/api/auth/google', {
-          email: resolvedEmail,
-          name: resolvedName,
-          googleId: googleUser.uid
-        });
-        if (res.ok && data && data.id) {
-          apiUser = data;
-        } else if (res.status === 503 && data?.message) {
-          throw new Error(data.message);
-        }
-      } catch (googleApiErr: any) {
-        if (googleApiErr?.message?.includes('PostgreSQL')) {
-          throw googleApiErr;
-        }
-        // Fall back to local Google user record + sync below
+      const { res, data } = await postAuthWithRetry('/api/auth/google', {
+        email: resolvedEmail,
+        name: resolvedName,
+        googleId: googleUser.uid
+      });
+      if (res.ok && data && data.id) {
+        cacheAuthUser(data);
+        login(data);
+        onClose();
+        return;
       }
-
-      let finalUser = apiUser;
-      if (!finalUser) {
-        const localGoogleUser = fallbackGoogleLogin({
-          email: resolvedEmail,
-          name: resolvedName,
-          googleId: googleUser.uid,
-        });
-        finalUser = await syncFallbackUserToServer(localGoogleUser);
-      }
-
-      cacheAuthUser(finalUser);
-      login(finalUser);
-      onClose();
+      throw new Error(data?.message || `Google sign-in server sync failed (HTTP ${res.status}).`);
     } catch (err: any) {
       setError(err.message || 'Google sign-in failed');
     } finally {
@@ -256,15 +156,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       });
 
       const data = await parseJsonOrNull<any>(res);
+      if (!res.ok) {
+        throw new Error(data?.message || `OTP request failed (HTTP ${res.status})`);
+      }
       setOtpSent(true);
       setSuccessMsg(data?.message || 'OTP sent (Simulated OTP: 123456)');
-    } catch {
-      if (phone.trim()) {
-        setOtpSent(true);
-        setSuccessMsg('OTP sent (Simulated OTP: 123456)');
-      } else {
-        setError('A valid phone number is required');
-      }
+    } catch (err: any) {
+      setError(err?.message || 'Failed to send OTP');
     } finally {
       setLoading(false);
     }
@@ -276,43 +174,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setLoading(true);
 
     try {
-      let apiUser: any = null;
-      let shouldFallback = false;
+      const { res, data } = await postAuthWithRetry('/api/auth/otp-verify', { phone, otp: otpCode });
 
-      try {
-        const { res, data } = await postAuthWithRetry('/api/auth/otp-verify', { phone, otp: otpCode });
-
-        if (res.ok && data && data.id) {
-          apiUser = data;
-        } else if ((res.status === 400 || res.status === 503) && data?.message) {
-          throw new Error(data.message);
-        } else {
-          shouldFallback = true;
-        }
-      } catch (fetchErr: any) {
-        if (
-          fetchErr?.message?.includes('Invalid OTP') ||
-          fetchErr?.message?.includes('Phone number') ||
-          fetchErr?.message?.includes('PostgreSQL')
-        ) {
-          throw fetchErr;
-        }
-        shouldFallback = true;
-      }
-
-      if (apiUser) {
-        cacheAuthUser(apiUser);
-        login(apiUser);
+      if (res.ok && data && data.id) {
+        cacheAuthUser(data);
+        login(data);
         onClose();
         return;
       }
 
-      if (shouldFallback) {
-        const localUser = fallbackOtpVerify(phone, otpCode);
-        const syncedUser = await syncFallbackUserToServer(localUser);
-        login(syncedUser);
-        onClose();
-      }
+      throw new Error(data?.message || `OTP verification failed (HTTP ${res.status}). Account could not be saved to PostgreSQL.`);
     } catch (err: any) {
       setError(err.message || 'OTP verification failed');
     } finally {

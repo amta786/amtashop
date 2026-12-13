@@ -71,8 +71,9 @@ export class RazorpayGateway implements PaymentGateway {
     const keyId = rzpConfig.keyId;
     const keySecret = rzpConfig.keySecret || sharedSecret;
     const secretSource = rzpConfig.keySecretSource || sharedSecretSource;
-    const rzpOrderId = details.razorpayOrderId || details.gatewayOrderId || details.orderId;
-    const rzpPaymentId = details.paymentId;
+    const rzpOrderId = String(details.razorpayOrderId || details.gatewayOrderId || details.orderId || '').trim();
+    const rzpPaymentId = String(details.paymentId || '').trim();
+    const cleanSignature = typeof details.signature === 'string' ? details.signature.trim() : '';
     const signedPayload = `${rzpOrderId}|${rzpPaymentId}`;
 
     const logFailurePayload = (stage: string, extra: Record<string, unknown> = {}) => {
@@ -84,7 +85,7 @@ export class RazorpayGateway implements PaymentGateway {
         effectiveOrderId: rzpOrderId,
         paymentId: rzpPaymentId || null,
         signedPayload,
-        providedSignature: details.signature || null,
+        providedSignature: cleanSignature || null,
         keyIdPrefix: keyId ? keyId.slice(0, 12) : null,
         keyIdSource: rzpConfig.keyIdSource,
         secretConfigured: Boolean(keySecret),
@@ -94,7 +95,7 @@ export class RazorpayGateway implements PaymentGateway {
       });
     };
 
-    if (details.signature === 'sig_fail' || details.signature?.includes('fail')) {
+    if (cleanSignature === 'sig_fail' || cleanSignature.toLowerCase().includes('fail')) {
       logFailurePayload('SIMULATED_FAILURE', {
         reason: 'Simulated decline signature detected',
       });
@@ -106,7 +107,7 @@ export class RazorpayGateway implements PaymentGateway {
       };
     }
 
-    const isSandboxSignature = !details.signature || details.signature.startsWith('sig_mock_');
+    const isSandboxSignature = !cleanSignature || cleanSignature.startsWith('sig_mock_');
     const isSandboxOrder = typeof rzpOrderId === 'string' && rzpOrderId.startsWith('order_mock_');
 
     // Enforce real Razorpay HMAC SHA256 verification whenever a non-mock signature is supplied
@@ -124,7 +125,7 @@ export class RazorpayGateway implements PaymentGateway {
         };
       }
 
-      if (!rzpOrderId || !rzpPaymentId || !details.signature) {
+      if (!rzpOrderId || !rzpPaymentId || !cleanSignature) {
         logFailurePayload('MISSING_VERIFICATION_FIELDS');
         return {
           success: false,
@@ -146,10 +147,10 @@ export class RazorpayGateway implements PaymentGateway {
 
       try {
         // Real Razorpay signature verification: HMAC SHA256 of (razorpay_order_id + '|' + razorpay_payment_id)
-        const generated = crypto.createHmac('sha256', keySecret).update(signedPayload).digest('hex');
+        const generated = crypto.createHmac('sha256', keySecret).update(signedPayload).digest('hex').toLowerCase();
 
         const generatedBuf = Buffer.from(generated, 'utf8');
-        const providedBuf = Buffer.from(details.signature, 'utf8');
+        const providedBuf = Buffer.from(cleanSignature.toLowerCase(), 'utf8');
         const matches =
           generatedBuf.length === providedBuf.length &&
           crypto.timingSafeEqual(generatedBuf, providedBuf);

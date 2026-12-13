@@ -271,8 +271,8 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
           body: prepared.blob,
         });
 
-        // Strategy 2: If binary rejected by proxy/WAF (403/404/405/415), retry with URL-safe base64url JSON (no data: prefix or +/= chars)
-        if (!res.ok && res.status !== 413 && res.status !== 400) {
+        // Strategy 2: If binary rejected by proxy/runtime (including 400/403/404/405/415), retry with URL-safe base64url JSON
+        if (!res.ok && res.status !== 413 && res.status !== 503) {
           const base64url = await blobToBase64Url(prepared.blob);
           const jsonBody = JSON.stringify({
             fileName: file.name,
@@ -291,7 +291,7 @@ export const S3ImageUploader: React.FC<S3ImageUploaderProps> = ({
           });
 
           // Strategy 3: Fallback to /api/media/upload if /api/products/media returned non-OK
-          if (!res.ok && res.status !== 413 && res.status !== 400) {
+          if (!res.ok && res.status !== 413 && res.status !== 503) {
             res = await fetch('/api/media/upload', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },

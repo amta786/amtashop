@@ -5,7 +5,7 @@
 
 import 'dotenv/config';
 import dotenv from 'dotenv';
-dotenv.config({ override: true });
+dotenv.config({ override: !process.env.VERCEL });
 import http from 'http';
 import fs from 'fs';
 import crypto from 'crypto';
@@ -1718,7 +1718,16 @@ Respond strictly in JSON format matching the schema.`;
 
   const handleMediaUpload = async (req: express.Request, res: express.Response) => {
     try {
-      const isRawBinary = Buffer.isBuffer(req.body) || req.body instanceof Uint8Array;
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      const isBinaryContentType =
+        contentType.includes('application/octet-stream') ||
+        contentType.startsWith('image/') ||
+        contentType.startsWith('video/');
+      const isRawBinary =
+        Buffer.isBuffer(req.body) ||
+        req.body instanceof Uint8Array ||
+        req.body instanceof ArrayBuffer ||
+        (isBinaryContentType && typeof req.body === 'string' && req.body.length > 0);
       const q = req.query || {};
       const bodyObj = !isRawBinary && req.body && typeof req.body === 'object' ? req.body : {};
 
@@ -1734,7 +1743,15 @@ Respond strictly in JSON format matching the schema.`;
         rawMediaType === 'video' ? 'video' : rawMediaType === '3d_model' ? '3d_model' : 'image';
       const encoding = bodyObj.encoding === 'base64url' ? 'base64url' : 'base64';
       const fileData = isRawBinary ? '' : String(bodyObj.fileData || '');
-      const fileBuffer = isRawBinary ? (Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body)) : undefined;
+      const fileBuffer = isRawBinary
+        ? (Buffer.isBuffer(req.body)
+            ? req.body
+            : typeof req.body === 'string'
+              ? Buffer.from(req.body, 'binary')
+              : req.body instanceof ArrayBuffer
+                ? Buffer.from(req.body)
+                : Buffer.from(req.body))
+        : undefined;
 
       if (!fileName || (!fileBuffer?.length && !fileData)) {
         return res.status(400).json({ message: 'fileName and file content are required' });
@@ -2353,6 +2370,15 @@ Respond strictly in JSON format matching the schema.`;
             },
           ],
         })) as Order;
+        const recoverWriteStatus = DatasheetService.getLastWriteStatus();
+        const recoverDbMeta = getActiveDatabaseInfo();
+        if (shouldFailOnDbWriteError(recoverWriteStatus, recoverDbMeta)) {
+          return res.status(503).json({
+            message: `Failed to insert recovered order into PostgreSQL: ${formatDbSyncFailureHint(recoverWriteStatus, recoverDbMeta)}`,
+            success: false,
+            retryable: true,
+          });
+        }
         orderId = order.id;
       }
 
@@ -2888,6 +2914,14 @@ Respond strictly in JSON format matching the schema.`;
       trackingNumber: trackingNumber !== undefined ? trackingNumber : order.trackingNumber,
       trackingHistory
     });
+
+    const statusWriteResult = DatasheetService.getLastWriteStatus();
+    const statusDbMeta = getActiveDatabaseInfo();
+    if (shouldFailOnDbWriteError(statusWriteResult, statusDbMeta)) {
+      return res.status(503).json({
+        message: `Failed to update order in PostgreSQL: ${formatDbSyncFailureHint(statusWriteResult, statusDbMeta)}`
+      });
+    }
 
     broadcastOrderStatusEvent({
       orderId: req.params.id,

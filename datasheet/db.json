@@ -1,48 +1,6 @@
 {
   "products": [
     {
-      "id": "prod_uq0iq5a7u",
-      "name": "hyyygygyg",
-      "description": "my kids kid kid kid",
-      "images": [
-        "/api/media/file/med_1796959663758_3ae5n"
-      ],
-      "price": 12,
-      "discount": 0,
-      "category": "Electronics",
-      "brand": "hygygyg",
-      "sku": "APX-441",
-      "stock": 10,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [
-        "electronics",
-        "hygygyg"
-      ],
-      "specifications": {
-        "Origin": "Imported",
-        "Model SKU": "APX-441",
-        "Brand Manufacturer": "hygygyg"
-      },
-      "variants": [
-        {
-          "name": "Model Options",
-          "options": [
-            "Standard Edition"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.5,
-        "dimensions": "15 x 15 x 15 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day default seller warranty.",
-        "cost": 0
-      },
-      "sellerId": "user_seller",
-      "createdAt": "2026-12-11T03:28:13.064Z"
-    },
-    {
       "id": "prod_5rz9bwg16",
       "name": "Aasasasasa",
       "description": "asssssssssssssssssssssssssssssssss",
@@ -476,6 +434,48 @@
       "createdAt": "2026-07-14T02:18:59.954Z"
     },
     {
+      "id": "prod_uq0iq5a7u",
+      "name": "hyyygygyg",
+      "description": "my kids kid kid kid",
+      "images": [
+        "/api/media/file/med_1796959663758_3ae5n"
+      ],
+      "price": 12,
+      "discount": 0,
+      "category": "Electronics",
+      "brand": "hygygyg",
+      "sku": "APX-441",
+      "stock": 7,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "electronics",
+        "hygygyg"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "APX-441",
+        "Brand Manufacturer": "hygygyg"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller",
+      "createdAt": "2026-12-11T03:28:13.064Z"
+    },
+    {
       "id": "prod_mech_keyboard",
       "name": "AWFType Pro Mechanical Keyboard",
       "description": "Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.",
@@ -660,28 +660,6 @@
       },
       "sellerId": "user_seller",
       "createdAt": "2026-12-11T03:07:34.801Z"
-    },
-    {
-      "id": "prod_kd1u77o24",
-      "name": "__CATCHALL_TEST_PROD__",
-      "description": "No description provided.",
-      "images": [
-        "/images/anc-headphones.jpg"
-      ],
-      "price": 15.5,
-      "discount": 0,
-      "category": "Electronics",
-      "brand": "VercelCatchall",
-      "sku": "SKU-FEVYB",
-      "stock": 4,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [],
-      "specifications": {},
-      "variants": [],
-      "shippingInfo": {},
-      "sellerId": "user_seller",
-      "createdAt": "2026-12-12T08:15:42.485Z"
     }
   ],
   "categories": [
@@ -835,6 +813,32 @@
       "loyaltyTier": "Bronze"
     },
     {
+      "id": "user_1l9efv8jq",
+      "name": "vtch",
+      "email": "customer123@ecommerce.com",
+      "password": "customer123",
+      "role": "customer",
+      "avatar": "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
+      "addresses": [],
+      "createdAt": "2026-12-12T06:58:56.089Z",
+      "totalSpent": 76,
+      "totalEarned": 0,
+      "loyaltyTier": "Bronze"
+    },
+    {
+      "id": "user_bgmf7tgh9",
+      "name": "arraa",
+      "email": "taseen@gamail.com",
+      "password": "Amar@123",
+      "role": "customer",
+      "avatar": "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
+      "addresses": [],
+      "createdAt": "2026-12-12T09:55:17.779Z",
+      "totalSpent": 0,
+      "totalEarned": 0,
+      "loyaltyTier": "Bronze"
+    },
+    {
       "id": "user_seller",
       "name": "AWF Merchant Co.",
       "email": "seller@ecommerce.com",
@@ -857,21 +861,8 @@
       ],
       "createdAt": "2026-07-11T05:43:15.721Z",
       "totalSpent": 136,
-      "totalEarned": 2518.69,
+      "totalEarned": 2562.359999999999,
       "loyaltyTier": "Silver"
-    },
-    {
-      "id": "user_1l9efv8jq",
-      "name": "vtch",
-      "email": "customer123@ecommerce.com",
-      "password": "customer123",
-      "role": "customer",
-      "avatar": "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
-      "addresses": [],
-      "createdAt": "2026-12-12T06:58:56.089Z",
-      "totalSpent": 76,
-      "totalEarned": 0,
-      "loyaltyTier": "Bronze"
     }
   ],
   "orders": [
@@ -2438,6 +2429,7 @@
       "createdAt": "2026-12-12T06:57:39.875Z"
     },
     {
+      "id": "orde_54fiwlg5h",
       "userId": "user_1l9efv8jq",
       "currency": "INR",
       "items": [
@@ -2481,10 +2473,16 @@
       "discountAmount": 0,
       "taxAmount": 6.460000000000001,
       "shippingCost": 0,
-      "shippingCarrier": "usps",
-      "shippingService": "ground_advantage",
       "totalAmount": 82.46000000000001,
       "stockDeducted": true,
+      "gatewayOrderId": "order_mock_3jacbb7y7g5",
+      "paymentMode": "sandbox",
+      "transactionId": "order_mock_3jacbb7y7g5",
+      "shippingCarrier": "usps",
+      "shippingService": "ground_advantage",
+      "shippingLabelUrl": null,
+      "shippingTrackUrl": "https://ship.envia.com/tracking?tracking=ENV-USP-12630714",
+      "enviaShipmentId": "env_ship_0yavcxro",
       "trackingNumber": "ENV-USP-12630714",
       "trackingCarrier": "USPS (Envia)",
       "trackingHistory": [
@@ -2500,14 +2498,160 @@
           "description": "Order created, item stock deducted and awaiting payment verification."
         }
       ],
-      "id": "orde_54fiwlg5h",
-      "createdAt": "2026-12-12T08:11:53.812Z",
-      "gatewayOrderId": "order_mock_3jacbb7y7g5",
-      "paymentMode": "sandbox",
-      "transactionId": "order_mock_3jacbb7y7g5",
-      "shippingLabelUrl": null,
-      "shippingTrackUrl": "https://ship.envia.com/tracking?tracking=ENV-USP-12630714",
-      "enviaShipmentId": "env_ship_0yavcxro"
+      "createdAt": "2026-12-12T08:11:53.812Z"
+    },
+    {
+      "userId": null,
+      "guestEmail": "probe@example.com",
+      "currency": "USD",
+      "items": [
+        {
+          "productId": "prod_uq0iq5a7u",
+          "name": "hyyygygyg",
+          "price": 12,
+          "quantity": 1
+        }
+      ],
+      "shippingAddress": {
+        "name": "Test",
+        "street": "123 St",
+        "city": "NYC",
+        "state": "NY",
+        "postalCode": "10001",
+        "country": "US"
+      },
+      "billingAddress": {
+        "name": "Test",
+        "street": "123 St",
+        "city": "NYC",
+        "state": "NY",
+        "postalCode": "10001",
+        "country": "US"
+      },
+      "paymentMethod": "Stripe Credit Card",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 12,
+      "stockDeducted": true,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-12-13T02:56:01.712Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_lhrngugld",
+      "createdAt": "2026-12-13T02:56:01.712Z",
+      "gatewayOrderId": "pi_glsh5cvkvs8",
+      "paymentMode": "sandbox"
+    },
+    {
+      "userId": null,
+      "guestEmail": "probe@example.com",
+      "currency": "USD",
+      "items": [
+        {
+          "productId": "prod_uq0iq5a7u",
+          "name": "hyyygygyg",
+          "price": 12,
+          "quantity": 1
+        }
+      ],
+      "shippingAddress": {
+        "name": "Test",
+        "street": "123 St",
+        "city": "NYC",
+        "state": "NY",
+        "postalCode": "10001",
+        "country": "US"
+      },
+      "billingAddress": {
+        "name": "Test",
+        "street": "123 St",
+        "city": "NYC",
+        "state": "NY",
+        "postalCode": "10001",
+        "country": "US"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 12,
+      "stockDeducted": true,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-12-13T02:56:04.011Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_s4derwb6f",
+      "createdAt": "2026-12-13T02:56:04.011Z",
+      "gatewayOrderId": "order_mock_vx57lwd2w0n",
+      "paymentMode": "sandbox"
+    },
+    {
+      "userId": null,
+      "guestEmail": "probe@example.com",
+      "currency": "USD",
+      "items": [
+        {
+          "productId": "prod_uq0iq5a7u",
+          "name": "hyyygygyg",
+          "price": 12,
+          "quantity": 1
+        }
+      ],
+      "shippingAddress": {
+        "name": "Test",
+        "street": "123 St",
+        "city": "NYC",
+        "state": "NY",
+        "postalCode": "10001",
+        "country": "US"
+      },
+      "billingAddress": {
+        "name": "Test",
+        "street": "123 St",
+        "city": "NYC",
+        "state": "NY",
+        "postalCode": "10001",
+        "country": "US"
+      },
+      "paymentMethod": "PayPal Secure Wallet",
+      "paymentStatus": "pending",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 0,
+      "shippingCost": 0,
+      "totalAmount": 12,
+      "stockDeducted": true,
+      "trackingNumber": null,
+      "trackingCarrier": null,
+      "trackingHistory": [
+        {
+          "status": "Processing",
+          "date": "2026-12-13T02:56:05.183Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "id": "orde_f7goasbct",
+      "createdAt": "2026-12-13T02:56:05.183Z",
+      "gatewayOrderId": "EC-HQ4KCTOR10S",
+      "paymentMode": "sandbox"
     }
   ],
   "coupons": [
@@ -2892,6 +3036,63 @@
     }
   ],
   "payments": [
+    {
+      "id": "pay_orde_f7goasbct_uq0iq5a7u",
+      "orderId": "orde_f7goasbct",
+      "buyerId": null,
+      "sellerId": "user_seller",
+      "amount": 12,
+      "commissionRate": 4,
+      "buyerCashback": 0.24,
+      "status": "pending",
+      "gateway": "paypal",
+      "paymentMethod": "PayPal Secure Wallet",
+      "gatewayOrderId": "EC-HQ4KCTOR10S",
+      "transactionId": null,
+      "currency": "USD",
+      "paymentMode": "sandbox",
+      "failureReason": null,
+      "createdAt": "2026-12-13T02:56:05.666Z",
+      "updatedAt": "2026-12-13T02:56:05.666Z"
+    },
+    {
+      "id": "pay_orde_s4derwb6f_uq0iq5a7u",
+      "orderId": "orde_s4derwb6f",
+      "buyerId": null,
+      "sellerId": "user_seller",
+      "amount": 12,
+      "commissionRate": 4,
+      "buyerCashback": 0.24,
+      "status": "pending",
+      "gateway": "razorpay",
+      "paymentMethod": "Razorpay UPI/Card",
+      "gatewayOrderId": "order_mock_vx57lwd2w0n",
+      "transactionId": null,
+      "currency": "USD",
+      "paymentMode": "sandbox",
+      "failureReason": null,
+      "createdAt": "2026-12-13T02:56:04.480Z",
+      "updatedAt": "2026-12-13T02:56:04.480Z"
+    },
+    {
+      "id": "pay_orde_lhrngugld_uq0iq5a7u",
+      "orderId": "orde_lhrngugld",
+      "buyerId": null,
+      "sellerId": "user_seller",
+      "amount": 12,
+      "commissionRate": 4,
+      "buyerCashback": 0.24,
+      "status": "pending",
+      "gateway": "stripe",
+      "paymentMethod": "Stripe Credit Card",
+      "gatewayOrderId": "pi_glsh5cvkvs8",
+      "transactionId": null,
+      "currency": "USD",
+      "paymentMode": "sandbox",
+      "failureReason": null,
+      "createdAt": "2026-12-13T02:56:02.177Z",
+      "updatedAt": "2026-12-13T02:56:02.177Z"
+    },
     {
       "id": "pay_orde_54fiwlg5h_6ejdl2ihl",
       "orderId": "orde_54fiwlg5h",

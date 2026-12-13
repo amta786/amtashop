@@ -28,7 +28,7 @@ const cleanDatabaseUrlInput = (val?: string): string => {
 
 import dotenv from 'dotenv';
 import dns from 'dns/promises';
-dotenv.config({ override: true });
+dotenv.config({ override: !process.env.VERCEL });
 
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pkg from 'pg';
@@ -192,14 +192,21 @@ export const initPools = () => {
 
   // 2. Create the primary pool if DATABASE_URL (or Vercel/Neon POSTGRES_URL aliases), explicit custom SQL_HOST, or SUPABASE_URL is provided
   const rawSqlHost = stripQuotes(process.env.SQL_HOST);
+  const splitPgHost =
+    stripQuotes(process.env.POSTGRES_HOST) ||
+    stripQuotes(process.env.PGHOST) ||
+    stripQuotes(process.env.PGHOST_UNPOOLED);
   const hasExplicitCustomSqlHost = Boolean(rawSqlHost && rawSqlHost !== systemSqlHost);
-  let customHost = hasExplicitCustomSqlHost ? rawSqlHost : '';
+  let customHost = hasExplicitCustomSqlHost ? rawSqlHost : (splitPgHost && splitPgHost !== systemSqlHost ? splitPgHost : '');
 
   const rawDatabaseUrl =
     cleanDatabaseUrlInput(process.env.DATABASE_URL) ||
+    cleanDatabaseUrlInput(process.env.DATABASE_URL_UNPOOLED) ||
     cleanDatabaseUrlInput(process.env.POSTGRES_URL) ||
     cleanDatabaseUrlInput(process.env.NEON_DATABASE_URL) ||
+    cleanDatabaseUrlInput(process.env.NEON_URL) ||
     cleanDatabaseUrlInput(process.env.POSTGRES_URL_NON_POOLING) ||
+    cleanDatabaseUrlInput(process.env.POSTGRES_URL_NO_SSL) ||
     cleanDatabaseUrlInput(process.env.POSTGRES_PRISMA_URL);
   const rawSupabaseUrl = stripQuotes(process.env.SUPABASE_URL);
   const databaseUrl = rawDatabaseUrl.includes('wyvqkawspjbswrznikoe') ? '' : rawDatabaseUrl;
@@ -212,23 +219,31 @@ export const initPools = () => {
 
   let dbUser =
     stripQuotes(process.env.SUPABASE_DB_USER) ||
+    stripQuotes(process.env.POSTGRES_USER) ||
+    stripQuotes(process.env.PGUSER) ||
     (explicitSqlUser && explicitSqlUser !== systemSqlUser ? explicitSqlUser : '') ||
     stripQuotes(process.env.SQL_ADMIN_USER) ||
     'postgres';
   let dbPassword =
     stripQuotes(process.env.SUPABASE_DB_PASSWORD) ||
+    stripQuotes(process.env.POSTGRES_PASSWORD) ||
+    stripQuotes(process.env.PGPASSWORD) ||
     (explicitSqlPassword && explicitSqlPassword !== systemSqlPassword ? explicitSqlPassword : '') ||
     stripQuotes(process.env.SQL_ADMIN_PASSWORD) ||
     '';
   let dbName =
     stripQuotes(process.env.SUPABASE_DB_NAME) ||
+    stripQuotes(process.env.POSTGRES_DATABASE) ||
+    stripQuotes(process.env.PGDATABASE) ||
     (explicitSqlDbName && explicitSqlDbName !== systemSqlDbName ? explicitSqlDbName : '') ||
     'postgres';
   let dbPort = process.env.SUPABASE_DB_PORT
     ? parseInt(stripQuotes(process.env.SUPABASE_DB_PORT), 10)
-    : explicitSqlPort && explicitSqlPort !== systemSqlPort
-      ? parseInt(explicitSqlPort, 10)
-      : 5432;
+    : process.env.PGPORT
+      ? parseInt(stripQuotes(process.env.PGPORT), 10)
+      : explicitSqlPort && explicitSqlPort !== systemSqlPort
+        ? parseInt(explicitSqlPort, 10)
+        : 5432;
   let urlSslMode: string | null = null;
 
   if (databaseUrl !== '') {
