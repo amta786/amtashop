@@ -445,7 +445,7 @@
       "category": "Electronics",
       "brand": "hygygyg",
       "sku": "APX-441",
-      "stock": 7,
+      "stock": 10,
       "rating": 4.5,
       "reviewsCount": 0,
       "tags": [
@@ -524,58 +524,6 @@
       },
       "sellerId": "user_seller",
       "createdAt": "2026-07-14T02:18:59.946Z"
-    },
-    {
-      "id": "prod_anc_headphones",
-      "name": "SonicWave Elite ANC Headphones",
-      "description": "Experience professional-grade hybrid active noise cancelling with 40-hour battery life, high-res audio certification, and plush memory foam earcups for ultimate long-session comfort.",
-      "images": [
-        "/images/anc-headphones.jpg",
-        "/images/anc-headphones.jpg",
-        "/images/hero-audio-banner.jpg"
-      ],
-      "price": 199.99,
-      "discount": 15,
-      "category": "Electronics",
-      "brand": "SonicWave",
-      "sku": "SW-ANC-09X",
-      "stock": 42,
-      "rating": 4.8,
-      "reviewsCount": 3,
-      "tags": [
-        "headphones",
-        "noise cancelling",
-        "anc",
-        "wireless",
-        "audio"
-      ],
-      "specifications": {
-        "Driver Unit": "40mm Dynamic Drivers",
-        "Frequency Response": "20Hz - 40kHz",
-        "Connectivity": "Bluetooth 5.2 / 3.5mm Jack",
-        "Battery Life": "Up to 40 Hours (ANC On)",
-        "Water Resistance": "IPX4 Splash Resistant"
-      },
-      "variants": [
-        {
-          "name": "Color",
-          "options": [
-            "Matte Black",
-            "Carbon Gray",
-            "Nordic Silver"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.35,
-        "dimensions": "20 x 18 x 8 cm",
-        "estimatedDays": "2-4 Business Days",
-        "returnPolicy": "30-day hassle-free return policy.",
-        "cost": 0
-      },
-      "sellerId": "user_seller",
-      "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-      "createdAt": "2026-07-14T02:18:59.937Z"
     },
     {
       "id": "prod_golzo5a71",
@@ -660,6 +608,58 @@
       },
       "sellerId": "user_seller",
       "createdAt": "2026-12-11T03:07:34.801Z"
+    },
+    {
+      "id": "prod_anc_headphones",
+      "name": "SonicWave Elite ANC Headphones",
+      "description": "Experience professional-grade hybrid active noise cancelling with 40-hour battery life, high-res audio certification, and plush memory foam earcups for ultimate long-session comfort.",
+      "images": [
+        "/images/anc-headphones.jpg",
+        "/images/anc-headphones.jpg",
+        "/images/hero-audio-banner.jpg"
+      ],
+      "price": 199.99,
+      "discount": 15,
+      "category": "Electronics",
+      "brand": "SonicWave",
+      "sku": "SW-ANC-09X",
+      "stock": 42,
+      "rating": 4.8,
+      "reviewsCount": 3,
+      "tags": [
+        "headphones",
+        "noise cancelling",
+        "anc",
+        "wireless",
+        "audio"
+      ],
+      "specifications": {
+        "Driver Unit": "40mm Dynamic Drivers",
+        "Frequency Response": "20Hz - 40kHz",
+        "Connectivity": "Bluetooth 5.2 / 3.5mm Jack",
+        "Battery Life": "Up to 40 Hours (ANC On)",
+        "Water Resistance": "IPX4 Splash Resistant"
+      },
+      "variants": [
+        {
+          "name": "Color",
+          "options": [
+            "Matte Black",
+            "Carbon Gray",
+            "Nordic Silver"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.35,
+        "dimensions": "20 x 18 x 8 cm",
+        "estimatedDays": "2-4 Business Days",
+        "returnPolicy": "30-day hassle-free return policy.",
+        "cost": 0
+      },
+      "sellerId": "user_seller",
+      "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "createdAt": "2026-07-14T02:18:59.937Z"
     }
   ],
   "categories": [
@@ -2499,159 +2499,6 @@
         }
       ],
       "createdAt": "2026-12-12T08:11:53.812Z"
-    },
-    {
-      "userId": null,
-      "guestEmail": "probe@example.com",
-      "currency": "USD",
-      "items": [
-        {
-          "productId": "prod_uq0iq5a7u",
-          "name": "hyyygygyg",
-          "price": 12,
-          "quantity": 1
-        }
-      ],
-      "shippingAddress": {
-        "name": "Test",
-        "street": "123 St",
-        "city": "NYC",
-        "state": "NY",
-        "postalCode": "10001",
-        "country": "US"
-      },
-      "billingAddress": {
-        "name": "Test",
-        "street": "123 St",
-        "city": "NYC",
-        "state": "NY",
-        "postalCode": "10001",
-        "country": "US"
-      },
-      "paymentMethod": "Stripe Credit Card",
-      "paymentStatus": "pending",
-      "orderStatus": "processing",
-      "couponApplied": null,
-      "discountAmount": 0,
-      "taxAmount": 0,
-      "shippingCost": 0,
-      "totalAmount": 12,
-      "stockDeducted": true,
-      "trackingNumber": null,
-      "trackingCarrier": null,
-      "trackingHistory": [
-        {
-          "status": "Processing",
-          "date": "2026-12-13T02:56:01.712Z",
-          "description": "Order created, item stock deducted and awaiting payment verification."
-        }
-      ],
-      "id": "orde_lhrngugld",
-      "createdAt": "2026-12-13T02:56:01.712Z",
-      "gatewayOrderId": "pi_glsh5cvkvs8",
-      "paymentMode": "sandbox"
-    },
-    {
-      "userId": null,
-      "guestEmail": "probe@example.com",
-      "currency": "USD",
-      "items": [
-        {
-          "productId": "prod_uq0iq5a7u",
-          "name": "hyyygygyg",
-          "price": 12,
-          "quantity": 1
-        }
-      ],
-      "shippingAddress": {
-        "name": "Test",
-        "street": "123 St",
-        "city": "NYC",
-        "state": "NY",
-        "postalCode": "10001",
-        "country": "US"
-      },
-      "billingAddress": {
-        "name": "Test",
-        "street": "123 St",
-        "city": "NYC",
-        "state": "NY",
-        "postalCode": "10001",
-        "country": "US"
-      },
-      "paymentMethod": "Razorpay UPI/Card",
-      "paymentStatus": "pending",
-      "orderStatus": "processing",
-      "couponApplied": null,
-      "discountAmount": 0,
-      "taxAmount": 0,
-      "shippingCost": 0,
-      "totalAmount": 12,
-      "stockDeducted": true,
-      "trackingNumber": null,
-      "trackingCarrier": null,
-      "trackingHistory": [
-        {
-          "status": "Processing",
-          "date": "2026-12-13T02:56:04.011Z",
-          "description": "Order created, item stock deducted and awaiting payment verification."
-        }
-      ],
-      "id": "orde_s4derwb6f",
-      "createdAt": "2026-12-13T02:56:04.011Z",
-      "gatewayOrderId": "order_mock_vx57lwd2w0n",
-      "paymentMode": "sandbox"
-    },
-    {
-      "userId": null,
-      "guestEmail": "probe@example.com",
-      "currency": "USD",
-      "items": [
-        {
-          "productId": "prod_uq0iq5a7u",
-          "name": "hyyygygyg",
-          "price": 12,
-          "quantity": 1
-        }
-      ],
-      "shippingAddress": {
-        "name": "Test",
-        "street": "123 St",
-        "city": "NYC",
-        "state": "NY",
-        "postalCode": "10001",
-        "country": "US"
-      },
-      "billingAddress": {
-        "name": "Test",
-        "street": "123 St",
-        "city": "NYC",
-        "state": "NY",
-        "postalCode": "10001",
-        "country": "US"
-      },
-      "paymentMethod": "PayPal Secure Wallet",
-      "paymentStatus": "pending",
-      "orderStatus": "processing",
-      "couponApplied": null,
-      "discountAmount": 0,
-      "taxAmount": 0,
-      "shippingCost": 0,
-      "totalAmount": 12,
-      "stockDeducted": true,
-      "trackingNumber": null,
-      "trackingCarrier": null,
-      "trackingHistory": [
-        {
-          "status": "Processing",
-          "date": "2026-12-13T02:56:05.183Z",
-          "description": "Order created, item stock deducted and awaiting payment verification."
-        }
-      ],
-      "id": "orde_f7goasbct",
-      "createdAt": "2026-12-13T02:56:05.183Z",
-      "gatewayOrderId": "EC-HQ4KCTOR10S",
-      "paymentMode": "sandbox"
     }
   ],
   "coupons": [
@@ -3036,63 +2883,6 @@
     }
   ],
   "payments": [
-    {
-      "id": "pay_orde_f7goasbct_uq0iq5a7u",
-      "orderId": "orde_f7goasbct",
-      "buyerId": null,
-      "sellerId": "user_seller",
-      "amount": 12,
-      "commissionRate": 4,
-      "buyerCashback": 0.24,
-      "status": "pending",
-      "gateway": "paypal",
-      "paymentMethod": "PayPal Secure Wallet",
-      "gatewayOrderId": "EC-HQ4KCTOR10S",
-      "transactionId": null,
-      "currency": "USD",
-      "paymentMode": "sandbox",
-      "failureReason": null,
-      "createdAt": "2026-12-13T02:56:05.666Z",
-      "updatedAt": "2026-12-13T02:56:05.666Z"
-    },
-    {
-      "id": "pay_orde_s4derwb6f_uq0iq5a7u",
-      "orderId": "orde_s4derwb6f",
-      "buyerId": null,
-      "sellerId": "user_seller",
-      "amount": 12,
-      "commissionRate": 4,
-      "buyerCashback": 0.24,
-      "status": "pending",
-      "gateway": "razorpay",
-      "paymentMethod": "Razorpay UPI/Card",
-      "gatewayOrderId": "order_mock_vx57lwd2w0n",
-      "transactionId": null,
-      "currency": "USD",
-      "paymentMode": "sandbox",
-      "failureReason": null,
-      "createdAt": "2026-12-13T02:56:04.480Z",
-      "updatedAt": "2026-12-13T02:56:04.480Z"
-    },
-    {
-      "id": "pay_orde_lhrngugld_uq0iq5a7u",
-      "orderId": "orde_lhrngugld",
-      "buyerId": null,
-      "sellerId": "user_seller",
-      "amount": 12,
-      "commissionRate": 4,
-      "buyerCashback": 0.24,
-      "status": "pending",
-      "gateway": "stripe",
-      "paymentMethod": "Stripe Credit Card",
-      "gatewayOrderId": "pi_glsh5cvkvs8",
-      "transactionId": null,
-      "currency": "USD",
-      "paymentMode": "sandbox",
-      "failureReason": null,
-      "createdAt": "2026-12-13T02:56:02.177Z",
-      "updatedAt": "2026-12-13T02:56:02.177Z"
-    },
     {
       "id": "pay_orde_54fiwlg5h_6ejdl2ihl",
       "orderId": "orde_54fiwlg5h",

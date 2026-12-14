@@ -10,6 +10,24 @@ async function getExpressApp() {
   return cachedAppPromise;
 }
 
+function setReqUrlSafely(req: IncomingMessage & { originalUrl?: string }, nextUrl: string) {
+  req.url = nextUrl;
+  try {
+    Object.defineProperty(req, 'originalUrl', {
+      value: nextUrl,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+  } catch {
+    try {
+      req.originalUrl = nextUrl;
+    } catch {
+      // Ignore if non-configurable getter
+    }
+  }
+}
+
 function normalizeVercelRequestUrl(req: IncomingMessage) {
   try {
     const rawUrl = req.url || '/';
@@ -27,16 +45,35 @@ function normalizeVercelRequestUrl(req: IncomingMessage) {
         .replace(/^\/+|\/+$/g, '')
         .replace(/\/+/g, '/');
       const remainingQuery = parsed.searchParams.toString();
-      req.url = cleanSubpath
+      const targetUrl = cleanSubpath
         ? `/api/${cleanSubpath}${remainingQuery ? `?${remainingQuery}` : ''}`
         : `/api${remainingQuery ? `?${remainingQuery}` : ''}`;
+      setReqUrlSafely(req, targetUrl);
       return;
     }
 
-    if (parsed.pathname === '/' || parsed.pathname === '') {
-      req.url = `/api${parsed.search || ''}`;
+    if (parsed.pathname === '/api/index' || parsed.pathname === '/api' || parsed.pathname === '/' || parsed.pathname === '') {
+      const headerOriginUrl =
+        req.headers['x-vercel-original-url'] ||
+        req.headers['x-forwarded-uri'] ||
+        req.headers['x-original-url'] ||
+        req.headers['x-invoke-path'];
+      const headerCandidate = Array.isArray(headerOriginUrl) ? headerOriginUrl[0] : headerOriginUrl;
+      if (typeof headerCandidate === 'string' && headerCandidate.startsWith('/api/')) {
+        const headerParsed = new URL(headerCandidate, 'http://localhost');
+        if (headerParsed.pathname !== '/api/index') {
+          const mergedParams = new URLSearchParams(headerParsed.searchParams);
+          parsed.searchParams.forEach((v, k) => {
+            if (!mergedParams.has(k)) mergedParams.set(k, v);
+          });
+          const mergedQuery = mergedParams.toString();
+          setReqUrlSafely(req, `${headerParsed.pathname}${mergedQuery ? `?${mergedQuery}` : ''}`);
+          return;
+        }
+      }
+      setReqUrlSafely(req, `/api${parsed.search || ''}`);
     } else if (parsed.pathname !== '/api' && !parsed.pathname.startsWith('/api/')) {
-      req.url = `/api${parsed.pathname.startsWith('/') ? '' : '/'}${parsed.pathname}${parsed.search || ''}`;
+      setReqUrlSafely(req, `/api${parsed.pathname.startsWith('/') ? '' : '/'}${parsed.pathname}${parsed.search || ''}`);
     }
   } catch {
     // Keep original req.url if URL parsing fails
