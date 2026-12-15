@@ -97,11 +97,11 @@ function setReqBodySafely(req: any, value: any) {
   }
 }
 
-export default async function handler(req: IncomingMessage & { body?: any; _body?: boolean }, res: ServerResponse) {
+async function handler(req: IncomingMessage & { body?: any; _body?: boolean }, res: ServerResponse) {
   try {
     normalizeVercelRequestUrl(req);
     if (req.url === '/' || req.url === '') {
-      req.url = '/api';
+      setReqUrlSafely(req, '/api');
     }
 
     let rawBody: any = undefined;
@@ -178,3 +178,6 @@ export default async function handler(req: IncomingMessage & { body?: any; _body
     }
   }
 }
+
+export default handler;
+
