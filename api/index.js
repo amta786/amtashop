@@ -1,4 +1,6 @@
-'use strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 globalThis.__APEX_SERVERLESS__ = true;
 
@@ -38,7 +40,7 @@ function loadHandler() {
   return cachedHandler;
 }
 
-async function vercelEntry(req, res) {
+export default async function handler(req, res) {
   try {
     const fn = loadHandler();
     return await fn(req, res);
@@ -60,6 +62,3 @@ async function vercelEntry(req, res) {
     }
   }
 }
-
-module.exports = vercelEntry;
-module.exports.default = vercelEntry;

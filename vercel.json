@@ -3,7 +3,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/index.cjs": {
+    "api/index.js": {
       "includeFiles": "{datasheet/db.json,api/_server.cjs}",
       "maxDuration": 30
     }
