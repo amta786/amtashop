@@ -9,6 +9,7 @@ import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary, Produ
 import { db, ensureDatabaseSchema, poolProxy, isDatabaseConfigured } from '../db/index';
 import { users, products, orders, payments, productMedia } from '../db/schema';
 import { eq, sql, desc } from 'drizzle-orm';
+import { SpringBackendService, isSpringBackendConfigured } from './springBackend.service';
 
 const BUNDLED_DB_DIR = path.join(process.cwd(), 'datasheet');
 const BUNDLED_DB_FILE = path.join(BUNDLED_DB_DIR, 'db.json');
@@ -581,10 +582,31 @@ export class DatasheetService {
   }
 
   // Load database from PostgreSQL if available
+  private static hasRemotePersistence(): boolean {
+    return isSpringBackendConfigured() || isDatabaseConfigured();
+  }
+
+  private static toDateOrUndefined(val: any): Date | undefined {
+    if (!val) return undefined;
+    if (val instanceof Date) return val;
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? undefined : d;
+  }
+
   public static async syncFromPostgreSQL() {
     this.init();
-    if (!isDatabaseConfigured()) {
+    if (!this.hasRemotePersistence()) {
       console.info('[DatasheetService] PostgreSQL not configured; operating cleanly in local JSON/memory mode.');
+      return;
+    }
+    if (isSpringBackendConfigured()) {
+      await Promise.allSettled([
+        this.syncUsersFromPostgreSQLIfNeeded(0, true),
+        this.syncProductsFromPostgreSQLIfNeeded(0, true),
+        this.syncOrdersFromPostgreSQLIfNeeded(0, true),
+        this.syncProductMediaFromPostgreSQLIfNeeded(),
+        this.listPaymentsFromPostgreSQL(),
+      ]);
       return;
     }
     try {
@@ -810,7 +832,7 @@ export class DatasheetService {
 
   public static async syncProductsFromPostgreSQLIfNeeded(maxAgeMs: number = 250, force: boolean = false): Promise<void> {
     this.init();
-    if (!isDatabaseConfigured()) return;
+    if (!this.hasRemotePersistence()) return;
     const age = Date.now() - this.lastProductsSyncAt;
     if (!force && age < maxAgeMs && this.unsyncedProductIds.size === 0) {
       return;
@@ -825,7 +847,8 @@ export class DatasheetService {
           await Promise.allSettled(Array.from(this.pendingProductWrites));
         }
 
-        if (!this.schemaInitialized) {
+        const useSpring = isSpringBackendConfigured();
+        if (!useSpring && !this.schemaInitialized) {
           await ensureDatabaseSchema();
           this.schemaInitialized = true;
         }
@@ -846,7 +869,11 @@ export class DatasheetService {
         }
 
         let syncStartEpoch = this.productWriteEpoch;
-        let pgProducts = await db.select().from(products);
+        const fetchRows = async () =>
+          useSpring
+            ? (await SpringBackendService.listProducts()).map(p => ({ ...p, createdAt: this.toDateOrUndefined(p.createdAt) }))
+            : await db.select().from(products);
+        let pgProducts: any[] = await fetchRows();
 
         // If a concurrent product write occurred while SELECT was in flight, wait pending writes and re-fetch
         if (this.productWriteEpoch !== syncStartEpoch) {
@@ -854,7 +881,7 @@ export class DatasheetService {
             await Promise.allSettled(Array.from(this.pendingProductWrites));
           }
           syncStartEpoch = this.productWriteEpoch;
-          pgProducts = await db.select().from(products);
+          pgProducts = await fetchRows();
         }
 
         if (pgProducts.length > 0 && this.productWriteEpoch === syncStartEpoch) {
@@ -910,7 +937,7 @@ export class DatasheetService {
 
   public static async syncUsersFromPostgreSQLIfNeeded(maxAgeMs: number = 2000, force: boolean = false): Promise<void> {
     this.init();
-    if (!isDatabaseConfigured()) return;
+    if (!this.hasRemotePersistence()) return;
     const age = Date.now() - this.lastUsersSyncAt;
     if (!force && age < maxAgeMs && this.unsyncedUserIds.size === 0) {
       return;
@@ -921,7 +948,8 @@ export class DatasheetService {
 
     this.inFlightUsersSync = (async () => {
       try {
-        if (!this.schemaInitialized) {
+        const useSpring = isSpringBackendConfigured();
+        if (!useSpring && !this.schemaInitialized) {
           await ensureDatabaseSchema();
           this.schemaInitialized = true;
         }
@@ -937,20 +965,22 @@ export class DatasheetService {
           }
         }
 
-        const pgUsers = await db.select({
-          id: users.id,
-          name: users.name,
-          email: users.email,
-          password: users.password,
-          role: users.role,
-          avatar: users.avatar,
-          phone: users.phone,
-          addresses: users.addresses,
-          totalSpent: users.totalSpent,
-          totalEarned: users.totalEarned,
-          loyaltyTier: users.loyaltyTier,
-          createdAt: users.createdAt
-        }).from(users);
+        const pgUsers: any[] = useSpring
+          ? (await SpringBackendService.listUsers()).map(u => ({ ...u, createdAt: this.toDateOrUndefined(u.createdAt) }))
+          : await db.select({
+              id: users.id,
+              name: users.name,
+              email: users.email,
+              password: users.password,
+              role: users.role,
+              avatar: users.avatar,
+              phone: users.phone,
+              addresses: users.addresses,
+              totalSpent: users.totalSpent,
+              totalEarned: users.totalEarned,
+              loyaltyTier: users.loyaltyTier,
+              createdAt: users.createdAt
+            }).from(users);
 
         if (pgUsers.length > 0) {
           const existingMap = new Map(this.db!.users.map(u => [u.id, u]));
@@ -1007,7 +1037,7 @@ export class DatasheetService {
 
   public static async syncOrdersFromPostgreSQLIfNeeded(maxAgeMs: number = 1000, force: boolean = false): Promise<void> {
     this.init();
-    if (!isDatabaseConfigured()) return;
+    if (!this.hasRemotePersistence()) return;
     const age = Date.now() - this.lastOrdersSyncAt;
     if (!force && age < maxAgeMs && this.unsyncedOrderIds.size === 0) {
       return;
@@ -1018,7 +1048,8 @@ export class DatasheetService {
 
     this.inFlightOrdersSync = (async () => {
       try {
-        if (!this.schemaInitialized) {
+        const useSpring = isSpringBackendConfigured();
+        if (!useSpring && !this.schemaInitialized) {
           await ensureDatabaseSchema();
           this.schemaInitialized = true;
         }
@@ -1034,7 +1065,9 @@ export class DatasheetService {
           }
         }
 
-        const pgOrders = await db.select().from(orders);
+        const pgOrders: any[] = useSpring
+          ? (await SpringBackendService.listOrders()).map(o => ({ ...o, createdAt: this.toDateOrUndefined(o.createdAt) }))
+          : await db.select().from(orders);
         if (pgOrders.length > 0) {
           const loadedPgOrders = pgOrders.map(o => ({
             id: o.id,
@@ -1135,18 +1168,27 @@ export class DatasheetService {
 
   public static async syncProductMediaFromPostgreSQLIfNeeded(productId?: string): Promise<void> {
     this.init();
-    if (!isDatabaseConfigured()) return;
+    if (!this.hasRemotePersistence()) return;
     try {
-      if (!this.schemaInitialized) {
-        const schemaOk = await ensureDatabaseSchema();
-        if (schemaOk) this.schemaInitialized = true;
-      }
-      const hasMedia = await this.checkProductMediaTableExists();
-      if (!hasMedia) return;
+      const useSpring = isSpringBackendConfigured();
+      let rows: any[];
+      if (useSpring) {
+        rows = (await SpringBackendService.listProductMedia(productId)).map(m => ({
+          ...m,
+          createdAt: this.toDateOrUndefined(m.createdAt),
+        }));
+      } else {
+        if (!this.schemaInitialized) {
+          const schemaOk = await ensureDatabaseSchema();
+          if (schemaOk) this.schemaInitialized = true;
+        }
+        const hasMedia = await this.checkProductMediaTableExists();
+        if (!hasMedia) return;
 
-      const rows = productId
-        ? await db.select().from(productMedia).where(eq(productMedia.productId, productId))
-        : await db.select().from(productMedia);
+        rows = productId
+          ? await db.select().from(productMedia).where(eq(productMedia.productId, productId))
+          : await db.select().from(productMedia);
+      }
 
       if (rows.length > 0) {
         const mapped = rows.map(m => ({
@@ -1307,6 +1349,141 @@ export class DatasheetService {
     return code === '42P01' || code === '42703' || msg.includes('does not exist');
   }
 
+  private static async syncRecordToSpringBackend(
+    collection: string,
+    action: 'insert' | 'update' | 'delete',
+    record: any
+  ): Promise<boolean> {
+    try {
+      if (action === 'delete') {
+        if (collection === 'users') {
+          await SpringBackendService.deleteUser(record.id);
+          this.unsyncedUserIds.delete(record.id);
+        } else if (collection === 'products') {
+          await SpringBackendService.deleteProduct(record.id);
+          this.unsyncedProductIds.delete(record.id);
+        } else if (collection === 'orders') {
+          await SpringBackendService.deleteOrder(record.id);
+          if (this.db?.payments) {
+            this.db.payments = this.db.payments.filter(p => p.orderId !== record.id);
+            this.save();
+          }
+          this.unsyncedOrderIds.delete(record.id);
+        } else if (collection === 'product_media') {
+          await SpringBackendService.deleteProductMedia(record.id);
+        }
+        this.lastWriteSynced = true;
+        this.lastWriteError = null;
+        return true;
+      }
+
+      if (collection === 'users') {
+        const u = record;
+        const normalizedEmail = String(u.email || `user_${u.id}@marketplace.local`).trim().toLowerCase();
+        const payload: Record<string, any> = {
+          id: u.id,
+          name: u.name || 'User',
+          email: normalizedEmail,
+          role: u.role || 'customer',
+          avatar: u.avatar || null,
+          phone: u.phone || null,
+          addresses: typeof u.addresses === 'string' ? u.addresses : JSON.stringify(u.addresses || []),
+          totalSpent: Number(u.totalSpent) || 0,
+          totalEarned: Number(u.totalEarned) || 0,
+          loyaltyTier: u.loyaltyTier || 'Bronze',
+          createdAt: u.createdAt || new Date().toISOString(),
+        };
+        if (u.password) {
+          payload.password = u.password;
+        }
+        await SpringBackendService.upsertUser(u.id, payload);
+        this.unsyncedUserIds.delete(u.id);
+      } else if (collection === 'products') {
+        const p = record;
+        await SpringBackendService.upsertProduct(p.id, {
+          id: p.id,
+          name: p.name || 'Unnamed Product',
+          description: p.description || 'No description',
+          images: JSON.stringify(Array.isArray(p.images) ? p.images : (p.images ? [p.images] : [])),
+          price: Number(p.price) || 0,
+          discount: Number(p.discount) || 0,
+          category: p.category || 'Uncategorized',
+          brand: p.brand || 'Generic',
+          sku: p.sku || `SKU-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+          stock: Math.round(Number(p.stock)) || 0,
+          rating: Number(p.rating) || 0,
+          reviewsCount: Math.round(Number(p.reviewsCount || p.reviews_count)) || 0,
+          tags: JSON.stringify(Array.isArray(p.tags) ? p.tags : []),
+          specifications: JSON.stringify(typeof p.specifications === 'object' && p.specifications ? p.specifications : {}),
+          variants: JSON.stringify(Array.isArray(p.variants) ? p.variants : []),
+          shippingInfo: JSON.stringify(typeof p.shippingInfo === 'object' && p.shippingInfo ? p.shippingInfo : {}),
+          sellerId: p.sellerId || 'user_seller',
+          videoUrl: p.videoUrl || null,
+          createdAt: p.createdAt || new Date().toISOString(),
+        });
+        this.unsyncedProductIds.delete(p.id);
+      } else if (collection === 'orders') {
+        const o = record;
+        await SpringBackendService.upsertOrder(o.id, {
+          id: o.id,
+          userId: o.userId || null,
+          guestEmail: o.guestEmail || null,
+          currency: o.currency || 'USD',
+          items: typeof o.items === 'string' ? o.items : JSON.stringify(o.items || []),
+          shippingAddress: typeof o.shippingAddress === 'string' ? o.shippingAddress : JSON.stringify(o.shippingAddress || {}),
+          billingAddress: typeof o.billingAddress === 'string' ? o.billingAddress : JSON.stringify(o.billingAddress || {}),
+          paymentMethod: o.paymentMethod || 'Credit Card',
+          paymentStatus: o.paymentStatus || 'pending',
+          orderStatus: o.orderStatus || 'processing',
+          couponApplied: o.couponApplied || null,
+          discountAmount: Number(o.discountAmount) || 0,
+          taxAmount: Number(o.taxAmount) || 0,
+          shippingCost: Number(o.shippingCost) || 0,
+          totalAmount: Number(o.totalAmount) || 0,
+          stockDeducted: o.stockDeducted ?? true,
+          gatewayOrderId: o.gatewayOrderId || null,
+          paymentMode: o.paymentMode || 'sandbox',
+          transactionId: o.transactionId || null,
+          shippingCarrier: o.shippingCarrier || null,
+          shippingService: o.shippingService || null,
+          shippingLabelUrl: o.shippingLabelUrl || null,
+          shippingTrackUrl: o.shippingTrackUrl || null,
+          enviaShipmentId: o.enviaShipmentId || null,
+          trackingNumber: o.trackingNumber || null,
+          trackingCarrier: o.trackingCarrier || null,
+          trackingHistory: typeof o.trackingHistory === 'string' ? o.trackingHistory : JSON.stringify(o.trackingHistory || []),
+          createdAt: o.createdAt || new Date().toISOString(),
+        });
+        this.unsyncedOrderIds.delete(o.id);
+        if (o.paymentStatus === 'paid') {
+          await this.processOrderPaymentBenefits(o);
+        }
+      } else if (collection === 'product_media') {
+        const m = record;
+        await SpringBackendService.upsertProductMedia(m.id, {
+          id: m.id,
+          productId: m.productId,
+          mediaType: m.mediaType || 'image',
+          fileName: m.fileName || 'image.jpg',
+          mediaUrl: m.mediaUrl,
+          thumbnailUrl: m.thumbnailUrl || null,
+          displayOrder: Number(m.displayOrder) || 0,
+          isPrimary: Boolean(m.isPrimary),
+          createdAt: m.createdAt || new Date().toISOString(),
+        });
+      }
+
+      this.lastWriteSynced = true;
+      this.lastWriteError = null;
+      return true;
+    } catch (err: any) {
+      this.lastWriteSynced = false;
+      this.lastWriteError = err?.message || 'Spring Boot backend persistence failed.';
+      console.error(`[SpringBackend] Failed to sync ${action} on ${collection}:`, this.lastWriteError);
+      return false;
+    }
+  }
+
   private static async syncRecordToPostgreSQL(
     collection: string,
     action: 'insert' | 'update' | 'delete',
@@ -1315,6 +1492,9 @@ export class DatasheetService {
   ): Promise<boolean> {
     this.lastWriteNeedsSchemaRetry = false;
     this.lastWriteError = null;
+    if (isSpringBackendConfigured()) {
+      return this.syncRecordToSpringBackend(collection, action, record);
+    }
     if (!isDatabaseConfigured()) {
       this.lastWriteSynced = false;
       this.lastWriteError = 'PostgreSQL database is not configured in runtime environment variables.';
@@ -1612,8 +1792,9 @@ export class DatasheetService {
   ): Promise<PaymentRecord[]> {
     this.init();
     if (!this.db) throw new Error('Database not initialized');
-    let canWritePg = isDatabaseConfigured();
-    if (canWritePg && !this.schemaInitialized) {
+    const useSpring = isSpringBackendConfigured();
+    let canWritePg = useSpring || isDatabaseConfigured();
+    if (!useSpring && canWritePg && !this.schemaInitialized) {
       const schemaOk = await ensureDatabaseSchema(true);
       if (schemaOk) {
         this.schemaInitialized = true;
@@ -1743,15 +1924,23 @@ export class DatasheetService {
           updatedAt: now,
         };
         try {
-          await db.insert(payments).values(paymentValues).onConflictDoUpdate({
-            target: payments.id,
-            set: paymentSet,
-          });
+          if (useSpring) {
+            await SpringBackendService.upsertPayment(uniquePaymentId, {
+              ...paymentValues,
+              createdAt: now.toISOString(),
+              updatedAt: now.toISOString(),
+            });
+          } else {
+            await db.insert(payments).values(paymentValues).onConflictDoUpdate({
+              target: payments.id,
+              set: paymentSet,
+            });
+          }
           this.lastWriteSynced = true;
           this.lastWriteError = null;
         } catch (err: any) {
           let recovered = false;
-          if (this.isSchemaMissingError(err)) {
+          if (!useSpring && this.isSchemaMissingError(err)) {
             this.schemaInitialized = false;
             const ok = await ensureDatabaseSchema(true);
             if (ok) {
@@ -1795,11 +1984,18 @@ export class DatasheetService {
   }): Promise<PaymentRecord[]> {
     this.init();
     try {
-      if (!this.schemaInitialized) {
+      const useSpring = isSpringBackendConfigured();
+      if (!useSpring && !this.schemaInitialized) {
         await ensureDatabaseSchema();
         this.schemaInitialized = true;
       }
-      const rows = await db.select().from(payments).orderBy(desc(payments.createdAt));
+      const rows: any[] = useSpring
+        ? (await SpringBackendService.listPayments(filters)).map(p => ({
+            ...p,
+            createdAt: this.toDateOrUndefined(p.createdAt),
+            updatedAt: this.toDateOrUndefined(p.updatedAt),
+          }))
+        : await db.select().from(payments).orderBy(desc(payments.createdAt));
       const mapped: PaymentRecord[] = rows.map(p => ({
         id: p.id,
         orderId: p.orderId,
@@ -1858,15 +2054,23 @@ export class DatasheetService {
         const uniquePaymentId = `pay_${order.id}_${slug}${duplicateSuffix}`;
 
         // Check if this payment was already marked completed so tracking updates never double-credit balances
+        const useSpring = isSpringBackendConfigured();
         let alreadyCompleted = false;
         try {
-          const existingPay = await db
-            .select({ status: payments.status })
-            .from(payments)
-            .where(eq(payments.id, uniquePaymentId))
-            .limit(1);
-          if (existingPay.length > 0 && existingPay[0].status === 'completed') {
-            alreadyCompleted = true;
+          if (useSpring) {
+            const existingPay = await SpringBackendService.getPaymentById(uniquePaymentId);
+            if (existingPay && existingPay.status === 'completed') {
+              alreadyCompleted = true;
+            }
+          } else {
+            const existingPay = await db
+              .select({ status: payments.status })
+              .from(payments)
+              .where(eq(payments.id, uniquePaymentId))
+              .limit(1);
+            if (existingPay.length > 0 && existingPay[0].status === 'completed') {
+              alreadyCompleted = true;
+            }
           }
         } catch {
           // Ignore lookup error and proceed
@@ -1880,13 +2084,20 @@ export class DatasheetService {
 
         if (buyerId) {
           try {
-            const dbBuyer = await db.select({
-              id: users.id,
-              totalSpent: users.totalSpent,
-              loyaltyTier: users.loyaltyTier
-            }).from(users).where(eq(users.id, buyerId)).limit(1);
-            if (dbBuyer.length > 0 && dbBuyer[0].totalSpent !== undefined) {
-              currentSpent = dbBuyer[0].totalSpent;
+            if (useSpring) {
+              const dbBuyer = await SpringBackendService.getUserById(buyerId);
+              if (dbBuyer && dbBuyer.totalSpent !== undefined) {
+                currentSpent = dbBuyer.totalSpent;
+              }
+            } else {
+              const dbBuyer = await db.select({
+                id: users.id,
+                totalSpent: users.totalSpent,
+                loyaltyTier: users.loyaltyTier
+              }).from(users).where(eq(users.id, buyerId)).limit(1);
+              if (dbBuyer.length > 0 && dbBuyer[0].totalSpent !== undefined) {
+                currentSpent = dbBuyer[0].totalSpent;
+              }
             }
           } catch {
             // Fallback to memory record
@@ -1913,12 +2124,19 @@ export class DatasheetService {
 
         if (sellerId) {
           try {
-            const dbSeller = await db.select({
-              id: users.id,
-              totalEarned: users.totalEarned
-            }).from(users).where(eq(users.id, sellerId)).limit(1);
-            if (dbSeller.length > 0 && dbSeller[0].totalEarned !== undefined) {
-              currentEarned = dbSeller[0].totalEarned;
+            if (useSpring) {
+              const dbSeller = await SpringBackendService.getUserById(sellerId);
+              if (dbSeller && dbSeller.totalEarned !== undefined) {
+                currentEarned = dbSeller.totalEarned;
+              }
+            } else {
+              const dbSeller = await db.select({
+                id: users.id,
+                totalEarned: users.totalEarned
+              }).from(users).where(eq(users.id, sellerId)).limit(1);
+              if (dbSeller.length > 0 && dbSeller[0].totalEarned !== undefined) {
+                currentEarned = dbSeller[0].totalEarned;
+              }
             }
           } catch {
             // Fallback to memory record
@@ -1937,8 +2155,8 @@ export class DatasheetService {
 
         // 3. Upsert Payment record in PostgreSQL with full payment details
         try {
-          await db.insert(payments)
-            .values({
+          if (useSpring) {
+            await SpringBackendService.upsertPayment(uniquePaymentId, {
               id: uniquePaymentId,
               orderId: order.id,
               buyerId: buyerId || null,
@@ -1954,16 +2172,20 @@ export class DatasheetService {
               currency: order.currency || 'USD',
               paymentMode: order.paymentMode || 'sandbox',
               failureReason: null,
-              createdAt: now,
-              updatedAt: now,
-            })
-            .onConflictDoUpdate({
-              target: payments.id,
-              set: {
-                status: 'completed',
+              createdAt: now.toISOString(),
+              updatedAt: now.toISOString(),
+            });
+          } else {
+            await db.insert(payments)
+              .values({
+                id: uniquePaymentId,
+                orderId: order.id,
+                buyerId: buyerId || null,
+                sellerId,
                 amount: itemAmount,
                 commissionRate,
                 buyerCashback,
+                status: 'completed',
                 gateway: resolvedGateway,
                 paymentMethod: order.paymentMethod || 'Credit Card',
                 gatewayOrderId: order.gatewayOrderId || null,
@@ -1971,9 +2193,27 @@ export class DatasheetService {
                 currency: order.currency || 'USD',
                 paymentMode: order.paymentMode || 'sandbox',
                 failureReason: null,
+                createdAt: now,
                 updatedAt: now,
-              }
-            });
+              })
+              .onConflictDoUpdate({
+                target: payments.id,
+                set: {
+                  status: 'completed',
+                  amount: itemAmount,
+                  commissionRate,
+                  buyerCashback,
+                  gateway: resolvedGateway,
+                  paymentMethod: order.paymentMethod || 'Credit Card',
+                  gatewayOrderId: order.gatewayOrderId || null,
+                  transactionId: order.transactionId || null,
+                  currency: order.currency || 'USD',
+                  paymentMode: order.paymentMode || 'sandbox',
+                  failureReason: null,
+                  updatedAt: now,
+                }
+              });
+          }
         } catch (payErr) {
           console.warn('[Benefits] Payment record insert notice:', payErr);
         }
@@ -2024,12 +2264,19 @@ export class DatasheetService {
           }
 
           try {
-            await db.update(users)
-              .set({
+            if (useSpring) {
+              await SpringBackendService.updateUserBenefits(buyerId, {
                 totalSpent: newTotalSpent,
-                loyaltyTier: newTier
-              })
-              .where(eq(users.id, buyerId));
+                loyaltyTier: newTier,
+              });
+            } else {
+              await db.update(users)
+                .set({
+                  totalSpent: newTotalSpent,
+                  loyaltyTier: newTier
+                })
+                .where(eq(users.id, buyerId));
+            }
           } catch (buyerUpdErr) {
             console.warn('[Benefits] Buyer total spent update notice:', buyerUpdErr);
           }
@@ -2043,11 +2290,17 @@ export class DatasheetService {
         }
 
         try {
-          await db.update(users)
-            .set({
-              totalEarned: sql`total_earned + ${sellerEarnings}`
-            })
-            .where(eq(users.id, sellerId));
+          if (useSpring) {
+            await SpringBackendService.updateUserBenefits(sellerId, {
+              totalEarnedDelta: sellerEarnings,
+            });
+          } else {
+            await db.update(users)
+              .set({
+                totalEarned: sql`total_earned + ${sellerEarnings}`
+              })
+              .where(eq(users.id, sellerId));
+          }
         } catch (sellerUpdErr) {
           console.warn('[Benefits] Seller total earned update notice:', sellerUpdErr);
         }
@@ -2208,10 +2461,10 @@ export class DatasheetService {
       this.unsyncedOrderIds.add(record.id);
     }
 
-    if (isDatabaseConfigured()) {
+    if (this.hasRemotePersistence()) {
       const syncOp = (async () => {
         let ok = await this.syncRecordToPostgreSQL(collection, 'insert', record, { bypassCooldown: true });
-        if (!ok) {
+        if (!ok && !isSpringBackendConfigured()) {
           this.schemaInitialized = false;
           const schemaOk = await ensureDatabaseSchema(true);
           if (schemaOk) {
@@ -2343,10 +2596,10 @@ export class DatasheetService {
       this.unsyncedOrderIds.add(updated.id);
     }
 
-    if (isDatabaseConfigured()) {
+    if (this.hasRemotePersistence()) {
       const syncOp = (async () => {
         let ok = await this.syncRecordToPostgreSQL(collection, 'update', updated, { bypassCooldown: true });
-        if (!ok) {
+        if (!ok && !isSpringBackendConfigured()) {
           this.schemaInitialized = false;
           const schemaOk = await ensureDatabaseSchema(true);
           if (schemaOk) {
@@ -2434,10 +2687,10 @@ export class DatasheetService {
       this.unsyncedOrderIds.delete(id);
     }
 
-    if (isDatabaseConfigured()) {
+    if (this.hasRemotePersistence()) {
       const syncOp = (async () => {
         const ok = await this.syncRecordToPostgreSQL(collection, 'delete', deletedRecord, { bypassCooldown: true });
-        if (!ok) {
+        if (!ok && !isSpringBackendConfigured()) {
           this.schemaInitialized = false;
           const schemaOk = await ensureDatabaseSchema(true);
           if (schemaOk) {

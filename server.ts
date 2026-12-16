@@ -29,6 +29,7 @@ import path from 'path';
 import nodemailer from 'nodemailer';
 import { DatasheetService } from './src/services/datasheet.service';
 import { poolProxy, getActiveDatabaseInfo } from './src/db/index';
+import { SpringBackendService, isSpringBackendConfigured, getSpringBackendInfo } from './src/services/springBackend.service';
 import { PaymentService } from './src/services/payment/payment.service';
 import { StripeGateway } from './src/services/payment/stripe';
 import { RazorpayGateway } from './src/services/payment/razorpay';
@@ -46,18 +47,21 @@ PaymentService.registerGateway('paypal', new PaypalGateway());
 
 const shouldFailOnDbWriteError = (writeStatus: { synced: boolean; error: string | null }, dbMeta: ReturnType<typeof getActiveDatabaseInfo>): boolean => {
   if (!writeStatus.synced) {
-    return Boolean(isServerlessRuntime() || process.env.NODE_ENV === 'production' || dbMeta.isPrimaryConfigured);
+    return Boolean(isSpringBackendConfigured() || isServerlessRuntime() || process.env.NODE_ENV === 'production' || dbMeta.isPrimaryConfigured);
   }
-  if (dbMeta.isPrimaryConfigured && dbMeta.activeTarget !== 'primary') {
+  if (!isSpringBackendConfigured() && dbMeta.isPrimaryConfigured && dbMeta.activeTarget !== 'primary') {
     return true;
   }
   return false;
 };
 
 const formatDbSyncFailureHint = (writeStatus: { synced: boolean; error: string | null }, dbMeta: ReturnType<typeof getActiveDatabaseInfo>): string => {
+  if (isSpringBackendConfigured()) {
+    return writeStatus.error || 'Spring Boot backend write did not succeed.';
+  }
   if (!dbMeta.isPrimaryConfigured) {
     return isServerlessRuntime()
-      ? 'Set DATABASE_URL (or POSTGRES_URL) in Vercel Project Settings > Environment Variables and redeploy.'
+      ? 'Set DATABASE_URL (or POSTGRES_URL) or SPRING_BACKEND_URL in Vercel Project Settings > Environment Variables and redeploy.'
       : (writeStatus.error || 'PostgreSQL database is not configured in production environment variables.');
   }
   if (dbMeta.activeTarget !== 'primary') {
@@ -169,12 +173,45 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     res.json({
       ok: true,
       runtime: isServerlessRuntime() ? 'serverless' : 'server',
+      persistence: isSpringBackendConfigured() ? 'spring-boot' : 'postgresql',
       node: process.version,
     });
   });
 
   // Database Health & Status Endpoint
   app.get('/api/db/status', async (req, res) => {
+    if (isSpringBackendConfigured()) {
+      const springInfo = getSpringBackendInfo();
+      try {
+        const stats = await SpringBackendService.getStats();
+        return res.json({
+          status: 'connected',
+          provider: 'Spring Boot + PostgreSQL',
+          activeTarget: 'spring-backend',
+          database: stats.database || 'neondb',
+          host: springInfo.host,
+          sslEnabled: true,
+          isPrimaryConfigured: true,
+          isPrimaryFailed: false,
+          lastPrimaryError: null,
+          runtimeEnvHint: null,
+          counts: stats.counts,
+        });
+      } catch (err: any) {
+        return res.status(502).json({
+          status: 'error',
+          provider: 'Spring Boot + PostgreSQL',
+          activeTarget: 'spring-backend',
+          host: springInfo.host,
+          isPrimaryConfigured: true,
+          lastPrimaryError: err?.message || 'Spring Boot backend unreachable',
+          runtimeEnvHint: !springInfo.hasApiKey
+            ? 'Set SPRING_BACKEND_API_KEY in server environment variables to match the Spring Boot backend.'
+            : null,
+          message: err?.message || 'Spring Boot backend connection error',
+        });
+      }
+    }
     try {
       const dbMeta = getActiveDatabaseInfo();
       const dbIdentityRes = await (poolProxy as any).query('SELECT current_database() AS db_name');
@@ -245,10 +282,30 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   // Auth Endpoints
   app.post('/api/auth/login', async (req, res) => {
     try {
-      await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
       const rawEmail = (req.body?.email || '').toString().trim().toLowerCase();
       const rawPassword = (req.body?.password || '').toString();
 
+      if (isSpringBackendConfigured()) {
+        if (!rawEmail || !rawPassword) {
+          return res.status(401).json({ message: 'Invalid email or password' });
+        }
+        const verified = await SpringBackendService.verifyCredentials(rawEmail, rawPassword);
+        if (!verified.valid || !verified.user) {
+          return res.status(401).json({ message: 'Invalid email or password' });
+        }
+        const { password: _pw, ...springUser } = verified.user;
+        if (typeof springUser.addresses === 'string') {
+          try {
+            springUser.addresses = JSON.parse(springUser.addresses);
+          } catch {
+            springUser.addresses = [];
+          }
+        }
+        await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true).catch(() => {});
+        return res.json(springUser);
+      }
+
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
       let { items: users } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === rawEmail);
       
       // Auto-create/seed default account if missing
@@ -328,7 +385,6 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
 
   app.post('/api/auth/register', async (req, res) => {
     try {
-      await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true);
       const { name, email, password, role } = req.body || {};
       const trimmedName = String(name || '').trim();
       const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -336,6 +392,37 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         return res.status(400).json({ message: 'Name, email, and password are required.' });
       }
 
+      if (isSpringBackendConfigured()) {
+        const normalizedRole = role === 'seller' ? 'seller' : 'customer';
+        const { status, data } = await SpringBackendService.registerUser({
+          name: trimmedName,
+          email: normalizedEmail,
+          password: String(password),
+          role: normalizedRole,
+          avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
+          addresses: '[]',
+        });
+        if (status === 409) {
+          return res.status(400).json({ message: 'Email already registered' });
+        }
+        if (status >= 400 || !data?.id) {
+          return res.status(status >= 400 ? status : 503).json({
+            message: data?.message || 'Failed to save account via Spring Boot backend.'
+          });
+        }
+        const { password: _pw, ...springUser } = data;
+        if (typeof springUser.addresses === 'string') {
+          try {
+            springUser.addresses = JSON.parse(springUser.addresses);
+          } catch {
+            springUser.addresses = [];
+          }
+        }
+        await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true).catch(() => {});
+        return res.status(201).json(springUser);
+      }
+
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true);
       const { items: existing } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === normalizedEmail);
       
       if (existing.length > 0) {
