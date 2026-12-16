@@ -4,13 +4,13 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.cjs": {
-      "includeFiles": "datasheet/db.json",
+      "includeFiles": "{datasheet/db.json,api/_server.cjs}",
       "maxDuration": 30
     }
   },
   "rewrites": [
     {
-      "source": "/api/(.*)",
+      "source": "/api/((?!index$|index/).*)",
       "destination": "/api/index?__vercel_path=$1"
     },
     {

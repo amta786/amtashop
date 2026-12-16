@@ -8,7 +8,7 @@ import { useApp } from '../context/AppContext';
 import { Product, Address, Coupon, Order } from '../types';
 import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft, Cpu, Zap, Sparkles, Plus, QrCode, Smartphone, CheckCircle2, AlertCircle, Info, Copy, Check } from 'lucide-react';
 import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '../services/googleSheets.service';
-import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
+import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe, formatHttpStatus } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 import { findFallbackProductById } from '../data/fallbackCatalog';
 import { cacheOrderRecord } from '../data/fallbackOrders';
@@ -535,7 +535,7 @@ export const CheckoutModal: React.FC = () => {
             apiErr.isFatalApiError = true;
             throw apiErr;
           } else {
-            lastCreateError = data?.message || `Checkout API error (HTTP ${createRes.status}). Order was not saved to PostgreSQL.`;
+            lastCreateError = data?.message || `Checkout API error (${formatHttpStatus(createRes)}). Order was not saved to PostgreSQL.`;
           }
           if (createAttempt < 2) {
             await new Promise(resolve => setTimeout(resolve, 400));

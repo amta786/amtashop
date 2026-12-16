@@ -9,7 +9,13 @@ import path from 'path';
 
 const BUNDLED_MEDIA_DIR = path.join(process.cwd(), 'datasheet', 'media');
 const TMP_MEDIA_DIR = path.join('/tmp', 'datasheet', 'media');
-let writableMediaDir = process.env.VERCEL ? TMP_MEDIA_DIR : BUNDLED_MEDIA_DIR;
+const isServerlessMediaEnv = Boolean(
+  process.env.VERCEL ||
+    process.env.VERCEL_ENV ||
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    (globalThis as any).__APEX_SERVERLESS__
+);
+let writableMediaDir = isServerlessMediaEnv ? TMP_MEDIA_DIR : BUNDLED_MEDIA_DIR;
 
 function isConfiguredValue(val: string | undefined): val is string {
   if (!val) return false;

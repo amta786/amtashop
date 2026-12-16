@@ -11,7 +11,7 @@ import { SellerLocationMarketing } from './SellerLocationMarketing';
 import { SellerLiveStudio } from './SellerLiveStudio';
 import { S3ImageUploader } from './S3ImageUploader';
 import { BulkProductImportModal } from './BulkProductImportModal';
-import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe } from '../utils/safeJson';
+import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe, formatHttpStatus } from '../utils/safeJson';
 import { normalizeSellerId } from '../utils/seller';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 import { getCachedCatalogProducts } from '../data/fallbackCatalog';
@@ -402,7 +402,7 @@ export const SellerDashboard: React.FC = () => {
           }, 600);
         }
       } else {
-        const statusHint = res ? `Server returned ${res.status}` : 'Network error';
+        const statusHint = res ? `Server returned ${formatHttpStatus(res)}` : 'Network error';
         setSubmitError(
           data?.message ||
           data?.error ||

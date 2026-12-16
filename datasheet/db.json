@@ -813,6 +813,58 @@
       "loyaltyTier": "Bronze"
     },
     {
+      "id": "user_seller",
+      "name": "AWF Merchant Co.",
+      "email": "seller@ecommerce.com",
+      "password": "seller123",
+      "role": "seller",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
+      "phone": "+1 (555) 041-9988",
+      "addresses": [
+        {
+          "id": "addr_seller_wh",
+          "name": "East Coast Distribution Center",
+          "street": "450 Logistics Blvd",
+          "city": "Newark",
+          "state": "NJ",
+          "postalCode": "07101",
+          "country": "United States",
+          "phone": "+1 (555) 041-9988",
+          "type": "shipping"
+        }
+      ],
+      "createdAt": "2026-07-11T05:43:15.721Z",
+      "totalSpent": 136,
+      "totalEarned": 2725.5499999999993,
+      "loyaltyTier": "Silver"
+    },
+    {
+      "id": "user_ik9e89g68",
+      "name": "amar",
+      "email": "customer565757@ecommerce.com",
+      "password": "customer123",
+      "role": "customer",
+      "avatar": "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
+      "addresses": [],
+      "createdAt": "2026-12-16T08:08:29.596Z",
+      "totalSpent": 0,
+      "totalEarned": 0,
+      "loyaltyTier": "Bronze"
+    },
+    {
+      "id": "user_0vjm2binq",
+      "name": "amar565",
+      "email": "customer5657574@ecommerce.com",
+      "password": "customer123",
+      "role": "customer",
+      "avatar": "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
+      "addresses": [],
+      "createdAt": "2026-12-16T08:10:48.519Z",
+      "totalSpent": 0,
+      "totalEarned": 0,
+      "loyaltyTier": "Bronze"
+    },
+    {
       "id": "user_1l9efv8jq",
       "name": "vtch",
       "email": "customer123@ecommerce.com",
@@ -837,32 +889,6 @@
       "totalSpent": 0,
       "totalEarned": 0,
       "loyaltyTier": "Bronze"
-    },
-    {
-      "id": "user_seller",
-      "name": "AWF Merchant Co.",
-      "email": "seller@ecommerce.com",
-      "password": "seller123",
-      "role": "seller",
-      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60",
-      "phone": "+1 (555) 041-9988",
-      "addresses": [
-        {
-          "id": "addr_seller_wh",
-          "name": "East Coast Distribution Center",
-          "street": "450 Logistics Blvd",
-          "city": "Newark",
-          "state": "NJ",
-          "postalCode": "07101",
-          "country": "United States",
-          "phone": "+1 (555) 041-9988",
-          "type": "shipping"
-        }
-      ],
-      "createdAt": "2026-07-11T05:43:15.721Z",
-      "totalSpent": 136,
-      "totalEarned": 2562.359999999999,
-      "loyaltyTier": "Silver"
     }
   ],
   "orders": [

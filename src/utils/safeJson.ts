@@ -29,6 +29,11 @@ export async function parseJsonOrNull<T = any>(res: Response): Promise<T | null>
   return parseJsonSafe<T | null>(res, null);
 }
 
+export function formatHttpStatus(res: Response): string {
+  const vercelError = res.headers.get('x-vercel-error')?.trim();
+  return vercelError ? `HTTP ${res.status} — ${vercelError}` : `HTTP ${res.status}`;
+}
+
 export async function parseJsonOrThrow<T = any>(
   res: Response,
   fallbackMessage = 'Server returned an invalid response'
@@ -36,11 +41,11 @@ export async function parseJsonOrThrow<T = any>(
   const text = await res.text();
   const trimmed = text.trim();
   if (!trimmed || trimmed.startsWith('<')) {
-    throw new Error(`${fallbackMessage} (HTTP ${res.status})`);
+    throw new Error(`${fallbackMessage} (${formatHttpStatus(res)})`);
   }
   try {
     return JSON.parse(trimmed) as T;
   } catch {
-    throw new Error(`${fallbackMessage} (HTTP ${res.status})`);
+    throw new Error(`${fallbackMessage} (${formatHttpStatus(res)})`);
   }
 }

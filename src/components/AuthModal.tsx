@@ -7,7 +7,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { X, Mail, Lock, Phone, User as UserIcon, Shield, Chrome, ArrowRight, CheckCircle2, Cpu, Zap, Sparkles } from 'lucide-react';
 import { googleSignIn } from '../services/googleSheets.service';
-import { parseJsonOrNull } from '../utils/safeJson';
+import { parseJsonOrNull, formatHttpStatus } from '../utils/safeJson';
 import { cacheAuthUser } from '../data/fallbackAuth';
 
 interface AuthModalProps {
@@ -77,7 +77,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       }
 
       throw new Error(data?.message || (res.status >= 500 || res.status === 404
-        ? `Authentication service error (HTTP ${res.status}).`
+        ? `Authentication service error (${formatHttpStatus(res)}).`
         : 'Invalid email or password'));
     } catch (err: any) {
       setError(err.message || 'Invalid email or password');
@@ -101,7 +101,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         return;
       }
 
-      throw new Error(data?.message || `Registration failed (HTTP ${res.status}). Account could not be saved to PostgreSQL.`);
+      throw new Error(data?.message || `Registration failed (${formatHttpStatus(res)}). Account could not be saved to PostgreSQL.`);
     } catch (err: any) {
       setError(err.message || 'Registration failed');
     } finally {
@@ -135,7 +135,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         onClose();
         return;
       }
-      throw new Error(data?.message || `Google sign-in server sync failed (HTTP ${res.status}).`);
+      throw new Error(data?.message || `Google sign-in server sync failed (${formatHttpStatus(res)}).`);
     } catch (err: any) {
       setError(err.message || 'Google sign-in failed');
     } finally {
@@ -157,7 +157,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
       const data = await parseJsonOrNull<any>(res);
       if (!res.ok) {
-        throw new Error(data?.message || `OTP request failed (HTTP ${res.status})`);
+        throw new Error(data?.message || `OTP request failed (${formatHttpStatus(res)})`);
       }
       setOtpSent(true);
       setSuccessMsg(data?.message || 'OTP sent (Simulated OTP: 123456)');
@@ -183,7 +183,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         return;
       }
 
-      throw new Error(data?.message || `OTP verification failed (HTTP ${res.status}). Account could not be saved to PostgreSQL.`);
+      throw new Error(data?.message || `OTP verification failed (${formatHttpStatus(res)}). Account could not be saved to PostgreSQL.`);
     } catch (err: any) {
       setError(err.message || 'OTP verification failed');
     } finally {

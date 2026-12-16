@@ -15,8 +15,16 @@ const BUNDLED_DB_FILE = path.join(BUNDLED_DB_DIR, 'db.json');
 const TMP_DB_DIR = path.join('/tmp', 'datasheet');
 const TMP_DB_FILE = path.join(TMP_DB_DIR, 'db.json');
 
-let writableDbDir = process.env.VERCEL ? TMP_DB_DIR : BUNDLED_DB_DIR;
-let writableDbFile = process.env.VERCEL ? TMP_DB_FILE : BUNDLED_DB_FILE;
+const isServerlessRuntime = () =>
+  Boolean(
+    process.env.VERCEL ||
+      process.env.VERCEL_ENV ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      (globalThis as any).__APEX_SERVERLESS__
+  );
+
+let writableDbDir = isServerlessRuntime() ? TMP_DB_DIR : BUNDLED_DB_DIR;
+let writableDbFile = isServerlessRuntime() ? TMP_DB_FILE : BUNDLED_DB_FILE;
 
 // Initial seed data
 const initialCategories: Category[] = [
@@ -520,7 +528,7 @@ export class DatasheetService {
       product_media: [],
     });
 
-    const candidateFiles = process.env.VERCEL
+    const candidateFiles = isServerlessRuntime()
       ? [TMP_DB_FILE, BUNDLED_DB_FILE]
       : [BUNDLED_DB_FILE, TMP_DB_FILE];
 
@@ -2053,7 +2061,7 @@ export class DatasheetService {
 
   private static save() {
     if (!this.db) return;
-    const payload = JSON.stringify(this.db, null, 2);
+    const payload = isServerlessRuntime() ? JSON.stringify(this.db) : JSON.stringify(this.db, null, 2);
     try {
       if (!fs.existsSync(writableDbDir)) {
         fs.mkdirSync(writableDbDir, { recursive: true });

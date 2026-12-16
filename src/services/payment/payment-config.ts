@@ -9,10 +9,18 @@ let envInitialized = false;
 
 function ensureEnvLoaded(): void {
   if (!envInitialized && typeof process !== 'undefined') {
-    try {
-      dotenv.config({ override: false });
-    } catch {
-      // Runtime environment variables may already be injected without a .env file
+    const isServerless = Boolean(
+      process.env.VERCEL ||
+        process.env.VERCEL_ENV ||
+        process.env.AWS_LAMBDA_FUNCTION_NAME ||
+        (globalThis as any).__APEX_SERVERLESS__
+    );
+    if (!isServerless) {
+      try {
+        dotenv.config({ override: false, quiet: true });
+      } catch {
+        // Runtime environment variables may already be injected without a .env file
+      }
     }
     envInitialized = true;
   }

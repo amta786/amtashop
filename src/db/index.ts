@@ -28,7 +28,19 @@ const cleanDatabaseUrlInput = (val?: string): string => {
 
 import dotenv from 'dotenv';
 import dns from 'dns/promises';
-dotenv.config({ override: !process.env.VERCEL });
+
+const isServerlessEnv = (): boolean =>
+  Boolean(
+    process.env.VERCEL ||
+      process.env.VERCEL_ENV ||
+      process.env.VERCEL_URL ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      (globalThis as any).__APEX_SERVERLESS__
+  );
+
+if (!isServerlessEnv()) {
+  dotenv.config({ override: true, quiet: true });
+}
 
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pkg from 'pg';
@@ -171,7 +183,8 @@ export const initPools = () => {
       ? 5432
       : (systemSqlPort ? parseInt(systemSqlPort, 10) : 5432);
 
-    const connTimeout = process.env.VERCEL ? 10000 : 15000;
+    const serverless = isServerlessEnv();
+    const connTimeout = serverless ? 10000 : 15000;
     backupPool = new Pool({
       host: systemSqlHost,
       user: systemSqlUser,
@@ -180,9 +193,9 @@ export const initPools = () => {
       port,
       ssl: backupSsl ? { rejectUnauthorized: false } : false,
       connectionTimeoutMillis: connTimeout,
-      idleTimeoutMillis: process.env.VERCEL ? 5000 : 20000,
-      max: process.env.VERCEL ? 3 : 10,
-      ...(process.env.VERCEL ? { allowExitOnIdle: true } : {}),
+      idleTimeoutMillis: serverless ? 5000 : 20000,
+      max: serverless ? 3 : 10,
+      ...(serverless ? { allowExitOnIdle: true } : {}),
     });
 
     backupPool.on('error', (err: any) => {
@@ -292,10 +305,11 @@ export const initPools = () => {
       (!isLocalHost && Boolean(customHost)));
 
   const hasPrimary = Boolean(
-    backupPool
-      ? (!isInvalidHost && customHost !== systemSqlHost) ||
-          (!isInvalidHost && dbName !== systemSqlDbName && Boolean(dbName))
-      : !isInvalidHost
+    !isInvalidHost &&
+      (databaseUrl !== '' ||
+        !backupPool ||
+        customHost !== systemSqlHost ||
+        (dbName !== systemSqlDbName && Boolean(dbName)))
   );
 
   const isPlaceholderPassword =
@@ -321,8 +335,9 @@ export const initPools = () => {
       isPrimaryConfigured: true,
     };
 
+    const serverless = isServerlessEnv();
     const isNeonHost = customHost.includes('neon.tech');
-    const primaryConnTimeout = isNeonHost ? 20000 : (process.env.VERCEL ? 12000 : 15000);
+    const primaryConnTimeout = isNeonHost ? 20000 : (serverless ? 12000 : 15000);
     primaryPool = new Pool({
       host: customHost,
       user: dbUser,
@@ -331,9 +346,9 @@ export const initPools = () => {
       port: dbPort,
       ssl: useSsl ? { rejectUnauthorized: false } : false,
       connectionTimeoutMillis: primaryConnTimeout,
-      idleTimeoutMillis: process.env.VERCEL ? 5000 : 20000,
-      max: process.env.VERCEL ? 3 : 10,
-      ...(process.env.VERCEL ? { allowExitOnIdle: true } : {}),
+      idleTimeoutMillis: serverless ? 5000 : 20000,
+      max: serverless ? 3 : 10,
+      ...(serverless ? { allowExitOnIdle: true } : {}),
     });
 
     primaryPool.on('error', (err: any) => {

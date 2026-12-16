@@ -3,9 +3,44 @@ import { createExpressApp } from '../server';
 
 let cachedAppPromise: Promise<any> | null = null;
 
+function sanitizeErrorMessage(input: unknown): string {
+  const raw = String(input || 'Serverless API error');
+  return raw
+    .replace(/postgres(?:ql)?:\/\/[^\s'"`]+/gi, 'postgresql://[redacted]')
+    .replace(/\bnpg_[A-Za-z0-9_-]+/g, '[redacted]')
+    .replace(/(password|passwd|pwd|secret|token|apikey|api_key)\s*[:=]\s*[^\s,;'"`&]+/gi, '$1=[redacted]')
+    .slice(0, 500);
+}
+
+function stripVercelHelperOverrides(req: any, res: any) {
+  for (const prop of ['query']) {
+    if (Object.prototype.hasOwnProperty.call(req, prop)) {
+      try {
+        delete req[prop];
+      } catch {
+        // Ignore non-configurable property
+      }
+    }
+  }
+  for (const prop of ['status', 'send', 'json', 'redirect']) {
+    if (Object.prototype.hasOwnProperty.call(res, prop)) {
+      try {
+        delete res[prop];
+      } catch {
+        // Ignore non-configurable property
+      }
+    }
+  }
+}
+
 async function getExpressApp() {
   if (!cachedAppPromise) {
-    cachedAppPromise = createExpressApp({ attachVite: false }).then(({ app }) => app);
+    cachedAppPromise = createExpressApp({ attachVite: false })
+      .then(({ app }) => app)
+      .catch((err) => {
+        cachedAppPromise = null;
+        throw err;
+      });
   }
   return cachedAppPromise;
 }
@@ -100,7 +135,7 @@ function setReqBodySafely(req: any, value: any) {
 async function handler(req: IncomingMessage & { body?: any; _body?: boolean }, res: ServerResponse) {
   try {
     normalizeVercelRequestUrl(req);
-    if (req.url === '/' || req.url === '') {
+    if (req.url === '/' || req.url === '' || req.url === '/api/index') {
       setReqUrlSafely(req, '/api');
     }
 
@@ -155,6 +190,7 @@ async function handler(req: IncomingMessage & { body?: any; _body?: boolean }, r
     }
 
     const app = await getExpressApp();
+    stripVercelHelperOverrides(req, res);
     await new Promise<void>((resolve) => {
       if (res.writableEnded) {
         resolve();
@@ -171,10 +207,15 @@ async function handler(req: IncomingMessage & { body?: any; _body?: boolean }, r
     });
   } catch (err: any) {
     console.error('[Vercel API Handler] Initialization or request error:', err);
-    if (!res.headersSent) {
+    if (!res.headersSent && !res.writableEnded) {
       res.statusCode = 500;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ message: err?.message || 'Serverless API error' }));
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(
+        JSON.stringify({
+          error: err?.name || 'ServerlessApiError',
+          message: sanitizeErrorMessage(err?.message || err),
+        })
+      );
     }
   }
 }

@@ -3,9 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import 'dotenv/config';
 import dotenv from 'dotenv';
-dotenv.config({ override: !process.env.VERCEL });
+
+declare const __APEX_SERVERLESS_BUNDLE__: boolean | undefined;
+
+const isServerlessRuntime = (): boolean =>
+  Boolean(
+    (typeof __APEX_SERVERLESS_BUNDLE__ !== 'undefined' && __APEX_SERVERLESS_BUNDLE__) ||
+      process.env.VERCEL ||
+      process.env.VERCEL_ENV ||
+      process.env.VERCEL_URL ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      (globalThis as any).__APEX_SERVERLESS__
+  );
+
+if (!isServerlessRuntime()) {
+  dotenv.config({ override: true, quiet: true });
+}
 import http from 'http';
 import fs from 'fs';
 import crypto from 'crypto';
@@ -32,7 +46,7 @@ PaymentService.registerGateway('paypal', new PaypalGateway());
 
 const shouldFailOnDbWriteError = (writeStatus: { synced: boolean; error: string | null }, dbMeta: ReturnType<typeof getActiveDatabaseInfo>): boolean => {
   if (!writeStatus.synced) {
-    return Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production' || dbMeta.isPrimaryConfigured);
+    return Boolean(isServerlessRuntime() || process.env.NODE_ENV === 'production' || dbMeta.isPrimaryConfigured);
   }
   if (dbMeta.isPrimaryConfigured && dbMeta.activeTarget !== 'primary') {
     return true;
@@ -42,7 +56,7 @@ const shouldFailOnDbWriteError = (writeStatus: { synced: boolean; error: string 
 
 const formatDbSyncFailureHint = (writeStatus: { synced: boolean; error: string | null }, dbMeta: ReturnType<typeof getActiveDatabaseInfo>): string => {
   if (!dbMeta.isPrimaryConfigured) {
-    return process.env.VERCEL
+    return isServerlessRuntime()
       ? 'Set DATABASE_URL (or POSTGRES_URL) in Vercel Project Settings > Environment Variables and redeploy.'
       : (writeStatus.error || 'PostgreSQL database is not configured in production environment variables.');
   }
@@ -141,7 +155,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   // Synchronize with PostgreSQL database asynchronously on startup (on long-lived servers)
-  if (!process.env.VERCEL) {
+  if (!isServerlessRuntime()) {
     DatasheetService.syncFromPostgreSQL()
       .then(() => syncAllProductsMediaAsync())
       .catch((err) => {
@@ -150,6 +164,14 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   }
 
   // --- API ROUTES ---
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      runtime: isServerlessRuntime() ? 'serverless' : 'server',
+      node: process.version,
+    });
+  });
 
   // Database Health & Status Endpoint
   app.get('/api/db/status', async (req, res) => {
@@ -191,7 +213,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         isPrimaryFailed: dbMeta.isPrimaryFailed,
         lastPrimaryError: dbMeta.lastPrimaryError,
         runtimeEnvHint: !dbMeta.isPrimaryConfigured
-          ? (process.env.VERCEL
+          ? (isServerlessRuntime()
               ? 'External PostgreSQL env var (DATABASE_URL or POSTGRES_URL) is not set in Vercel Project Settings > Environment Variables, or deployment needs a Redeploy after saving it.'
               : 'External PostgreSQL/Supabase env vars (DATABASE_URL or SUPABASE_URL + SUPABASE_DB_PASSWORD) are not set in runtime Secrets/Environment Variables (.env.example is not loaded at runtime).')
           : null,
@@ -211,7 +233,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         isPrimaryConfigured: dbMeta.isPrimaryConfigured,
         lastPrimaryError: dbMeta.lastPrimaryError,
         runtimeEnvHint: !dbMeta.isPrimaryConfigured
-          ? (process.env.VERCEL
+          ? (isServerlessRuntime()
               ? 'External PostgreSQL env var (DATABASE_URL or POSTGRES_URL) is not set in Vercel Project Settings > Environment Variables, or deployment needs a Redeploy after saving it.'
               : 'External PostgreSQL/Supabase env vars (DATABASE_URL or SUPABASE_URL + SUPABASE_DB_PASSWORD) are not set in runtime Secrets/Environment Variables (.env.example is not loaded at runtime).')
           : null,
@@ -4233,7 +4255,9 @@ Provide strict JSON response:
     emailLogs: RecordingEmailLog[];
   }
 
-  const TEMP_RECORDINGS_DIR = path.resolve(process.cwd(), 'datasheet', 'temp-recordings');
+  const TEMP_RECORDINGS_DIR = isServerlessRuntime()
+    ? path.join('/tmp', 'datasheet', 'temp-recordings')
+    : path.resolve(process.cwd(), 'datasheet', 'temp-recordings');
   const TEMP_RECORDINGS_INDEX_PATH = path.resolve(TEMP_RECORDINGS_DIR, 'recordings-index.json');
   const RECORDING_SHARE_SECRET = process.env.RECORDING_SHARE_SECRET || crypto.randomBytes(32).toString('hex');
 
@@ -4304,7 +4328,9 @@ Provide strict JSON response:
   };
 
   cleanupExpiredRecordings();
-  setInterval(cleanupExpiredRecordings, 60 * 1000).unref();
+  if (!isServerlessRuntime()) {
+    setInterval(cleanupExpiredRecordings, 60 * 1000).unref();
+  }
 
   const createRecordingShareToken = (recording: VideoCallRecordingRecord): string => {
     const exp = new Date(recording.expiresAt).getTime();
@@ -5281,21 +5307,23 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
 
   // --- VITE MIDDLEWARE SETUP ---
 
-  const shouldAttachVite = options.attachVite ?? (process.env.NODE_ENV !== 'production' && !process.env.VERCEL);
-  if (shouldAttachVite && !process.env.VERCEL) {
-    const vitePkg = 'vite';
-    const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else if (!process.env.VERCEL) {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+  if (typeof __APEX_SERVERLESS_BUNDLE__ === 'undefined' || !__APEX_SERVERLESS_BUNDLE__) {
+    const shouldAttachVite = options.attachVite ?? (process.env.NODE_ENV !== 'production' && !isServerlessRuntime());
+    if (shouldAttachVite && !isServerlessRuntime()) {
+      const vitePkg = 'vite';
+      const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else if (!isServerlessRuntime()) {
+      const distPath = path.join(process.cwd(), 'dist');
+      app.use(express.static(distPath));
+      app.get('*', (req, res) => {
+        res.sendFile(path.join(distPath, 'index.html'));
+      });
+    }
   }
 
   const attachWebSockets = (httpServer: http.Server) => {
@@ -5659,7 +5687,7 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
 
 async function startServer() {
   const { app, PORT, attachWebSockets } = await createExpressApp({
-    attachVite: process.env.NODE_ENV !== 'production' && !process.env.VERCEL
+    attachVite: process.env.NODE_ENV !== 'production' && !isServerlessRuntime()
   });
 
   const httpServer = http.createServer(app);
@@ -5670,7 +5698,7 @@ async function startServer() {
   });
 }
 
-if (!process.env.VERCEL) {
+if (!isServerlessRuntime()) {
   startServer();
 }
 
