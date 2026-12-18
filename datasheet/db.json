@@ -434,48 +434,6 @@
       "createdAt": "2026-07-14T02:18:59.954Z"
     },
     {
-      "id": "prod_uq0iq5a7u",
-      "name": "hyyygygyg",
-      "description": "my kids kid kid kid",
-      "images": [
-        "/api/media/file/med_1796959663758_3ae5n"
-      ],
-      "price": 12,
-      "discount": 0,
-      "category": "Electronics",
-      "brand": "hygygyg",
-      "sku": "APX-441",
-      "stock": 10,
-      "rating": 4.5,
-      "reviewsCount": 0,
-      "tags": [
-        "electronics",
-        "hygygyg"
-      ],
-      "specifications": {
-        "Origin": "Imported",
-        "Model SKU": "APX-441",
-        "Brand Manufacturer": "hygygyg"
-      },
-      "variants": [
-        {
-          "name": "Model Options",
-          "options": [
-            "Standard Edition"
-          ]
-        }
-      ],
-      "shippingInfo": {
-        "weight": 0.5,
-        "dimensions": "15 x 15 x 15 cm",
-        "estimatedDays": "3-5 Business Days",
-        "returnPolicy": "30-day default seller warranty.",
-        "cost": 0
-      },
-      "sellerId": "user_seller",
-      "createdAt": "2026-12-11T03:28:13.064Z"
-    },
-    {
       "id": "prod_mech_keyboard",
       "name": "AWFType Pro Mechanical Keyboard",
       "description": "Hot-swappable mechanical gaming keyboard featuring premium linear red switches, double-shot PBT keycaps, customized acoustic foam padding, and per-key customizable RGB backlighting.",
@@ -623,7 +581,7 @@
       "category": "Electronics",
       "brand": "SonicWave",
       "sku": "SW-ANC-09X",
-      "stock": 42,
+      "stock": 41,
       "rating": 4.8,
       "reviewsCount": 3,
       "tags": [
@@ -660,6 +618,48 @@
       "sellerId": "user_seller",
       "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
       "createdAt": "2026-07-14T02:18:59.937Z"
+    },
+    {
+      "id": "prod_uq0iq5a7u",
+      "name": "hyyygygyg",
+      "description": "my kids kid kid kid",
+      "images": [
+        "/api/media/file/med_1796959663758_3ae5n"
+      ],
+      "price": 12,
+      "discount": 0,
+      "category": "Electronics",
+      "brand": "hygygyg",
+      "sku": "APX-441",
+      "stock": 10,
+      "rating": 4.5,
+      "reviewsCount": 0,
+      "tags": [
+        "electronics",
+        "hygygyg"
+      ],
+      "specifications": {
+        "Origin": "Imported",
+        "Model SKU": "APX-441",
+        "Brand Manufacturer": "hygygyg"
+      },
+      "variants": [
+        {
+          "name": "Model Options",
+          "options": [
+            "Standard Edition"
+          ]
+        }
+      ],
+      "shippingInfo": {
+        "weight": 0.5,
+        "dimensions": "15 x 15 x 15 cm",
+        "estimatedDays": "3-5 Business Days",
+        "returnPolicy": "30-day default seller warranty.",
+        "cost": 0
+      },
+      "sellerId": "user_seller",
+      "createdAt": "2026-12-11T03:28:13.064Z"
     }
   ],
   "categories": [
@@ -835,7 +835,7 @@
       ],
       "createdAt": "2026-07-11T05:43:15.721Z",
       "totalSpent": 136,
-      "totalEarned": 2725.5499999999993,
+      "totalEarned": 2900.2599999999993,
       "loyaltyTier": "Silver"
     },
     {
@@ -889,6 +889,19 @@
       "totalSpent": 0,
       "totalEarned": 0,
       "loyaltyTier": "Bronze"
+    },
+    {
+      "id": "user_zp9nm38zs",
+      "name": "allah",
+      "email": "customerbest@ecommerce.com",
+      "password": "customer123",
+      "role": "customer",
+      "avatar": "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
+      "addresses": [],
+      "createdAt": "2026-12-16T15:27:26.770Z",
+      "totalSpent": 169.99,
+      "totalEarned": 0,
+      "loyaltyTier": "Silver"
     }
   ],
   "orders": [
@@ -2525,6 +2538,78 @@
         }
       ],
       "createdAt": "2026-12-12T08:11:53.812Z"
+    },
+    {
+      "id": "orde_o8eyau7lk",
+      "userId": "user_zp9nm38zs",
+      "currency": "USD",
+      "items": [
+        {
+          "productId": "prod_anc_headphones",
+          "name": "SonicWave Elite ANC Headphones",
+          "price": 169.9915,
+          "quantity": 1,
+          "variant": {
+            "Color": "Matte Black"
+          },
+          "image": "/images/anc-headphones.jpg"
+        }
+      ],
+      "shippingAddress": {
+        "id": "",
+        "name": "allah",
+        "street": "8798787",
+        "city": "ghghgh",
+        "state": "yuiyuy",
+        "postalCode": "8786",
+        "country": "United States",
+        "phone": "677757565",
+        "type": "shipping"
+      },
+      "billingAddress": {
+        "id": "",
+        "name": "allah",
+        "street": "8798787",
+        "city": "ghghgh",
+        "state": "yuiyuy",
+        "postalCode": "8786",
+        "country": "United States",
+        "phone": "677757565",
+        "type": "shipping"
+      },
+      "paymentMethod": "Razorpay UPI/Card",
+      "paymentStatus": "paid",
+      "orderStatus": "processing",
+      "couponApplied": null,
+      "discountAmount": 0,
+      "taxAmount": 14.4492775,
+      "shippingCost": 0,
+      "totalAmount": 184.4407775,
+      "stockDeducted": true,
+      "gatewayOrderId": "order_mock_f0t64agaq0m",
+      "paymentMode": "sandbox",
+      "transactionId": "order_mock_f0t64agaq0m",
+      "shippingCarrier": "usps",
+      "shippingService": "ground_advantage",
+      "shippingLabelUrl": null,
+      "shippingTrackUrl": "https://ship.envia.com/tracking?tracking=ENV-USP-94331216",
+      "enviaShipmentId": "env_ship_doihhzbb",
+      "trackingNumber": "ENV-USP-94331216",
+      "trackingCarrier": "USPS (Envia)",
+      "trackingHistory": [
+        {
+          "status": "Payment Verified",
+          "date": "2026-12-16T16:03:05.626Z",
+          "description": "Payment successfully captured. Envia shipment #ENV-USP-94331216 prepared (USPS (Envia)).",
+          "trackUrl": "https://ship.envia.com/tracking?tracking=ENV-USP-94331216"
+        },
+        {
+          "status": "Processing",
+          "date": "2026-12-16T16:03:05.236Z",
+          "description": "Order created, item stock deducted and awaiting payment verification."
+        }
+      ],
+      "createdAt": "2026-12-16T16:03:05.236Z"
     }
   ],
   "coupons": [
@@ -2909,6 +2994,25 @@
     }
   ],
   "payments": [
+    {
+      "id": "pay_orde_o8eyau7lk_anc_headphones",
+      "orderId": "orde_o8eyau7lk",
+      "buyerId": "user_zp9nm38zs",
+      "sellerId": "user_seller",
+      "amount": 169.99,
+      "commissionRate": 4,
+      "buyerCashback": 3.4,
+      "status": "completed",
+      "gateway": "razorpay",
+      "paymentMethod": "Razorpay UPI/Card",
+      "gatewayOrderId": "order_mock_f0t64agaq0m",
+      "transactionId": "order_mock_f0t64agaq0m",
+      "currency": "USD",
+      "paymentMode": "sandbox",
+      "failureReason": null,
+      "createdAt": "2026-12-16T16:03:05.296Z",
+      "updatedAt": "2026-12-16T16:03:05.704Z"
+    },
     {
       "id": "pay_orde_54fiwlg5h_6ejdl2ihl",
       "orderId": "orde_54fiwlg5h",

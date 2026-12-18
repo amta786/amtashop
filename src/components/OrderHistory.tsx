@@ -655,15 +655,17 @@ export const OrderHistory: React.FC = () => {
                       </button>
                     )}
 
-                    <button
-                      onClick={() => handleSimulateBackendUpdate(ord.id)}
-                      disabled={simulatingId === ord.id}
-                      title="Test live backend order status change trigger"
-                      className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer disabled:opacity-50"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${simulatingId === ord.id ? 'animate-spin' : ''}`} />
-                      <span>Simulate Update</span>
-                    </button>
+                    {(user?.role === 'seller' || user?.role === 'admin') && (
+                      <button
+                        onClick={() => handleSimulateBackendUpdate(ord.id)}
+                        disabled={simulatingId === ord.id}
+                        title="Test live backend order status change trigger"
+                        className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${simulatingId === ord.id ? 'animate-spin' : ''}`} />
+                        <span>Simulate Update</span>
+                      </button>
+                    )}
 
                     <button
                       onClick={() => setSelectedInvoiceOrder(ord)}
