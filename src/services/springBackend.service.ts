@@ -362,4 +362,183 @@ export const SpringBackendService = {
     const { data } = await springRequest<any>('PUT', `/api/v1/payments/${encodeURIComponent(id)}`, payload);
     return data;
   },
+
+  // --- Centralized Shipping & Courier Microservice Endpoints ---
+
+  async checkPincode(payload: {
+    pincode: string;
+    pickupPincode?: string;
+    paymentMethod?: string;
+    weightKg?: number;
+  }): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/shipping/check-pincode', payload);
+    return data;
+  },
+
+  async getServiceability(pincode: string, params?: { pickupPincode?: string; weightKg?: number; paymentMethod?: string }): Promise<any> {
+    const qs = new URLSearchParams();
+    if (params?.pickupPincode) qs.set('pickupPincode', params.pickupPincode);
+    if (params?.weightKg !== undefined) qs.set('weightKg', String(params.weightKg));
+    if (params?.paymentMethod) qs.set('paymentMethod', params.paymentMethod);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const { data } = await springRequest<any>('GET', `/api/shipping/serviceability/${encodeURIComponent(pincode)}${suffix}`);
+    return data;
+  },
+
+  async calculateShipping(payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/shipping/calculate', payload);
+    return data;
+  },
+
+  async estimateShipping(params: Record<string, string | number | undefined>): Promise<any> {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && String(v).trim() !== '') {
+        qs.set(k, String(v));
+      }
+    }
+    const { data } = await springRequest<any>('GET', `/api/shipping/estimate?${qs.toString()}`);
+    return data;
+  },
+
+  async getShippingMethods(): Promise<any[]> {
+    const { data } = await springRequest<any[]>('GET', '/api/shipping/methods');
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getShippingWarehouses(): Promise<any[]> {
+    const { data } = await springRequest<any[]>('GET', '/api/shipping/warehouses');
+    return Array.isArray(data) ? data : [];
+  },
+
+  async createShipment(payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/shipments/create', payload);
+    return data;
+  },
+
+  async listShipments(orderId?: string): Promise<any[]> {
+    const suffix = orderId ? `?orderId=${encodeURIComponent(orderId)}` : '';
+    const { data } = await springRequest<any[]>('GET', `/api/shipments${suffix}`);
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getShipment(shipmentId: string): Promise<any> {
+    const { data } = await springRequest<any>('GET', `/api/shipments/${encodeURIComponent(shipmentId)}`);
+    return data;
+  },
+
+  async getShipmentTracking(shipmentId: string): Promise<any> {
+    const { data } = await springRequest<any>('GET', `/api/shipments/${encodeURIComponent(shipmentId)}/tracking`);
+    return data;
+  },
+
+  async scheduleShipmentPickup(shipmentId: string, pickupWindow?: string): Promise<any> {
+    const { data } = await springRequest<any>('POST', `/api/shipments/${encodeURIComponent(shipmentId)}/schedule-pickup`, { pickupWindow });
+    return data;
+  },
+
+  async cancelShipment(shipmentId: string, reason?: string): Promise<any> {
+    const { data } = await springRequest<any>('POST', `/api/shipments/${encodeURIComponent(shipmentId)}/cancel`, { reason });
+    return data;
+  },
+
+  async recordShipmentNdr(shipmentId: string, payload: { reason: string; action?: string; notes?: string }): Promise<any> {
+    const { data } = await springRequest<any>('POST', `/api/shipments/${encodeURIComponent(shipmentId)}/ndr`, payload);
+    return data;
+  },
+
+  async requestReversePickup(shipmentId: string, payload: { reason: string; pickupPincode?: string; returnWarehouseId?: string }): Promise<any> {
+    const { data } = await springRequest<any>('POST', `/api/shipments/${encodeURIComponent(shipmentId)}/reverse-pickup`, payload);
+    return data;
+  },
+
+  async adminGetShippingAnalytics(): Promise<any> {
+    const { data } = await springRequest<any>('GET', '/api/admin/shipping/analytics');
+    return data;
+  },
+
+  async adminListShippingRates(): Promise<any[]> {
+    const { data } = await springRequest<any[]>('GET', '/api/admin/shipping/rates');
+    return Array.isArray(data) ? data : [];
+  },
+
+  async adminCreateShippingRate(payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/admin/shipping/rates', payload);
+    return data;
+  },
+
+  async adminUpdateShippingRate(id: string, payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('PUT', `/api/admin/shipping/rates/${encodeURIComponent(id)}`, payload);
+    return data;
+  },
+
+  async adminBulkUpdateShippingRates(payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/admin/shipping/rates/bulk-update', payload);
+    return data;
+  },
+
+  async adminListShippingZones(): Promise<any[]> {
+    const { data } = await springRequest<any[]>('GET', '/api/admin/shipping/zones');
+    return Array.isArray(data) ? data : [];
+  },
+
+  async adminUpsertShippingZone(payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/admin/shipping/zones', payload);
+    return data;
+  },
+
+  async adminListPincodes(): Promise<any[]> {
+    const { data } = await springRequest<any[]>('GET', '/api/admin/shipping/pincodes');
+    return Array.isArray(data) ? data : [];
+  },
+
+  async adminImportPincodes(payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/admin/shipping/pincodes/import', payload);
+    return data;
+  },
+
+  async adminListWeightSlabs(): Promise<any[]> {
+    const { data } = await springRequest<any[]>('GET', '/api/admin/shipping/weight-slabs');
+    return Array.isArray(data) ? data : [];
+  },
+
+  async adminCreateWeightSlab(payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/admin/shipping/weight-slabs', payload);
+    return data;
+  },
+
+  async adminListShippingRules(): Promise<any[]> {
+    const { data } = await springRequest<any[]>('GET', '/api/admin/shipping/rules');
+    return Array.isArray(data) ? data : [];
+  },
+
+  async adminCreateShippingRule(payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/admin/shipping/rules', payload);
+    return data;
+  },
+
+  async adminUpdateShippingRule(id: string, payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('PUT', `/api/admin/shipping/rules/${encodeURIComponent(id)}`, payload);
+    return data;
+  },
+
+  async adminUpsertWarehouse(payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('POST', '/api/admin/shipping/warehouses', payload);
+    return data;
+  },
+
+  async adminListCouriers(): Promise<any[]> {
+    const { data } = await springRequest<any[]>('GET', '/api/admin/shipping/couriers');
+    return Array.isArray(data) ? data : [];
+  },
+
+  async adminUpdateCourier(code: string, payload: Record<string, any>): Promise<any> {
+    const { data } = await springRequest<any>('PUT', `/api/admin/shipping/couriers/${encodeURIComponent(code)}`, payload);
+    return data;
+  },
+
+  async adminGetShippingAuditLogs(): Promise<any[]> {
+    const { data } = await springRequest<any[]>('GET', '/api/admin/shipping/audit-logs');
+    return Array.isArray(data) ? data : [];
+  },
 };

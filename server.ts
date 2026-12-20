@@ -35,6 +35,8 @@ import { StripeGateway } from './src/services/payment/stripe';
 import { RazorpayGateway } from './src/services/payment/razorpay';
 import { PaypalGateway } from './src/services/payment/paypal';
 import { EnviaShippingService } from './src/services/shipping/envia.service';
+import { IndianShippingService, AdvancedIndianShippingEngine } from './src/services/shipping/indianShipping.service';
+import { ShippingAdminStore, checkPincodeRateLimit, verifyShippingWebhookHmac } from './src/services/shipping/shippingAdminStore.service';
 import { Order, Product, User, Review } from './src/types';
 import { uploadToS3, deleteFromS3, getS3ConfigInfo, uploadProductJsonToS3, listS3Objects, getS3Object, getLocalMediaBuffer, saveLocalMediaBuffer, deleteLocalMediaBuffer } from './src/services/s3.service';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -2067,9 +2069,216 @@ Respond strictly in JSON format matching the schema.`;
     res.json({ coupon, success: true });
   });
 
-  // Shipping Cost Calculation (Legacy + Envia-backed quotes)
+  const extractClientIp = (req: express.Request): string => {
+    const fwd = req.headers['x-forwarded-for'];
+    if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
+    return req.socket?.remoteAddress || 'anon';
+  };
+
+  // POST /api/shipping/check-pincode (Indian 6-digit PIN code validation + courier availability + rate limit)
+  app.post('/api/shipping/check-pincode', async (req, res) => {
+    if (!checkPincodeRateLimit(extractClientIp(req), 90)) {
+      return res.status(429).json({ success: false, message: 'Rate limit exceeded for PIN code validation. Please retry shortly.' });
+    }
+    try {
+      const { pincode, pickupPincode, paymentMethod, weightKg } = req.body || {};
+      if (isSpringBackendConfigured()) {
+        try {
+          const remote = await SpringBackendService.checkPincode({ pincode: String(pincode || ''), pickupPincode, paymentMethod, weightKg });
+          return res.json(remote);
+        } catch (springErr: any) {
+          console.info('[ShippingCheckPincode] Spring Boot fallback note:', springErr?.message || springErr);
+        }
+      }
+      const result = ShippingAdminStore.checkPincode(
+        String(pincode || ''),
+        typeof pickupPincode === 'string' ? pickupPincode : undefined,
+        Number(weightKg) || 1,
+        String(paymentMethod || '').toLowerCase() === 'cod'
+      );
+      return res.json(result);
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to validate PIN code' });
+    }
+  });
+
+  // GET /api/shipping/serviceability/:pincode
+  app.get('/api/shipping/serviceability/:pincode', async (req, res) => {
+    if (!checkPincodeRateLimit(extractClientIp(req), 90)) {
+      return res.status(429).json({ success: false, message: 'Rate limit exceeded for PIN code validation.' });
+    }
+    try {
+      const pincode = String(req.params.pincode || '');
+      const pickupPincode = typeof req.query.pickupPincode === 'string' ? req.query.pickupPincode : undefined;
+      const weightKg = req.query.weightKg ? Number(req.query.weightKg) : 1;
+      const paymentMethod = typeof req.query.paymentMethod === 'string' ? req.query.paymentMethod : 'prepaid';
+      if (isSpringBackendConfigured()) {
+        try {
+          const remote = await SpringBackendService.getServiceability(pincode, { pickupPincode, weightKg, paymentMethod });
+          return res.json(remote);
+        } catch {}
+      }
+      const result = ShippingAdminStore.checkPincode(pincode, pickupPincode, weightKg, paymentMethod.toLowerCase() === 'cod');
+      if (!result.valid) return res.status(400).json(result);
+      return res.json(result);
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to check PIN serviceability' });
+    }
+  });
+
+  // Indian PIN Code Serviceability Validation (Legacy route preserved)
+  app.post('/api/shipping/serviceability', async (req, res) => {
+    if (!checkPincodeRateLimit(extractClientIp(req), 90)) {
+      return res.status(429).json({ success: false, message: 'Rate limit exceeded.' });
+    }
+    try {
+      const { pincode, pickupPincode, paymentMethod } = req.body || {};
+      const detailed = ShippingAdminStore.checkPincode(
+        String(pincode || ''),
+        pickupPincode,
+        1,
+        String(paymentMethod || '').toLowerCase() === 'cod'
+      );
+      const legacy = IndianShippingService.validatePincode(String(pincode || ''));
+      return res.json({ ...legacy, ...detailed, success: true, isValid: detailed.valid, isServiceable: detailed.serviceable });
+    } catch (e: any) {
+      return res.status(500).json({ success: false, message: e?.message || 'Failed to validate PIN code serviceability' });
+    }
+  });
+
+  // GET /api/shipping/methods
+  app.get('/api/shipping/methods', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try {
+        return res.json(await SpringBackendService.getShippingMethods());
+      } catch {}
+    }
+    return res.json(ShippingAdminStore.listMethods());
+  });
+
+  // GET /api/shipping/estimate
+  app.get('/api/shipping/estimate', async (req, res) => {
+    try {
+      const deliveryPincode = String(req.query.deliveryPincode || req.query.pincode || '');
+      const pickupPincode = typeof req.query.pickupPincode === 'string' ? req.query.pickupPincode : undefined;
+      const weightKg = Number(req.query.weightKg) || 1;
+      const lengthCm = Number(req.query.lengthCm) || 20;
+      const widthCm = Number(req.query.widthCm) || 15;
+      const heightCm = Number(req.query.heightCm) || 10;
+      const orderSubtotal = Number(req.query.orderSubtotal) || 499;
+      const discountApplied = Number(req.query.discountApplied) || 0;
+      const paymentMethod = typeof req.query.paymentMethod === 'string' ? req.query.paymentMethod : 'prepaid';
+      const shipmentType = typeof req.query.shipmentType === 'string' ? req.query.shipmentType : 'STANDARD';
+
+      if (isSpringBackendConfigured()) {
+        try {
+          return res.json(await SpringBackendService.estimateShipping({
+            deliveryPincode, pickupPincode, weightKg, lengthCm, widthCm, heightCm, orderSubtotal, discountApplied, paymentMethod, shipmentType,
+          }));
+        } catch {}
+      }
+
+      const calc = ShippingAdminStore.calculateCentralizedShipping({
+        pickupPincode,
+        deliveryPincode,
+        items: [{ sku: 'EST-01', quantity: 1, weightKg, lengthCm, widthCm, heightCm, price: orderSubtotal }],
+        orderSubtotal,
+        discountApplied,
+        paymentMethod,
+        shipmentType,
+      });
+      return res.json(calc);
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to estimate shipping' });
+    }
+  });
+
+  // Dynamic Shipping Rate Calculation (PIN code, weight, COD, free shipping threshold)
+  app.post('/api/shipping/rates', async (req, res) => {
+    try {
+      const { pincode, weightKg, subtotal, isCod, currency } = req.body || {};
+      const calculation = IndianShippingService.calculateRates({
+        pincode: String(pincode || ''),
+        weightKg: Number(weightKg) || 0.8,
+        subtotal: Number(subtotal) || 0,
+        isCod: Boolean(isCod),
+        currency: typeof currency === 'string' ? currency : 'INR',
+      });
+      return res.json({ success: true, ...calculation });
+    } catch (e: any) {
+      return res.status(500).json({ success: false, message: e?.message || 'Failed to calculate shipping rates' });
+    }
+  });
+
+  // Advanced Shipping Calculation with volumetric weight, multi-warehouse routing, and GST
+  app.post('/api/shipping/calculate-advanced', async (req, res) => {
+    try {
+      const body = req.body || {};
+      if (isSpringBackendConfigured()) {
+        try {
+          return res.json(await SpringBackendService.calculateShipping(body));
+        } catch {}
+      }
+      const calculation = ShippingAdminStore.calculateCentralizedShipping({
+        pickupPincode: body.pickupPincode,
+        deliveryPincode: String(body.deliveryPincode || ''),
+        items: Array.isArray(body.items) ? body.items : [],
+        orderSubtotal: Number(body.orderSubtotal) || 0,
+        discountApplied: Number(body.discountApplied) || 0,
+        paymentMethod: body.paymentMethod || 'prepaid',
+        shipmentType: body.shipmentType || 'STANDARD',
+        promoCode: body.promoCode,
+        membershipTier: body.membershipTier,
+        volumetricDivisor: body.volumetricDivisor ? Number(body.volumetricDivisor) : undefined,
+        preferredCourierCode: body.preferredCourierCode,
+      });
+      return res.json(calculation);
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to compute advanced shipping quote' });
+    }
+  });
+
+  // Get Seller Warehouses
+  app.get('/api/shipping/warehouses', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try {
+        const list = await SpringBackendService.getShippingWarehouses();
+        return res.json({ success: true, warehouses: list });
+      } catch {}
+    }
+    res.json({ success: true, warehouses: ShippingAdminStore.listWarehouses() });
+  });
+
+  // Centralized Shipping Calculation (supports both Indian PIN engine and legacy carrier quote)
   app.post('/api/shipping/calculate', async (req, res) => {
-    const { weight, state, carrier, destination } = req.body || {};
+    const body = req.body || {};
+    if (body.deliveryPincode && /^\d{6}$/.test(String(body.deliveryPincode).trim())) {
+      try {
+        if (isSpringBackendConfigured()) {
+          try {
+            return res.json(await SpringBackendService.calculateShipping(body));
+          } catch {}
+        }
+        const calc = ShippingAdminStore.calculateCentralizedShipping({
+          pickupPincode: body.pickupPincode,
+          deliveryPincode: String(body.deliveryPincode).trim(),
+          items: Array.isArray(body.items) ? body.items : [],
+          orderSubtotal: Number(body.orderSubtotal) || 0,
+          discountApplied: Number(body.discountApplied) || 0,
+          paymentMethod: body.paymentMethod || 'prepaid',
+          shipmentType: body.shipmentType || 'STANDARD',
+          promoCode: body.promoCode,
+          membershipTier: body.membershipTier,
+          volumetricDivisor: body.volumetricDivisor ? Number(body.volumetricDivisor) : undefined,
+          preferredCourierCode: body.preferredCourierCode,
+        });
+        return res.json(calc);
+      } catch (err: any) {
+        return res.status(400).json({ success: false, message: err?.message || 'Invalid Indian shipping request' });
+      }
+    }
+
+    const { weight, state, carrier, destination } = body;
     try {
       const rateResp = await EnviaShippingService.getRates({
         destination: destination || { state: typeof state === 'string' ? state : 'CA' },
@@ -2097,6 +2306,217 @@ Respond strictly in JSON format matching the schema.`;
         estimatedDays: carrier === 'FedEx' ? '1-2 Days' : '3-5 Days'
       });
     }
+  });
+
+  // --- Admin Shipping Management APIs ---
+  app.get('/api/admin/shipping/analytics', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminGetShippingAnalytics()); } catch {}
+    }
+    return res.json(ShippingAdminStore.getAnalytics());
+  });
+  app.get('/api/admin/shipping/rates', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminListShippingRates()); } catch {}
+    }
+    return res.json(ShippingAdminStore.listRates());
+  });
+  app.post('/api/admin/shipping/rates', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminCreateShippingRate(req.body || {})); } catch {}
+    }
+    return res.json(ShippingAdminStore.createRate(req.body || {}, actor));
+  });
+  app.put('/api/admin/shipping/rates/:id', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminUpdateShippingRate(req.params.id, req.body || {})); } catch {}
+    }
+    const updated = ShippingAdminStore.updateRate(req.params.id, req.body || {}, actor);
+    return updated ? res.json(updated) : res.status(404).json({ message: 'Rate not found' });
+  });
+  app.post('/api/admin/shipping/rates/bulk-update', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminBulkUpdateShippingRates(req.body || {})); } catch {}
+    }
+    return res.json(ShippingAdminStore.bulkUpdateRates(req.body || {}, actor));
+  });
+  app.get('/api/admin/shipping/zones', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminListShippingZones()); } catch {}
+    }
+    return res.json(ShippingAdminStore.listZones());
+  });
+  app.post('/api/admin/shipping/zones', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminUpsertShippingZone(req.body || {})); } catch {}
+    }
+    return res.json(ShippingAdminStore.upsertZone(req.body || {}, actor));
+  });
+  app.get('/api/admin/shipping/pincodes', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminListPincodes()); } catch {}
+    }
+    return res.json(ShippingAdminStore.listPincodes());
+  });
+  app.post('/api/admin/shipping/pincodes/import', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminImportPincodes(req.body || {})); } catch {}
+    }
+    return res.json(ShippingAdminStore.importPincodes(req.body || {}, actor));
+  });
+  app.get('/api/admin/shipping/weight-slabs', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminListWeightSlabs()); } catch {}
+    }
+    return res.json(ShippingAdminStore.listWeightSlabs());
+  });
+  app.post('/api/admin/shipping/weight-slabs', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminCreateWeightSlab(req.body || {})); } catch {}
+    }
+    return res.json(ShippingAdminStore.createWeightSlab(req.body || {}, actor));
+  });
+  app.get('/api/admin/shipping/rules', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminListShippingRules()); } catch {}
+    }
+    return res.json(ShippingAdminStore.listRules());
+  });
+  app.post('/api/admin/shipping/rules', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminCreateShippingRule(req.body || {})); } catch {}
+    }
+    return res.json(ShippingAdminStore.createRule(req.body || {}, actor));
+  });
+  app.put('/api/admin/shipping/rules/:id', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminUpdateShippingRule(req.params.id, req.body || {})); } catch {}
+    }
+    const updated = ShippingAdminStore.updateRule(req.params.id, req.body || {}, actor);
+    return updated ? res.json(updated) : res.status(404).json({ message: 'Rule not found' });
+  });
+  app.get('/api/admin/shipping/warehouses', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.getShippingWarehouses()); } catch {}
+    }
+    return res.json(ShippingAdminStore.listWarehouses());
+  });
+  app.post('/api/admin/shipping/warehouses', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminUpsertWarehouse(req.body || {})); } catch {}
+    }
+    return res.json(ShippingAdminStore.upsertWarehouse(req.body || {}, actor));
+  });
+  app.get('/api/admin/shipping/couriers', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminListCouriers()); } catch {}
+    }
+    return res.json(ShippingAdminStore.listCouriers());
+  });
+  app.put('/api/admin/shipping/couriers/:code', async (req, res) => {
+    const actor = String(req.headers['x-actor-id'] || 'admin');
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminUpdateCourier(req.params.code, req.body || {})); } catch {}
+    }
+    return res.json(ShippingAdminStore.updateCourier(req.params.code, req.body || {}, actor));
+  });
+  app.get('/api/admin/shipping/audit-logs', async (_req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.adminGetShippingAuditLogs()); } catch {}
+    }
+    return res.json(ShippingAdminStore.listAuditLogs());
+  });
+
+  // --- Shipment Lifecycle & Webhook APIs ---
+  app.get('/api/shipments', async (req, res) => {
+    const orderId = typeof req.query.orderId === 'string' ? req.query.orderId : undefined;
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.listShipments(orderId)); } catch {}
+    }
+    return res.json(ShippingAdminStore.listShipments(orderId));
+  });
+  app.post('/api/shipments/create', async (req, res) => {
+    try {
+      if (isSpringBackendConfigured()) {
+        try { return res.json(await SpringBackendService.createShipment(req.body || {})); } catch {}
+      }
+      return res.json(ShippingAdminStore.createIdempotentShipment(req.body || {}));
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to create shipment' });
+    }
+  });
+  app.get('/api/shipments/:shipmentId', async (req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.getShipment(req.params.shipmentId)); } catch {}
+    }
+    const found = ShippingAdminStore.getShipment(req.params.shipmentId);
+    return found ? res.json(found) : res.status(404).json({ message: 'Shipment not found' });
+  });
+  app.get('/api/shipments/:shipmentId/tracking', async (req, res) => {
+    if (isSpringBackendConfigured()) {
+      try { return res.json(await SpringBackendService.getShipmentTracking(req.params.shipmentId)); } catch {}
+    }
+    const found = ShippingAdminStore.getShipment(req.params.shipmentId);
+    return found ? res.json(found) : res.status(404).json({ message: 'Shipment not found' });
+  });
+  app.post('/api/shipments/:shipmentId/schedule-pickup', async (req, res) => {
+    try {
+      if (isSpringBackendConfigured()) {
+        try { return res.json(await SpringBackendService.scheduleShipmentPickup(req.params.shipmentId, req.body?.pickupWindow)); } catch {}
+      }
+      return res.json(ShippingAdminStore.schedulePickup(req.params.shipmentId, req.body?.pickupWindow));
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to schedule pickup' });
+    }
+  });
+  app.post('/api/shipments/:shipmentId/cancel', async (req, res) => {
+    try {
+      if (isSpringBackendConfigured()) {
+        try { return res.json(await SpringBackendService.cancelShipment(req.params.shipmentId, req.body?.reason)); } catch {}
+      }
+      const cancelled = ShippingAdminStore.cancelShipment(req.params.shipmentId, req.body?.reason);
+      return res.json({ success: true, shipment: cancelled, message: 'Shipment cancelled successfully' });
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to cancel shipment' });
+    }
+  });
+  app.post('/api/shipments/:shipmentId/ndr', async (req, res) => {
+    try {
+      if (isSpringBackendConfigured()) {
+        try { return res.json(await SpringBackendService.recordShipmentNdr(req.params.shipmentId, req.body || {})); } catch {}
+      }
+      return res.json(ShippingAdminStore.recordNdrAction(req.params.shipmentId, req.body || {}));
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to record NDR/RTO' });
+    }
+  });
+  app.post('/api/shipments/:shipmentId/reverse-pickup', async (req, res) => {
+    try {
+      if (isSpringBackendConfigured()) {
+        try { return res.json(await SpringBackendService.requestReversePickup(req.params.shipmentId, req.body || {})); } catch {}
+      }
+      const rp = ShippingAdminStore.createReversePickup(req.params.shipmentId, req.body || {});
+      return res.json({ success: true, reversePickup: rp, message: 'Reverse pickup scheduled' });
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to request reverse pickup' });
+    }
+  });
+  app.post('/api/webhooks/shipping/:courier', async (req, res) => {
+    const rawBody = JSON.stringify(req.body || {});
+    const sig = typeof req.headers['x-webhook-signature'] === 'string' ? req.headers['x-webhook-signature'] : undefined;
+    if (!verifyShippingWebhookHmac(rawBody, sig, req.params.courier)) {
+      return res.status(401).json({ success: false, message: 'Invalid webhook HMAC signature' });
+    }
+    return res.json(ShippingAdminStore.applyWebhookUpdate(req.params.courier, req.body || {}));
   });
 
   // Envia Multi-Carrier Shipping Rates (/ship/rate/)
@@ -2229,6 +2649,7 @@ Respond strictly in JSON format matching the schema.`;
       } = body;
 
       const normalizedGateway = typeof rawGateway === 'string' ? rawGateway.trim().toLowerCase() : 'stripe';
+      const isCodOrder = normalizedGateway === 'cod';
       const gateway: 'stripe' | 'razorpay' | 'paypal' =
         normalizedGateway === 'razorpay' || normalizedGateway === 'paypal' ? normalizedGateway : 'stripe';
 
@@ -2241,6 +2662,85 @@ Respond strictly in JSON format matching the schema.`;
         DatasheetService.syncProductsFromPostgreSQLIfNeeded(),
         DatasheetService.syncUsersFromPostgreSQLIfNeeded(),
       ]);
+
+      // Authoritative Backend Shipping & Price Validation for 6-digit Indian PIN codes
+      const rawDeliveryPin = String(shippingAddress?.postalCode || shippingAddress?.pincode || '').trim();
+      let authoritativeShippingCost = Number(shippingCost) || 0;
+      let authoritativeShippingCarrier = shippingCarrier || undefined;
+      let authoritativeShippingService = shippingService || undefined;
+      let authoritativeSubtotal = 0;
+      for (const item of items) {
+        const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+        const unitPrice = product
+          ? Number((product.price * (1 - (product.discount || 0) / 100)).toFixed(2))
+          : Number(item.price || 0);
+        authoritativeSubtotal += unitPrice * (Number(item.quantity) || 1);
+      }
+      const authoritativeDiscount = Math.max(0, Number(discountAmount) || 0);
+      const authoritativeTax = Number(taxAmount) || 0;
+      let authoritativeTotal = Number(totalAmount) || 0;
+      let indianQuoteSnapshot: any = null;
+
+      if (/^[1-9][0-9]{5}$/.test(rawDeliveryPin)) {
+        const shippingItems = items.map((item: any) => {
+          const product = DatasheetService.getRecord('products', item.productId) as Product | null;
+          const dims = String(product?.shippingInfo?.dimensions || '20x15x10')
+            .split(/[x×]/i)
+            .map((v) => parseFloat(v.trim()))
+            .filter((n) => !Number.isNaN(n) && n > 0);
+          return {
+            productId: item.productId,
+            sku: product?.sku || item.productId,
+            category: product?.category || 'General',
+            quantity: Math.max(1, Number(item.quantity) || 1),
+            weightKg: Math.max(0.1, Number(product?.shippingInfo?.weight) || 0.8),
+            lengthCm: dims[0] || 20,
+            widthCm: dims[1] || 15,
+            heightCm: dims[2] || 10,
+            price: product ? product.price * (1 - (product.discount || 0) / 100) : Number(item.price || 0),
+          };
+        });
+
+        try {
+          const INR_PER_USD = 83.5;
+          const subtotalUsd = authoritativeSubtotal > 0 ? authoritativeSubtotal : Number(body.subtotal || 0);
+          const subtotalInr = Number((subtotalUsd * INR_PER_USD).toFixed(2));
+          const discountInr = Number((authoritativeDiscount * INR_PER_USD).toFixed(2));
+
+          const calcInput = {
+            pickupPincode: typeof body.pickupPincode === 'string' ? body.pickupPincode : undefined,
+            deliveryPincode: rawDeliveryPin,
+            items: shippingItems,
+            orderSubtotal: subtotalInr,
+            discountApplied: discountInr,
+            paymentMethod: isCodOrder ? 'cod' : 'prepaid',
+            shipmentType: typeof shippingService === 'string' && shippingService ? shippingService : 'STANDARD',
+            promoCode: typeof couponCode === 'string' ? couponCode : undefined,
+            preferredCourierCode: typeof shippingCarrier === 'string' ? shippingCarrier : undefined,
+          };
+
+          indianQuoteSnapshot = isSpringBackendConfigured()
+            ? await SpringBackendService.calculateShipping(calcInput).catch(() =>
+                ShippingAdminStore.calculateCentralizedShipping(calcInput)
+              )
+            : ShippingAdminStore.calculateCentralizedShipping(calcInput);
+
+          const shippingChargeInr = Number(indianQuoteSnapshot.finalShippingCharge ?? 0);
+          authoritativeShippingCost = Number((shippingChargeInr / INR_PER_USD).toFixed(2));
+          authoritativeShippingCarrier = indianQuoteSnapshot.recommendedCourierCode || authoritativeShippingCarrier;
+          authoritativeShippingService = indianQuoteSnapshot.shippingMethod || authoritativeShippingService;
+          const baseTotalUsd = Math.max(0, subtotalUsd - authoritativeDiscount);
+          authoritativeTotal = Number((baseTotalUsd + authoritativeTax + authoritativeShippingCost).toFixed(2));
+        } catch (shipErr: any) {
+          return res.status(400).json({
+            message: shipErr?.message || `Shipping validation failed for PIN code ${rawDeliveryPin}`,
+          });
+        }
+      } else if (isCodOrder) {
+        return res.status(400).json({
+          message: 'Cash on Delivery requires a valid 6-digit serviceable Indian PIN code.',
+        });
+      }
 
       // Ensure buyer user record exists in PostgreSQL if userSnapshot was provided
       let resolvedUserId: string | null = userId || null;
@@ -2289,7 +2789,7 @@ Respond strictly in JSON format matching the schema.`;
         }
       }
 
-      // Generate draft Order in database
+      // Generate draft Order in database with backend-verified shipping & totals
       const draftOrder = await DatasheetService.createRecordAsync('orders', {
         userId: resolvedUserId,
         guestEmail,
@@ -2297,21 +2797,33 @@ Respond strictly in JSON format matching the schema.`;
         items,
         shippingAddress: shippingAddress || {},
         billingAddress: billingAddress || shippingAddress || {},
-        paymentMethod: gateway === 'stripe' ? 'Stripe Credit Card' : gateway === 'razorpay' ? 'Razorpay UPI/Card' : 'PayPal Secure Wallet',
+        paymentMethod: isCodOrder
+          ? 'Cash on Delivery (COD)'
+          : gateway === 'stripe'
+            ? 'Stripe Credit Card'
+            : gateway === 'razorpay'
+              ? 'Razorpay UPI/Card'
+              : 'PayPal Secure Wallet',
         paymentStatus: 'pending',
         orderStatus: 'processing',
         couponApplied: couponCode || null,
-        discountAmount: Number(discountAmount) || 0,
-        taxAmount: Number(taxAmount) || 0,
-        shippingCost: Number(shippingCost) || 0,
-        shippingCarrier: shippingCarrier || undefined,
-        shippingService: shippingService || undefined,
-        totalAmount: Number(totalAmount) || 0,
+        discountAmount: authoritativeDiscount,
+        taxAmount: authoritativeTax,
+        shippingCost: authoritativeShippingCost,
+        shippingCarrier: authoritativeShippingCarrier,
+        shippingService: authoritativeShippingService,
+        totalAmount: authoritativeTotal,
         stockDeducted: true,
         trackingNumber: null,
-        trackingCarrier: shippingCarrier || null,
+        trackingCarrier: authoritativeShippingCarrier || null,
         trackingHistory: [
-          { status: 'Processing', date: new Date().toISOString(), description: 'Order created, item stock deducted and awaiting payment verification.' }
+          {
+            status: 'Processing',
+            date: new Date().toISOString(),
+            description: isCodOrder
+              ? `COD order confirmed. Stock reserved and scheduled for ${authoritativeShippingCarrier || 'courier'} dispatch to PIN ${rawDeliveryPin}.`
+              : 'Order created, item stock deducted and awaiting payment verification.'
+          }
         ]
       }) as Order;
 
@@ -2320,6 +2832,49 @@ Respond strictly in JSON format matching the schema.`;
       if (shouldFailOnDbWriteError(orderCreateWriteStatus, orderCreateDbMeta)) {
         return res.status(503).json({
           message: `Failed to insert order into PostgreSQL: ${formatDbSyncFailureHint(orderCreateWriteStatus, orderCreateDbMeta)}`
+        });
+      }
+
+      if (isCodOrder) {
+        const shipmentRecord = ShippingAdminStore.createIdempotentShipment({
+          orderId: draftOrder.id,
+          warehouseId: indianQuoteSnapshot?.warehouseShipments?.[0]?.warehouseId,
+          pickupPincode: indianQuoteSnapshot?.pickupPincode || '500001',
+          deliveryPincode: rawDeliveryPin,
+          courierCode: authoritativeShippingCarrier || 'SHIPROCKET',
+          serviceType: authoritativeShippingService || 'STANDARD',
+          actualWeightKg: indianQuoteSnapshot?.totalActualWeightKg || 0.8,
+          volumetricWeightKg: indianQuoteSnapshot?.totalVolumetricWeightKg || 0.8,
+          chargeableWeightKg: indianQuoteSnapshot?.totalChargeableWeightKg || 0.8,
+          shippingCost: authoritativeShippingCost,
+          idempotencyKey: `${draftOrder.id}:cod`,
+        });
+
+        await DatasheetService.updateRecordAsync('orders', draftOrder.id, {
+          trackingNumber: shipmentRecord.awbNumber,
+          trackingCarrier: shipmentRecord.courierPartner,
+          shippingLabelUrl: shipmentRecord.labelUrl,
+          shippingTrackUrl: shipmentRecord.trackUrl,
+          enviaShipmentId: shipmentRecord.shipmentId,
+        }).catch(() => {});
+
+        return res.json({
+          orderId: draftOrder.id,
+          codConfirmed: true,
+          trackingNumber: shipmentRecord.awbNumber,
+          trackingCarrier: shipmentRecord.courierPartner,
+          shippingLabelUrl: shipmentRecord.labelUrl,
+          shippingTrackUrl: shipmentRecord.trackUrl,
+          authoritativeShippingCost,
+          authoritativeTotal,
+          paymentOrder: {
+            id: `cod_${draftOrder.id}`,
+            amount: authoritativeTotal,
+            currency: currency || 'INR',
+            gateway: 'cod',
+            mode: 'cod',
+          },
+          success: true,
         });
       }
 
@@ -2343,6 +2898,8 @@ Respond strictly in JSON format matching the schema.`;
         return res.json({
           orderId: draftOrder.id,
           paymentOrder,
+          authoritativeShippingCost,
+          authoritativeTotal,
           success: true
         });
       } catch (e: any) {
@@ -3046,8 +3603,25 @@ Respond strictly in JSON format matching the schema.`;
     res.json(updated);
   });
 
-  // Simulation endpoint for testing live order status progression
+  // Simulation endpoint for testing live order status progression (Seller & Admin only)
   app.post('/api/orders/:id/simulate-next-status', async (req, res) => {
+    const headerRole = typeof req.headers['x-user-role'] === 'string' ? req.headers['x-user-role'].trim().toLowerCase() : '';
+    const bodyRole = typeof req.body?.actorRole === 'string' ? req.body.actorRole.trim().toLowerCase() : '';
+    const actorId = typeof req.body?.actorId === 'string'
+      ? req.body.actorId.trim()
+      : (typeof req.headers['x-user-id'] === 'string' ? req.headers['x-user-id'].trim() : '');
+    let resolvedRole = bodyRole || headerRole;
+    if (!resolvedRole && actorId) {
+      await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+      const actor = DatasheetService.getRecord('users', actorId) as User | null;
+      resolvedRole = actor?.role ? String(actor.role).toLowerCase() : '';
+    }
+    if (resolvedRole !== 'seller' && resolvedRole !== 'admin') {
+      return res.status(403).json({
+        message: 'Forbidden: Simulate status update is restricted to Seller and Admin accounts.',
+      });
+    }
+
     let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
     if (!order) {
       await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);

@@ -3,15 +3,127 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { Product, Address, Coupon, Order } from '../types';
-import { MapPin, Truck, CreditCard, Shield, BadgeCheck, CheckCircle, Package, ArrowRight, ArrowLeft, Cpu, Zap, Sparkles, Plus, QrCode, Smartphone, CheckCircle2, AlertCircle, Info, Copy, Check } from 'lucide-react';
+import { Product, Address, Coupon } from '../types';
+import {
+  MapPin,
+  Truck,
+  CreditCard,
+  Shield,
+  CheckCircle,
+  Package,
+  ArrowRight,
+  ArrowLeft,
+  Cpu,
+  Zap,
+  QrCode,
+  Smartphone,
+  CheckCircle2,
+  AlertCircle,
+  Info,
+  Scale,
+  Building2,
+  Banknote,
+  Search,
+} from 'lucide-react';
 import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '../services/googleSheets.service';
-import { parseJsonOrNull, parseJsonOrThrow, parseJsonSafe, formatHttpStatus } from '../utils/safeJson';
+import { parseJsonOrNull, parseJsonSafe, formatHttpStatus } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 import { findFallbackProductById } from '../data/fallbackCatalog';
 import { cacheOrderRecord } from '../data/fallbackOrders';
+
+const INR_PER_USD = 83.5;
+
+interface PincodeCheckResult {
+  success: boolean;
+  valid: boolean;
+  serviceable: boolean;
+  pincode: string;
+  serviceStatus: string;
+  message: string;
+  city?: string;
+  district?: string;
+  state?: string;
+  region?: string;
+  zoneCode?: string;
+  prepaidAvailable?: boolean;
+  codAvailable?: boolean;
+  reversePickupAvailable?: boolean;
+  estimatedDaysMin?: number;
+  estimatedDaysMax?: number;
+  estimatedDeliveryDate?: string;
+  availableCouriers?: Array<{
+    courierCode: string;
+    courierName: string;
+    codSupported?: boolean;
+    estimatedDays?: number;
+  }>;
+}
+
+interface IndianShippingQuote {
+  success: boolean;
+  calculationId?: string;
+  serviceStatus?: string;
+  message?: string;
+  pickupPincode?: string;
+  deliveryPincode?: string;
+  zoneCode?: string;
+  city?: string;
+  district?: string;
+  state?: string;
+  shippingMethod: string;
+  paymentMethod: string;
+  recommendedCourierCode: string;
+  recommendedCourierName: string;
+  volumetricDivisor: number;
+  totalActualWeightKg: number;
+  totalVolumetricWeightKg: number;
+  totalChargeableWeightKg: number;
+  baseRate: number;
+  additionalWeightCharge: number;
+  codCharges: number;
+  fuelSurcharge: number;
+  remoteAreaSurcharge: number;
+  otherFees: number;
+  freeShippingDiscount: number;
+  taxableSubtotal: number;
+  gstPercent: number;
+  gstAmount: number;
+  finalShippingCharge: number;
+  freeShippingThreshold: number;
+  freeShippingQualified: boolean;
+  estimatedDays: number;
+  estimatedDeliveryDate?: string;
+  liveCourierRatesUsed?: boolean;
+  estimatedFallback?: boolean;
+  pricingSource?: string;
+  warehouseShipments?: Array<{
+    warehouseId: string;
+    warehouseName: string;
+    pickupPincode: string;
+    deliveryPincode: string;
+    skus: string[];
+    actualWeightKg: number;
+    volumetricWeightKg: number;
+    chargeableWeightKg: number;
+    totalCharge: number;
+    courierCode: string;
+    courierName: string;
+    estimatedDeliveryDate?: string;
+  }>;
+  availableMethods?: Array<{
+    methodCode: string;
+    methodName: string;
+    description: string;
+    finalCharge: number;
+    estimatedDaysMin: number;
+    estimatedDaysMax: number;
+    estimatedDeliveryDate?: string;
+    freeShippingApplied: boolean;
+    available: boolean;
+  }>;
+}
 
 export const CheckoutModal: React.FC = () => {
   const {
@@ -20,30 +132,53 @@ export const CheckoutModal: React.FC = () => {
     currency,
     formatPrice,
     clearCart,
-    addToCart,
     setView,
     showToast,
-    t
+    t,
   } = useApp();
 
-  const [step, setStep] = useState<1 | 2 | 3>(1); // 1: Address, 2: Carrier, 3: Payment
+  const [step, setStep] = useState<1 | 2 | 3>(1); // 1: Address, 2: Delivery, 3: Payment
   const [products, setProducts] = useState<Record<string, Product>>({});
   const [coupon, setCoupon] = useState<Coupon | null>(null);
 
   // Address Details Form
+  const initialAddr = user?.addresses?.[0];
+  const [contactEmail, setContactEmail] = useState<string>(user?.email || '');
+  const [deliveryInstructions, setDeliveryInstructions] = useState<string>('');
   const [shippingAddress, setShippingAddress] = useState<Address>({
+    id: initialAddr?.id || '',
+    name: initialAddr?.name || user?.name || '',
+    street: initialAddr?.street || '',
+    city: initialAddr?.city || '',
+    state: initialAddr?.state || '',
+    postalCode: initialAddr?.postalCode || '',
+    country: initialAddr?.country || 'India',
+    phone: initialAddr?.phone || user?.phone || '',
+    type: 'shipping',
+  });
+  const [sameAsShippingBilling, setSameAsShippingBilling] = useState<boolean>(true);
+  const [billingAddress, setBillingAddress] = useState<Address>({
     id: '',
     name: user?.name || '',
-    street: user?.addresses?.[0]?.street || '',
-    city: user?.addresses?.[0]?.city || '',
-    state: user?.addresses?.[0]?.state || '',
-    postalCode: user?.addresses?.[0]?.postalCode || '',
-    country: user?.addresses?.[0]?.country || 'United States',
+    street: '',
+    city: '',
+    state: '',
+    postalCode: '',
+    country: initialAddr?.country || 'India',
     phone: user?.phone || '',
-    type: 'shipping'
+    type: 'billing',
   });
 
-  // Carrier Config (Envia Shipping)
+  // Indian PIN Code Serviceability & Centralized Shipping State
+  const [pincodeChecking, setPincodeChecking] = useState<boolean>(false);
+  const [pincodeResult, setPincodeResult] = useState<PincodeCheckResult | null>(null);
+  const [pincodeError, setPincodeError] = useState<string | null>(null);
+  const [indianShipmentMethod, setIndianShipmentMethod] = useState<string>('STANDARD');
+  const [indianPaymentMode, setIndianPaymentMode] = useState<'prepaid' | 'cod'>('prepaid');
+  const [indianQuote, setIndianQuote] = useState<IndianShippingQuote | null>(null);
+  const [indianQuoteLoading, setIndianQuoteLoading] = useState<boolean>(false);
+
+  // Carrier Config (Envia Shipping for non-Indian addresses)
   const [selectedCarrier, setSelectedCarrier] = useState<string>('usps');
   const [selectedService, setSelectedService] = useState<string>('ground_advantage');
   const [shippingCost, setShippingCost] = useState(5.99);
@@ -52,7 +187,7 @@ export const CheckoutModal: React.FC = () => {
   const [enviaRatesLoading, setEnviaRatesLoading] = useState(false);
 
   // Payment Selection
-  const [paymentGateway, setPaymentGateway] = useState<'stripe' | 'razorpay' | 'paypal'>('stripe');
+  const [paymentGateway, setPaymentGateway] = useState<'stripe' | 'razorpay' | 'paypal' | 'cod'>('razorpay');
   const [razorpayMethod, setRazorpayMethod] = useState<'qr' | 'upi_id' | 'sdk'>('qr');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
@@ -88,32 +223,35 @@ export const CheckoutModal: React.FC = () => {
   const [aiCartAdvice, setAiCartAdvice] = useState<any>(null);
   const [aiCartLoading, setAiCartLoading] = useState(false);
 
+  const cleanPin = shippingAddress.postalCode.trim();
+  const isSixDigitIndianPin = /^[1-9][0-9]{5}$/.test(cleanPin);
+  const isIndianCheckout = shippingAddress.country.toLowerCase().includes('india') || isSixDigitIndianPin;
+
   // Fetch NVIDIA Vultr AI Cart Intelligence once product metadata is ready
   useEffect(() => {
     if (cart.length === 0) return;
     let cancelled = false;
     setAiCartLoading(true);
 
-    const itemNames = cart.map(i => {
-      const p = products[i.productId];
-      return p ? p.name : i.productId;
-    }).filter(Boolean);
+    const itemNames = cart
+      .map((i) => {
+        const p = products[i.productId];
+        return p ? p.name : i.productId;
+      })
+      .filter(Boolean);
 
     fetch('/api/vultr-inference/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        prompt: `Analyze customer cart during purchase: Items = [${itemNames.join(', ')}]. Provide brief 2-sentence optimization advice on why this combination is great, and suggest 1 complementary accessory to add.`
-      })
+        prompt: `Analyze customer cart during purchase: Items = [${itemNames.join(', ')}]. Provide brief 2-sentence optimization advice on why this combination is great, and suggest 1 complementary accessory to add.`,
+      }),
     })
-      .then(res => res.ok ? parseJsonOrNull(res) : null)
-      .then(data => {
+      .then((res) => (res.ok ? parseJsonOrNull(res) : null))
+      .then((data) => {
         if (!cancelled && data) setAiCartAdvice(data);
       })
-      .catch(err => {
-        if (cancelled) return;
-        console.warn('Vultr cart advice skipped:', err?.message || err);
-      })
+      .catch(() => {})
       .finally(() => {
         if (!cancelled) setAiCartLoading(false);
       });
@@ -125,7 +263,7 @@ export const CheckoutModal: React.FC = () => {
 
   // Check Google connection status on mount
   useEffect(() => {
-    getAccessToken().then(token => {
+    getAccessToken().then((token) => {
       setIsGoogleConnected(!!token);
     });
   }, []);
@@ -135,37 +273,32 @@ export const CheckoutModal: React.FC = () => {
     if (cart.length === 0) return;
     let cancelled = false;
 
-    // Load products
-    const ids: string[] = Array.from(new Set<string>(cart.map(i => String(i.productId))));
+    const ids: string[] = Array.from(new Set<string>(cart.map((i) => String(i.productId))));
     Promise.all(
-      ids.map(id =>
+      ids.map((id) =>
         fetch(`/api/products/${encodeURIComponent(id)}`, { cache: 'no-store' })
-          .then(res => res.ok ? parseJsonOrNull<Product>(res) : null)
+          .then((res) => (res.ok ? parseJsonOrNull<Product>(res) : null))
           .catch(() => null)
-          .then(prod => prod || findFallbackProductById(id))
+          .then((prod) => prod || findFallbackProductById(id))
       )
     )
       .then((prods: (Product | null)[]) => {
         if (cancelled) return;
         const prodMap: Record<string, Product> = {};
-        prods.forEach(p => {
+        prods.forEach((p) => {
           if (p && p.id) prodMap[p.id] = p;
         });
         setProducts(prodMap);
       })
-      .catch(e => {
-        if (cancelled) return;
-        console.warn('Failed to load checkout product metadata:', e);
+      .catch((e) => {
+        if (!cancelled) console.warn('Failed to load checkout product metadata:', e);
       });
 
-    // Load coupon cached from cart
     const cachedCoupon = localStorage.getItem('eco_applied_coupon');
     if (cachedCoupon) {
       try {
         setCoupon(JSON.parse(cachedCoupon));
-      } catch {
-        // Ignore malformed cached coupon
-      }
+      } catch {}
     }
 
     return () => {
@@ -173,57 +306,17 @@ export const CheckoutModal: React.FC = () => {
     };
   }, [cart]);
 
-  // Fetch Envia Multi-Carrier Shipping Rates
-  useEffect(() => {
-    if (cart.length === 0) return;
-    let cancelled = false;
-    const weightSum = Math.max(0.4, cart.reduce((sum, item) => sum + (item.quantity * 0.45), 0));
-    setEnviaRatesLoading(true);
-
-    fetch('/api/shipping/envia/rates', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        destination: shippingAddress,
-        weightKg: weightSum,
-        declaredValue: Math.max(10, subtotal || 50),
-        currency: 'USD',
-      })
-    })
-      .then(res => res.ok ? parseJsonOrNull(res) : null)
-      .then(data => {
-        if (cancelled || !data) return;
-        const rates = Array.isArray(data?.rates) ? data.rates : [];
-        setEnviaRates(rates);
-        if (rates.length > 0) {
-          const active = rates.find((r: any) => r.carrier === selectedCarrier) || rates[0];
-          const isFreeEligible = active.carrier === 'usps' && subtotal > 50;
-          setSelectedCarrier(active.carrier);
-          setSelectedService(active.service);
-          setShippingCost(isFreeEligible ? 0 : active.totalPrice);
-          setCarrierDays(active.deliveryEstimate);
-        }
-      })
-      .catch(e => {
-        if (cancelled) return;
-        console.warn('Envia rates fetch notice:', e?.message || e);
-      })
-      .finally(() => {
-        if (!cancelled) setEnviaRatesLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [step, shippingAddress.state, shippingAddress.postalCode, shippingAddress.country, cart.length]);
-
-  // Financial Summary Breakdown
-  const subtotal = cart.reduce((sum, item) => {
-    const prod = products[item.productId];
-    if (!prod) return sum;
-    const finalPrice = item.customPrice !== undefined ? item.customPrice : (prod.price * (1 - prod.discount / 100));
-    return sum + (finalPrice * item.quantity);
-  }, 0);
+  // Financial Summary Breakdown (USD base matching AppContext.formatPrice)
+  const subtotal = useMemo(
+    () =>
+      cart.reduce((sum, item) => {
+        const prod = products[item.productId];
+        if (!prod) return sum;
+        const finalPrice = item.customPrice !== undefined ? item.customPrice : prod.price * (1 - prod.discount / 100);
+        return sum + finalPrice * item.quantity;
+      }, 0),
+    [cart, products]
+  );
 
   let discountAmount = 0;
   if (coupon) {
@@ -237,8 +330,259 @@ export const CheckoutModal: React.FC = () => {
   const taxAmount = (subtotal - discountAmount) * 0.085;
   const finalTotal = subtotal - discountAmount + taxAmount + shippingCost;
 
-  const handleNextStep = (e: React.FormEvent) => {
+  // Build item specs for centralized Indian shipping calculator
+  const shippingItemsPayload = useMemo(
+    () =>
+      cart.map((item) => {
+        const prod = products[item.productId];
+        const dims = String(prod?.shippingInfo?.dimensions || '20x15x10')
+          .split(/[x×]/i)
+          .map((v) => parseFloat(v.trim()))
+          .filter((n) => !Number.isNaN(n) && n > 0);
+        const unitPriceUsd = item.customPrice !== undefined ? item.customPrice : prod ? prod.price * (1 - prod.discount / 100) : 10;
+        return {
+          productId: item.productId,
+          sku: prod?.sku || item.productId,
+          category: prod?.category || 'General',
+          quantity: Math.max(1, item.quantity),
+          weightKg: Math.max(0.1, Number(prod?.shippingInfo?.weight) || 0.8),
+          lengthCm: dims[0] || 20,
+          widthCm: dims[1] || 15,
+          heightCm: dims[2] || 10,
+          price: Number((unitPriceUsd * INR_PER_USD).toFixed(2)),
+        };
+      }),
+    [cart, products]
+  );
+
+  const handleCheckPincode = useCallback(
+    async (pinOverride?: string) => {
+      const targetPin = (pinOverride ?? shippingAddress.postalCode).trim();
+      setPincodeError(null);
+      if (!/^[1-9][0-9]{5}$/.test(targetPin)) {
+        setPincodeResult(null);
+        setPincodeError('Enter a valid 6-digit Indian PIN code (e.g., 110001, 500001, 400001).');
+        return null;
+      }
+
+      setPincodeChecking(true);
+      try {
+        const totalWeightKg = shippingItemsPayload.reduce((acc, i) => acc + i.weightKg * i.quantity, 0) || 1;
+        const res = await fetch('/api/shipping/check-pincode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pincode: targetPin,
+            paymentMethod: indianPaymentMode,
+            weightKg: Number(totalWeightKg.toFixed(2)),
+          }),
+        });
+        const data = await parseJsonSafe<PincodeCheckResult>(res, null as any);
+        if (!data) {
+          setPincodeError('Unable to check PIN code serviceability right now.');
+          return null;
+        }
+        setPincodeResult(data);
+        if (data.valid && data.city && data.state) {
+          setShippingAddress((prev) => ({
+            ...prev,
+            city: data.city || prev.city,
+            state: data.state || prev.state,
+            country: 'India',
+          }));
+        }
+        if (data.codAvailable === false && indianPaymentMode === 'cod') {
+          setIndianPaymentMode('prepaid');
+          if (paymentGateway === 'cod') setPaymentGateway('razorpay');
+        }
+        return data;
+      } catch (err: any) {
+        setPincodeError(err?.message || 'PIN code validation request failed.');
+        return null;
+      } finally {
+        setPincodeChecking(false);
+      }
+    },
+    [shippingAddress.postalCode, shippingItemsPayload, indianPaymentMode, paymentGateway]
+  );
+
+  const calculateIndianShipping = useCallback(
+    async (
+      pin: string,
+      methodCode: string,
+      payMode: 'prepaid' | 'cod',
+      preferredCourierCode?: string
+    ) => {
+      if (!/^[1-9][0-9]{5}$/.test(pin) || cart.length === 0) return;
+      setIndianQuoteLoading(true);
+      try {
+        const subtotalInr = Number((subtotal * INR_PER_USD).toFixed(2));
+        const discountInr = Number((discountAmount * INR_PER_USD).toFixed(2));
+        const res = await fetch('/api/shipping/calculate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deliveryPincode: pin,
+            items: shippingItemsPayload,
+            orderSubtotal: subtotalInr,
+            discountApplied: discountInr,
+            paymentMethod: payMode,
+            shipmentType: methodCode,
+            promoCode: coupon?.code || undefined,
+            preferredCourierCode,
+          }),
+        });
+        const data = await parseJsonSafe<IndianShippingQuote>(res, null as any);
+        if (res.ok && data?.success) {
+          setIndianQuote(data);
+          setSelectedCarrier(data.recommendedCourierCode || 'SHIPROCKET');
+          setSelectedService(data.shippingMethod || methodCode);
+          setShippingCost(Number(((data.finalShippingCharge || 0) / INR_PER_USD).toFixed(2)));
+          setCarrierDays(
+            data.estimatedDeliveryDate
+              ? `By ${new Date(data.estimatedDeliveryDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} (${data.estimatedDays}d)`
+              : `${data.estimatedDays} Days`
+          );
+          setError(null);
+        } else if (data?.message) {
+          setError(data.message);
+        }
+      } catch (err: any) {
+        console.warn('Indian shipping calculation notice:', err?.message || err);
+      } finally {
+        setIndianQuoteLoading(false);
+      }
+    },
+    [cart.length, subtotal, discountAmount, shippingItemsPayload, coupon?.code]
+  );
+
+  // Recalculate shipping whenever step 2/3 is active, PIN, method, or Prepaid/COD changes
+  useEffect(() => {
+    if (cart.length === 0) return;
+
+    if (isSixDigitIndianPin && pincodeResult?.serviceable && pincodeResult.pincode === cleanPin) {
+      if (step >= 2) {
+        calculateIndianShipping(cleanPin, indianShipmentMethod, indianPaymentMode);
+      }
+      return;
+    }
+
+    if (isIndianCheckout) return; // Wait for valid Indian PIN check
+
+    // Non-Indian / Envia Multi-Carrier fallback
+    let cancelled = false;
+    const weightSum = Math.max(0.4, cart.reduce((sum, item) => sum + item.quantity * 0.45, 0));
+    setEnviaRatesLoading(true);
+
+    fetch('/api/shipping/envia/rates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        destination: shippingAddress,
+        weightKg: weightSum,
+        declaredValue: Math.max(10, subtotal || 50),
+        currency: 'USD',
+      }),
+    })
+      .then((res) => (res.ok ? parseJsonOrNull(res) : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const rates = Array.isArray(data?.rates) ? data.rates : [];
+        setEnviaRates(rates);
+        if (rates.length > 0) {
+          const active = rates.find((r: any) => r.carrier === selectedCarrier) || rates[0];
+          const isFreeEligible = active.carrier === 'usps' && subtotal > 50;
+          setSelectedCarrier(active.carrier);
+          setSelectedService(active.service);
+          setShippingCost(isFreeEligible ? 0 : active.totalPrice);
+          setCarrierDays(active.deliveryEstimate);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setEnviaRatesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    step,
+    cleanPin,
+    isSixDigitIndianPin,
+    isIndianCheckout,
+    pincodeResult?.pincode,
+    pincodeResult?.serviceable,
+    indianShipmentMethod,
+    indianPaymentMode,
+    shippingAddress.state,
+    shippingAddress.country,
+    cart.length,
+    subtotal,
+  ]);
+
+  // Synchronize COD selection between Step 2 and Step 3
+  const handlePaymentPreferenceChange = (mode: 'prepaid' | 'cod') => {
+    if (mode === 'cod' && pincodeResult && !pincodeResult.codAvailable) {
+      showToast({
+        type: 'warning',
+        title: 'COD Unavailable',
+        message: `Cash on Delivery is unavailable for PIN ${cleanPin}. Prepaid is available.`,
+      });
+      return;
+    }
+    setIndianPaymentMode(mode);
+    if (mode === 'cod') {
+      setPaymentGateway('cod');
+    } else if (paymentGateway === 'cod') {
+      setPaymentGateway('razorpay');
+    }
+  };
+
+  const handleSelectGateway = (gw: 'stripe' | 'razorpay' | 'paypal' | 'cod') => {
+    if (gw === 'cod') {
+      if (isIndianCheckout && pincodeResult && !pincodeResult.codAvailable) {
+        showToast({
+          type: 'warning',
+          title: 'COD Unavailable',
+          message: `Cash on Delivery is unavailable for PIN ${cleanPin}.`,
+        });
+        return;
+      }
+      setIndianPaymentMode('cod');
+    } else if (isSixDigitIndianPin) {
+      setIndianPaymentMode('prepaid');
+    }
+    setPaymentGateway(gw);
+  };
+
+  const handleNextStep = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+
+    if (step === 1) {
+      if (isIndianCheckout) {
+        if (!isSixDigitIndianPin) {
+          setPincodeError('Please enter a valid 6-digit Indian PIN code and check delivery.');
+          return;
+        }
+        let activeResult = pincodeResult?.pincode === cleanPin ? pincodeResult : null;
+        if (!activeResult) {
+          activeResult = await handleCheckPincode(cleanPin);
+        }
+        if (!activeResult || !activeResult.serviceable) {
+          setError(activeResult?.message || 'Selected PIN code is not currently serviceable.');
+          return;
+        }
+      }
+      if (!sameAsShippingBilling) {
+        if (!billingAddress.name || !billingAddress.street || !billingAddress.city || !billingAddress.postalCode) {
+          setError('Please complete all required billing address fields.');
+          return;
+        }
+      }
+    }
+
     if (step < 3) {
       setStep((prev) => (prev + 1) as any);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -246,13 +590,13 @@ export const CheckoutModal: React.FC = () => {
   };
 
   const handlePrevStep = () => {
+    setError(null);
     if (step > 1) {
       setStep((prev) => (prev - 1) as any);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
-  // Secure checkout submit
   // Load Razorpay SDK Script dynamically if selected
   useEffect(() => {
     if (paymentGateway === 'razorpay' && typeof document !== 'undefined' && !document.getElementById('razorpay-sdk-script')) {
@@ -264,41 +608,60 @@ export const CheckoutModal: React.FC = () => {
     }
   }, [paymentGateway]);
 
-  const completeOrderSuccess = async (orderId: string, verifyData: any, itemsData: any[]) => {
+  const completeOrderSuccess = async (
+    orderId: string,
+    verifyData: any,
+    itemsData: any[],
+    overrides?: { isCod?: boolean; authoritativeTotal?: number; authoritativeShippingCost?: number }
+  ) => {
     window.dispatchEvent(new Event('refresh-products'));
 
     const resolvedOrderId = verifyData?.orderId || orderId;
+    const isCod = Boolean(overrides?.isCod || paymentGateway === 'cod');
+    const resolvedTotal = overrides?.authoritativeTotal ?? finalTotal;
+    const resolvedShipping = overrides?.authoritativeShippingCost ?? shippingCost;
+    const effectiveBilling = sameAsShippingBilling ? shippingAddress : billingAddress;
+
+    const paymentLabel = isCod
+      ? 'Cash on Delivery (COD)'
+      : paymentGateway === 'stripe'
+      ? 'Stripe Credit Card'
+      : paymentGateway === 'razorpay'
+      ? 'Razorpay UPI/Card'
+      : 'PayPal Secure Wallet';
 
     const finalOrder = {
       orderId: resolvedOrderId,
-      transactionId: verifyData.transactionId || null,
-      paymentMethod: paymentGateway === 'stripe' ? 'Stripe Credit Card' : paymentGateway === 'razorpay' ? 'Razorpay UPI/Card' : 'PayPal Secure Wallet',
+      transactionId: verifyData.transactionId || (isCod ? `COD-${resolvedOrderId.slice(-6).toUpperCase()}` : null),
+      paymentMethod: paymentLabel,
       trackingNumber: verifyData.trackingNumber,
-      trackingCarrier: verifyData.trackingCarrier,
+      trackingCarrier: verifyData.trackingCarrier || selectedCarrier,
       items: itemsData,
       address: shippingAddress,
-      total: finalTotal,
-      createdAt: new Date().toISOString()
+      billingAddress: effectiveBilling,
+      total: resolvedTotal,
+      estimatedDeliveryDate: indianQuote?.estimatedDeliveryDate,
+      createdAt: new Date().toISOString(),
     };
 
     cacheOrderRecord({
       id: resolvedOrderId,
       userId: user?.id || null,
-      guestEmail: user ? undefined : 'guest.buyer@gmail.com',
+      guestEmail: user ? undefined : contactEmail || 'guest.buyer@gmail.com',
       currency,
       items: itemsData,
       shippingAddress,
-      billingAddress: shippingAddress,
-      paymentMethod: finalOrder.paymentMethod,
-      paymentStatus: 'paid',
+      billingAddress: effectiveBilling,
+      paymentMethod: paymentLabel,
+      paymentStatus: isCod ? 'pending' : 'paid',
       orderStatus: 'processing',
       couponApplied: coupon?.code || null,
       discountAmount,
       taxAmount,
-      shippingCost,
-      totalAmount: finalTotal,
+      shippingCost: resolvedShipping,
+      totalAmount: resolvedTotal,
       stockDeducted: true,
-      transactionId: verifyData.transactionId || null,
+      transactionId: finalOrder.transactionId,
       shippingCarrier: selectedCarrier,
       shippingService: selectedService,
       shippingLabelUrl: verifyData.shippingLabelUrl || null,
@@ -307,9 +670,11 @@ export const CheckoutModal: React.FC = () => {
       trackingCarrier: verifyData.trackingCarrier || selectedCarrier || null,
       trackingHistory: [
         {
-          status: 'Payment Verified',
+          status: isCod ? 'COD Confirmed' : 'Payment Verified',
           date: finalOrder.createdAt,
-          description: `Payment successfully captured. Envia shipment #${verifyData.trackingNumber || 'PENDING'} prepared.`,
+          description: isCod
+            ? `COD order confirmed for PIN ${cleanPin}. Shipment AWB #${verifyData.trackingNumber || 'ASSIGNED'} scheduled.`
+            : `Payment captured. Shipment #${verifyData.trackingNumber || 'PENDING'} prepared.`,
         },
       ],
       createdAt: finalOrder.createdAt,
@@ -320,10 +685,10 @@ export const CheckoutModal: React.FC = () => {
     setCompletedOrder(finalOrder);
     showToast({
       type: 'checkout',
-      title: 'Order Placed Successfully!',
-      message: `Order #${resolvedOrderId.slice(-6).toUpperCase()} confirmed (${formatPrice(finalTotal)}). Tracking #: ${verifyData.trackingNumber || 'Processing'}`,
+      title: isCod ? 'COD Order Confirmed!' : 'Order Placed Successfully!',
+      message: `Order #${resolvedOrderId.slice(-6).toUpperCase()} (${formatPrice(resolvedTotal)}). AWB: ${verifyData.trackingNumber || 'Processing'}`,
       actionLabel: 'View Orders',
-      onAction: () => setView('orders')
+      onAction: () => setView('orders'),
     });
 
     if (isGoogleConnected) {
@@ -334,13 +699,12 @@ export const CheckoutModal: React.FC = () => {
         if (sheetId) {
           setSavedSheetId(sheetId);
         } else {
-          setSaveSheetError("Could not automatically save to Google Sheets.");
+          setSaveSheetError('Could not automatically save to Google Sheets.');
         }
       } catch (sheetsErr: any) {
-        console.warn('Auto-saving to Google Sheets failed:', sheetsErr);
-        const errMsg = sheetsErr.message || "Failed to save to Google Sheets.";
+        const errMsg = sheetsErr.message || 'Failed to save to Google Sheets.';
         setSaveSheetError(errMsg);
-        if (errMsg.includes("expired or unauthorized") || errMsg.includes("401") || errMsg.includes("UNAUTHENTICATED")) {
+        if (errMsg.includes('expired or unauthorized') || errMsg.includes('401') || errMsg.includes('UNAUTHENTICATED')) {
           setIsGoogleConnected(false);
         }
       } finally {
@@ -384,13 +748,13 @@ export const CheckoutModal: React.FC = () => {
         verifyRes = await fetch('/api/payments/verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestBody)
+          body: JSON.stringify(requestBody),
         });
         data = await parseJsonSafe<any>(verifyRes, null);
       } catch (networkErr: any) {
         if (attempt < maxAttempts) {
           setVerifyingStatus(`Connection issue — retrying verification (${attempt + 1}/${maxAttempts})...`);
-          await new Promise(resolve => setTimeout(resolve, attempt * 600));
+          await new Promise((resolve) => setTimeout(resolve, attempt * 600));
           continue;
         }
         throw new Error(networkErr?.message || `Unable to reach ${gatewayLabel} payment verification API. Order was not saved.`);
@@ -407,14 +771,13 @@ export const CheckoutModal: React.FC = () => {
         throw dbErr;
       }
 
-      // Retry transient 5xx responses before surfacing explicit error
       if (!data || verifyRes.status === 404 || verifyRes.status >= 500) {
         if (attempt < maxAttempts && verifyRes.status >= 500) {
           setVerifyingStatus(`Server busy — retrying verification (${attempt + 1}/${maxAttempts})...`);
-          await new Promise(resolve => setTimeout(resolve, attempt * 600));
+          await new Promise((resolve) => setTimeout(resolve, attempt * 600));
           continue;
         }
-        throw new Error(data?.message || `Payment verification failed (HTTP ${verifyRes.status}). Order could not be saved to database.`);
+        throw new Error(data?.message || `Payment verification failed (HTTP ${verifyRes.status}). Order could not be saved.`);
       }
 
       const isSimulated = data?.code === 'SIMULATED_FAILURE';
@@ -423,7 +786,7 @@ export const CheckoutModal: React.FC = () => {
 
       if (isRetryable && attempt < maxAttempts) {
         setVerifyingStatus(`Signature check failed — retrying (${attempt + 1}/${maxAttempts})...`);
-        await new Promise(resolve => setTimeout(resolve, attempt * 600));
+        await new Promise((resolve) => setTimeout(resolve, attempt * 600));
         continue;
       }
 
@@ -473,32 +836,33 @@ export const CheckoutModal: React.FC = () => {
     setPendingRetryContext(null);
     setLoading(true);
 
-    // Convert items structure for backend
-    const itemsData = cart.map(item => {
+    const itemsData = cart.map((item) => {
       const prod = products[item.productId];
-      const finalPrice = item.customPrice !== undefined ? item.customPrice : (prod ? (prod.price * (1 - prod.discount / 100)) : 0);
+      const finalPrice = item.customPrice !== undefined ? item.customPrice : prod ? prod.price * (1 - prod.discount / 100) : 0;
       return {
         productId: item.productId,
         name: prod?.name || 'Curated Product',
         price: finalPrice,
         quantity: item.quantity,
         variant: item.variant,
-        image: prod?.images[0] || ''
+        image: prod?.images[0] || '',
       };
     });
 
     let createdOrderId: string | null = null;
     let stockAlreadyRestored = false;
     try {
-      // 1. Create Order Draft on Server (with seamless local sandbox fallback if serverless API is unavailable)
+      const effectiveBilling = sameAsShippingBilling ? shippingAddress : billingAddress;
       const createPayload = {
         gateway: paymentGateway,
         items: itemsData,
         shippingAddress,
-        billingAddress: shippingAddress,
+        billingAddress: effectiveBilling,
+        deliveryInstructions: deliveryInstructions.trim() || undefined,
+        pickupPincode: indianQuote?.pickupPincode,
         userId: user?.id || null,
         userSnapshot: user || undefined,
-        guestEmail: user ? undefined : 'guest.buyer@gmail.com',
+        guestEmail: user ? undefined : contactEmail.trim() || 'guest.buyer@gmail.com',
         currency,
         couponCode: coupon?.code || null,
         subtotal,
@@ -507,11 +871,12 @@ export const CheckoutModal: React.FC = () => {
         shippingService: selectedService,
         taxAmount,
         discountAmount,
-        totalAmount: finalTotal
+        totalAmount: finalTotal,
       };
 
       let orderId: string | null = null;
       let paymentOrder: any = null;
+      let createResponseData: any = null;
       let lastCreateError: string | null = null;
 
       for (let createAttempt = 1; createAttempt <= 2; createAttempt++) {
@@ -519,13 +884,14 @@ export const CheckoutModal: React.FC = () => {
           const createRes = await fetch('/api/payments/create', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(createPayload)
+            body: JSON.stringify(createPayload),
           });
           const data = await parseJsonSafe<any>(createRes, null);
 
           if (createRes.ok && data?.orderId && data?.paymentOrder) {
             orderId = data.orderId;
             paymentOrder = data.paymentOrder;
+            createResponseData = data;
             break;
           } else if (
             (createRes.status === 400 || createRes.status === 409 || createRes.status === 422 || createRes.status === 503) &&
@@ -535,77 +901,102 @@ export const CheckoutModal: React.FC = () => {
             apiErr.isFatalApiError = true;
             throw apiErr;
           } else {
-            lastCreateError = data?.message || `Checkout API error (${formatHttpStatus(createRes)}). Order was not saved to PostgreSQL.`;
+            lastCreateError = data?.message || `Checkout API error (${formatHttpStatus(createRes)}).`;
           }
           if (createAttempt < 2) {
-            await new Promise(resolve => setTimeout(resolve, 400));
+            await new Promise((resolve) => setTimeout(resolve, 400));
           }
         } catch (createErr: any) {
-          if (createErr?.isFatalApiError) {
-            throw createErr;
-          }
+          if (createErr?.isFatalApiError) throw createErr;
           lastCreateError = createErr?.message || 'Unable to connect to checkout API.';
           if (createAttempt < 2) {
-            await new Promise(resolve => setTimeout(resolve, 400));
+            await new Promise((resolve) => setTimeout(resolve, 400));
           }
         }
       }
 
       if (!orderId || !paymentOrder) {
-        throw new Error(lastCreateError || 'Failed to create order in PostgreSQL database.');
+        throw new Error(lastCreateError || 'Failed to create order.');
       }
       createdOrderId = orderId;
 
-      // 2. Check if payment failure was explicitly requested or simulated
-      const isRazorpayFail = paymentGateway === 'razorpay' && razorpayMethod === 'upi_id' && upiId.toLowerCase().includes('fail');
+      // Sync authoritative shipping/total returned by backend validation
+      if (typeof createResponseData?.authoritativeShippingCost === 'number') {
+        setShippingCost(createResponseData.authoritativeShippingCost);
+      }
+
+      // Cash on Delivery skips gateway payment verification
+      if (paymentGateway === 'cod' || createResponseData?.codConfirmed) {
+        await completeOrderSuccess(orderId, createResponseData, itemsData, {
+          isCod: true,
+          authoritativeTotal: createResponseData?.authoritativeTotal ?? finalTotal,
+          authoritativeShippingCost: createResponseData?.authoritativeShippingCost ?? shippingCost,
+        });
+        return;
+      }
+
+      const onlineGateway = paymentGateway as 'stripe' | 'razorpay' | 'paypal';
+      const isRazorpayFail = onlineGateway === 'razorpay' && razorpayMethod === 'upi_id' && upiId.toLowerCase().includes('fail');
       const isGeneralFail = simulateFailure || isRazorpayFail;
 
-      // Prefer server-authoritative key ID so frontend SDK and server verification use matching credentials
       const envRzpKey = (import.meta as any).env?.VITE_RAZORPAY_KEY_ID;
-      if (envRzpKey && paymentOrder?.publicKeyId && envRzpKey !== paymentOrder.publicKeyId) {
-        console.warn('[CheckoutPayment] VITE_RAZORPAY_KEY_ID differs from server RAZORPAY_KEY_ID; using server key ID for consistency.');
-      }
       const rzpKey = paymentOrder?.publicKeyId || envRzpKey;
-      const isLiveRazorpayOrder = paymentOrder?.mode === 'live' || (typeof paymentOrder?.id === 'string' && !paymentOrder.id.startsWith('order_mock_'));
-      if (paymentGateway === 'razorpay' && razorpayMethod === 'sdk' && rzpKey && isLiveRazorpayOrder && typeof window !== 'undefined' && (window as any).Razorpay && !isGeneralFail) {
-        const inrPaise = currency === 'INR' ? Math.round(finalTotal * 100) : Math.round(finalTotal * 83.50 * 100);
+      const isLiveRazorpayOrder =
+        paymentOrder?.mode === 'live' || (typeof paymentOrder?.id === 'string' && !paymentOrder.id.startsWith('order_mock_'));
+
+      if (
+        onlineGateway === 'razorpay' &&
+        razorpayMethod === 'sdk' &&
+        rzpKey &&
+        isLiveRazorpayOrder &&
+        typeof window !== 'undefined' &&
+        (window as any).Razorpay &&
+        !isGeneralFail
+      ) {
+        const authoritativeAmountUsd = createResponseData?.authoritativeTotal ?? finalTotal;
+        const inrPaise = Math.round(authoritativeAmountUsd * INR_PER_USD * 100);
         await new Promise<void>((resolve, reject) => {
           const options = {
             key: rzpKey,
             amount: inrPaise,
             currency: 'INR',
-            name: 'ApexStore',
+            name: 'AmtaShop',
             description: `Payment for Order #${orderId}`,
             order_id: paymentOrder.id,
             prefill: {
               name: shippingAddress.name,
-              email: user?.email || 'buyer@example.com',
-              contact: shippingAddress.phone || '9999999999'
+              email: contactEmail || user?.email || 'buyer@example.com',
+              contact: shippingAddress.phone || '9999999999',
             },
             handler: async (response: any) => {
               try {
-                const { verifyData } = await verifyPaymentWithRetry({
-                  orderId: orderId!,
-                  paymentId: response.razorpay_payment_id,
-                  razorpayOrderId: response.razorpay_order_id || paymentOrder.id,
-                  signature: response.razorpay_signature,
-                  gateway: 'razorpay'
-                }, itemsData, createPayload);
+                const { verifyData } = await verifyPaymentWithRetry(
+                  {
+                    orderId: orderId!,
+                    paymentId: response.razorpay_payment_id,
+                    razorpayOrderId: response.razorpay_order_id || paymentOrder.id,
+                    signature: response.razorpay_signature,
+                    gateway: 'razorpay',
+                  },
+                  itemsData,
+                  createPayload
+                );
 
-                await completeOrderSuccess(verifyData?.orderId || orderId!, verifyData, itemsData);
+                await completeOrderSuccess(verifyData?.orderId || orderId!, verifyData, itemsData, {
+                  authoritativeTotal: createResponseData?.authoritativeTotal,
+                  authoritativeShippingCost: createResponseData?.authoritativeShippingCost,
+                });
                 resolve();
               } catch (err: any) {
-                if (err?.stockRestored) {
-                  stockAlreadyRestored = true;
-                }
+                if (err?.stockRestored) stockAlreadyRestored = true;
                 reject(err);
               }
             },
             modal: {
               ondismiss: () => {
                 reject(new Error('Razorpay popup closed. Switch to "Dynamic QR Code" tab for instant sandbox payment.'));
-              }
-            }
+              },
+            },
           };
 
           try {
@@ -622,37 +1013,37 @@ export const CheckoutModal: React.FC = () => {
         return;
       }
 
-      // 3. Direct API verification signature validation (Sandbox/Simulation mode) with automatic retry
       const signature = isGeneralFail ? 'sig_fail' : `sig_mock_${Math.random().toString(36).substring(2, 10)}`;
-      const { verifyData } = await verifyPaymentWithRetry({
-        orderId,
-        paymentId: paymentOrder.id,
-        razorpayOrderId: paymentOrder.id,
-        gateway: paymentGateway,
-        signature
-      }, itemsData, createPayload);
+      const { verifyData } = await verifyPaymentWithRetry(
+        {
+          orderId,
+          paymentId: paymentOrder.id,
+          razorpayOrderId: paymentOrder.id,
+          gateway: onlineGateway,
+          signature,
+        },
+        itemsData,
+        createPayload
+      );
 
-      await completeOrderSuccess(verifyData?.orderId || orderId, verifyData, itemsData);
+      await completeOrderSuccess(verifyData?.orderId || orderId, verifyData, itemsData, {
+        authoritativeTotal: createResponseData?.authoritativeTotal,
+        authoritativeShippingCost: createResponseData?.authoritativeShippingCost,
+      });
     } catch (err: any) {
-      if (err?.stockRestored) {
-        stockAlreadyRestored = true;
-      }
+      if (err?.stockRestored) stockAlreadyRestored = true;
       const errorMsg = err.message || 'Transaction authorization declined.';
       setError(errorMsg);
-      
-      // Notify backend of payment failure to restore product stock item count (unless /api/payments/verify already restored it)
+
       if (createdOrderId && !stockAlreadyRestored && !createdOrderId.startsWith('orde_loc_')) {
         try {
           await fetch('/api/payments/fail', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ orderId: createdOrderId, reason: errorMsg })
+            body: JSON.stringify({ orderId: createdOrderId, reason: errorMsg }),
           });
-        } catch (failErr) {
-          console.warn('Failed to notify payment failure:', failErr);
-        }
+        } catch {}
       }
-      // Refresh products in frontend so restored stock is immediately reflected
       window.dispatchEvent(new Event('refresh-products'));
     } finally {
       setVerifyingStatus(null);
@@ -660,87 +1051,84 @@ export const CheckoutModal: React.FC = () => {
     }
   };
 
-  // If order was successfully completed, show visual invoice card!
   if (completedOrder) {
     return (
       <div className="py-12 max-w-2xl mx-auto px-4" id="checkout-success-view">
-        <div className="rounded-3xl bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 p-8 shadow-2xl text-center space-y-6">
-          <div className="mx-auto h-16 w-16 bg-green-50 dark:bg-green-950/20 rounded-full flex items-center justify-center text-green-500 scale-110">
-            <CheckCircle className="h-10 w-10" />
+        <div className="rounded-3xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-8 text-center space-y-6">
+          <div className="mx-auto h-16 w-16 bg-emerald-50 dark:bg-emerald-950/30 rounded-full flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+            <CheckCircle className="h-9 w-9" />
           </div>
 
           <div className="space-y-1">
             <h2 className="text-2xl font-black font-sans tracking-tight text-neutral-900 dark:text-white">
-              {t('checkout.success')}
+              {completedOrder.paymentMethod?.includes('COD')
+                ? 'Order Confirmed (Cash on Delivery)'
+                : t('checkout.success')}
             </h2>
             <p className="text-xs text-neutral-500">
-              An invoice email confirmation has been dispatched.
+              Your shipment manifest and invoice details are recorded below.
             </p>
           </div>
 
-          {/* Details summary */}
-          <div className="p-5 bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl border border-neutral-100 dark:border-neutral-800 text-left space-y-4">
+          <div className="p-5 bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl border border-neutral-200 dark:border-neutral-800 text-left space-y-3">
             <div className="flex justify-between items-center text-xs">
-              <span className="text-neutral-400 font-semibold">{t('checkout.order_id')}</span>
-              <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100">{completedOrder.orderId}</span>
+              <span className="text-neutral-500 font-medium">{t('checkout.order_id')}</span>
+              <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100 tabular-nums">{completedOrder.orderId}</span>
             </div>
 
             {completedOrder.transactionId && (
               <div className="flex justify-between items-center text-xs">
-                <span className="text-neutral-400 font-semibold">Transaction ID</span>
-                <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100">{completedOrder.transactionId}</span>
+                <span className="text-neutral-500 font-medium">Reference ID</span>
+                <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100 tabular-nums">{completedOrder.transactionId}</span>
               </div>
             )}
 
-            {completedOrder.paymentMethod && (
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-neutral-400 font-semibold">Payment Method</span>
-                <span className="font-sans font-bold text-neutral-900 dark:text-neutral-200">{completedOrder.paymentMethod}</span>
-              </div>
-            )}
-            
             <div className="flex justify-between items-center text-xs">
-              <span className="text-neutral-400 font-semibold">Delivery Carrier</span>
-              <span className="font-sans font-bold text-neutral-900 dark:text-neutral-200">
-                {completedOrder.trackingCarrier}
+              <span className="text-neutral-500 font-medium">Payment Method</span>
+              <span className="font-sans font-bold text-neutral-900 dark:text-neutral-200">{completedOrder.paymentMethod}</span>
+            </div>
+
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-neutral-500 font-medium">Courier Partner</span>
+              <span className="font-sans font-bold text-neutral-900 dark:text-neutral-200">{completedOrder.trackingCarrier}</span>
+            </div>
+
+            <div className="flex justify-between items-center text-xs border-b border-neutral-200/70 dark:border-neutral-800 pb-3">
+              <span className="text-neutral-500 font-medium">AWB / Tracking #</span>
+              <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100 tabular-nums">
+                {completedOrder.trackingNumber || 'Manifesting'}
               </span>
             </div>
 
-            <div className="flex justify-between items-center text-xs border-b border-neutral-200/50 dark:border-neutral-800 pb-3">
-              <span className="text-neutral-400 font-semibold">{t('checkout.tracking')}</span>
-              <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100">
-                {completedOrder.trackingNumber}
-              </span>
-            </div>
-
-            {/* Address */}
-            <div className="text-xs space-y-1 border-b border-neutral-200/50 dark:border-neutral-800 pb-3">
-              <span className="text-neutral-400 font-semibold block">{t('checkout.shipping')}</span>
+            <div className="text-xs space-y-1 border-b border-neutral-200/70 dark:border-neutral-800 pb-3">
+              <span className="text-neutral-500 font-medium block">{t('checkout.shipping')}</span>
               <p className="font-bold text-neutral-800 dark:text-neutral-200">{completedOrder.address.name}</p>
-              <p className="text-neutral-500">{completedOrder.address.street}, {completedOrder.address.city}, {completedOrder.address.state} {completedOrder.address.postalCode}</p>
+              <p className="text-neutral-500">
+                {completedOrder.address.street}, {completedOrder.address.city}, {completedOrder.address.state}{' '}
+                {completedOrder.address.postalCode}, {completedOrder.address.country}
+              </p>
             </div>
 
-            {/* Total */}
             <div className="flex justify-between items-baseline text-xs">
-              <span className="text-neutral-400 font-semibold">Authorized Amount</span>
-              <span className="font-mono font-black text-sm text-neutral-950 dark:text-neutral-100">
+              <span className="text-neutral-500 font-medium">Total Payable</span>
+              <span className="font-mono font-black text-sm text-neutral-950 dark:text-neutral-100 tabular-nums">
                 {formatPrice(completedOrder.total)}
               </span>
             </div>
           </div>
 
           {/* Google Sheets Sync status */}
-          <div className="p-5 bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl border border-neutral-100 dark:border-neutral-800 text-left space-y-3">
-            <h4 className="text-xs font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5">
+          <div className="p-5 bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl border border-neutral-200 dark:border-neutral-800 text-left space-y-3">
+            <h4 className="text-xs font-black tracking-wider text-neutral-500 uppercase font-mono flex items-center gap-1.5">
               <Package className="h-4 w-4" />
               Google Sheets Synchronization
             </h4>
 
             {savedSheetId ? (
               <div className="space-y-2">
-                <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1.5 font-semibold">
+                <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 font-semibold">
                   <CheckCircle className="h-4 w-4 shrink-0" />
-                  Order successfully backed up to your Google Sheet!
+                  Order successfully backed up to your Google Sheet.
                 </p>
                 <a
                   href={`https://docs.google.com/spreadsheets/d/${savedSheetId}`}
@@ -753,13 +1141,11 @@ export const CheckoutModal: React.FC = () => {
                 </a>
               </div>
             ) : isSavingToSheet ? (
-              <p className="text-xs text-neutral-500 animate-pulse">
-                Saving transaction data to Google Sheets...
-              </p>
+              <p className="text-xs text-neutral-500 animate-pulse">Saving transaction data to Google Sheets...</p>
             ) : isGoogleConnected ? (
               <div className="space-y-3">
                 <p className="text-xs text-red-500 font-semibold">
-                  {saveSheetError || "Connected to Google Sheets, but order was not fully exported."}
+                  {saveSheetError || 'Connected to Google Sheets, but order was not fully exported.'}
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -769,17 +1155,10 @@ export const CheckoutModal: React.FC = () => {
                       setSaveSheetError(null);
                       try {
                         const sheetId = await saveOrderToSheet(completedOrder);
-                        if (sheetId) {
-                          setSavedSheetId(sheetId);
-                        } else {
-                          setSaveSheetError("Could not save to Google Sheet. Check API scopes.");
-                        }
+                        if (sheetId) setSavedSheetId(sheetId);
+                        else setSaveSheetError('Could not save to Google Sheet. Check API scopes.');
                       } catch (err: any) {
-                        console.error(err);
-                        setSaveSheetError(err.message || "Failed to save to Google Sheets.");
-                        if (err.message && (err.message.includes("expired or unauthorized") || err.message.includes("401") || err.message.includes("UNAUTHENTICATED"))) {
-                          setIsGoogleConnected(false);
-                        }
+                        setSaveSheetError(err.message || 'Failed to save to Google Sheets.');
                       } finally {
                         setIsSavingToSheet(false);
                       }
@@ -795,7 +1174,7 @@ export const CheckoutModal: React.FC = () => {
                       setIsGoogleConnected(false);
                       setSaveSheetError(null);
                     }}
-                    className="py-1.5 px-3 border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 font-bold text-xs rounded-lg cursor-pointer hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    className="py-1.5 px-3 border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 font-bold text-xs rounded-lg cursor-pointer"
                   >
                     Disconnect
                   </button>
@@ -804,7 +1183,7 @@ export const CheckoutModal: React.FC = () => {
             ) : (
               <div className="space-y-3">
                 <p className="text-xs text-neutral-500">
-                  Connect your Google Drive and Google Sheets to automatically export order transaction data.
+                  Connect Google Drive and Sheets to export your order confirmation automatically.
                 </p>
                 <button
                   type="button"
@@ -816,23 +1195,15 @@ export const CheckoutModal: React.FC = () => {
                         setIsSavingToSheet(true);
                         setSaveSheetError(null);
                         const sheetId = await saveOrderToSheet(completedOrder);
-                        if (sheetId) {
-                          setSavedSheetId(sheetId);
-                        } else {
-                          setSaveSheetError("Could not save to Google Sheet. Check API scopes.");
-                        }
+                        if (sheetId) setSavedSheetId(sheetId);
                       }
                     } catch (err: any) {
-                      console.error(err);
-                      setSaveSheetError(err.message || "Failed to sign in with Google.");
-                      if (err.message && (err.message.includes("expired or unauthorized") || err.message.includes("401") || err.message.includes("UNAUTHENTICATED"))) {
-                        setIsGoogleConnected(false);
-                      }
+                      setSaveSheetError(err.message || 'Failed to sign in with Google.');
                     } finally {
                       setIsSavingToSheet(false);
                     }
                   }}
-                  className="py-2 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-lg flex items-center gap-1.5 cursor-pointer shadow-md"
+                  className="py-2 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   Connect to Google Sheets
                 </button>
@@ -840,7 +1211,7 @@ export const CheckoutModal: React.FC = () => {
             )}
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 pt-4">
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <button
               onClick={() => setView('orders')}
               className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl transition cursor-pointer"
@@ -849,7 +1220,7 @@ export const CheckoutModal: React.FC = () => {
             </button>
             <button
               onClick={() => setView('home')}
-              className="flex-1 py-3 px-4 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-700 dark:text-neutral-300 font-semibold text-xs rounded-xl transition"
+              className="flex-1 py-3 px-4 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-semibold text-xs rounded-xl transition cursor-pointer"
             >
               Continue Shopping
             </button>
@@ -859,10 +1230,12 @@ export const CheckoutModal: React.FC = () => {
     );
   }
 
+  const netSubtotalInr = Math.max(0, (subtotal - discountAmount) * INR_PER_USD);
+  const freeThresholdInr = indianQuote?.freeShippingThreshold ?? 999;
+  const freeRemainingInr = Math.max(0, freeThresholdInr - netSubtotalInr);
+
   return (
     <div className="py-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" id="checkout-view">
-      
-      {/* Back button */}
       <button
         onClick={() => setView('home')}
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 mb-6 cursor-pointer"
@@ -871,31 +1244,54 @@ export const CheckoutModal: React.FC = () => {
         Return to Catalog
       </button>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-12 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-10 items-start">
         {/* Left: Interactive Multi-step Form */}
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 sm:p-8 shadow-xl">
-            
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl p-6 sm:p-8">
             {/* Step Indicators */}
-            <div className="flex justify-between items-center mb-8 pb-6 border-b border-neutral-100 dark:border-neutral-800">
+            <div className="flex justify-between items-center mb-8 pb-6 border-b border-neutral-200 dark:border-neutral-800">
               <div className="flex items-center gap-2">
-                <div className={`h-7 w-7 rounded-full flex items-center justify-center font-bold text-xs ${step >= 1 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-400'}`}>1</div>
-                <span className={`text-xs font-bold ${step === 1 ? 'text-neutral-900 dark:text-white' : 'text-neutral-400'}`}>Shipping</span>
+                <div
+                  className={`h-7 w-7 rounded-full flex items-center justify-center font-bold text-xs tabular-nums ${
+                    step >= 1 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-400'
+                  }`}
+                >
+                  1
+                </div>
+                <span className={`text-xs font-bold ${step === 1 ? 'text-neutral-900 dark:text-white' : 'text-neutral-400'}`}>
+                  Address &amp; PIN Check
+                </span>
               </div>
               <div className="h-px bg-neutral-200 dark:bg-neutral-800 flex-1 mx-3" />
               <div className="flex items-center gap-2">
-                <div className={`h-7 w-7 rounded-full flex items-center justify-center font-bold text-xs ${step >= 2 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-400'}`}>2</div>
-                <span className={`text-xs font-bold ${step === 2 ? 'text-neutral-900 dark:text-white' : 'text-neutral-400'}`}>Delivery</span>
+                <div
+                  className={`h-7 w-7 rounded-full flex items-center justify-center font-bold text-xs tabular-nums ${
+                    step >= 2 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-400'
+                  }`}
+                >
+                  2
+                </div>
+                <span className={`text-xs font-bold ${step === 2 ? 'text-neutral-900 dark:text-white' : 'text-neutral-400'}`}>
+                  Delivery &amp; Rates
+                </span>
               </div>
               <div className="h-px bg-neutral-200 dark:bg-neutral-800 flex-1 mx-3" />
               <div className="flex items-center gap-2">
-                <div className={`h-7 w-7 rounded-full flex items-center justify-center font-bold text-xs ${step >= 3 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-400'}`}>3</div>
-                <span className={`text-xs font-bold ${step === 3 ? 'text-neutral-900 dark:text-white' : 'text-neutral-400'}`}>Payment</span>
+                <div
+                  className={`h-7 w-7 rounded-full flex items-center justify-center font-bold text-xs tabular-nums ${
+                    step >= 3 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950' : 'bg-neutral-100 text-neutral-400'
+                  }`}
+                >
+                  3
+                </div>
+                <span className={`text-xs font-bold ${step === 3 ? 'text-neutral-900 dark:text-white' : 'text-neutral-400'}`}>
+                  Payment / COD
+                </span>
               </div>
             </div>
 
             {error && (
-              <div className="mb-6 text-xs bg-red-50 text-red-600 dark:bg-red-950/20 dark:text-red-400 p-4 rounded-xl border border-red-100 dark:border-red-900/30 space-y-2.5">
+              <div className="mb-6 text-xs bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300 p-4 rounded-xl border border-red-200 dark:border-red-900/40 space-y-2.5">
                 <div className="flex items-start gap-2">
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{error}</span>
@@ -906,9 +1302,7 @@ export const CheckoutModal: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setSimulateFailure(false);
-                        if (upiId.toLowerCase().includes('fail')) {
-                          setUpiId('success@razorpay');
-                        }
+                        if (upiId.toLowerCase().includes('fail')) setUpiId('success@razorpay');
                         setError(null);
                       }}
                       className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
@@ -927,22 +1321,64 @@ export const CheckoutModal: React.FC = () => {
                       className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Zap className="h-3.5 w-3.5" />
-                      {loading ? (verifyingStatus || 'Retrying verification...') : 'Retry Signature Verification'}
+                      {loading ? verifyingStatus || 'Retrying verification...' : 'Retry Signature Verification'}
                     </button>
                   </div>
                 )}
               </div>
             )}
 
-            {/* STEP 1: SHIPPING ADDRESS */}
+            {/* STEP 1: SHIPPING ADDRESS + INDIAN PIN CHECK */}
             {step === 1 && (
-              <form onSubmit={handleNextStep} className="space-y-4">
-                <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5 mb-4">
-                  <MapPin className="h-4 w-4" />
-                  {t('checkout.shipping')}
-                </h3>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <form onSubmit={handleNextStep} className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-black tracking-wider text-neutral-500 uppercase font-mono flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4" />
+                    {t('checkout.shipping')}
+                  </h3>
+                  <span className="text-[11px] font-medium text-neutral-500">
+                    PIN-verified multi-warehouse fulfillment
+                  </span>
+                </div>
+
+                {/* Saved Address Selector */}
+                {user?.addresses && user.addresses.length > 0 && (
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-semibold text-neutral-500 block">Saved Addresses</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {user.addresses.map((addr) => {
+                        const active =
+                          shippingAddress.street === addr.street && shippingAddress.postalCode === addr.postalCode;
+                        return (
+                          <button
+                            key={addr.id}
+                            type="button"
+                            onClick={() => {
+                              setShippingAddress({ ...addr, type: 'shipping' });
+                              setPincodeResult(null);
+                              if (/^[1-9][0-9]{5}$/.test(addr.postalCode.trim())) {
+                                handleCheckPincode(addr.postalCode.trim());
+                              }
+                            }}
+                            className={`text-left p-3 rounded-xl border text-xs transition cursor-pointer ${
+                              active
+                                ? 'border-neutral-900 dark:border-white bg-neutral-50 dark:bg-neutral-800/60'
+                                : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800/30'
+                            }`}
+                          >
+                            <p className="font-bold text-neutral-900 dark:text-white">{addr.name}</p>
+                            <p className="text-neutral-500 line-clamp-1">{addr.street}</p>
+                            <p className="text-[11px] font-mono text-neutral-400">
+                              {addr.city}, {addr.state} {addr.postalCode}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Full Name</label>
                     <input
@@ -950,157 +1386,587 @@ export const CheckoutModal: React.FC = () => {
                       required
                       value={shippingAddress.name}
                       onChange={(e) => setShippingAddress({ ...shippingAddress, name: e.target.value })}
-                      placeholder="Jane Doe"
-                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                      placeholder="Aarav Mehta"
+                      className="w-full px-3.5 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Phone Number</label>
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      required
+                      value={contactEmail}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="buyer@example.com"
+                      className="w-full px-3.5 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Mobile Phone</label>
                     <input
                       type="tel"
                       required
                       value={shippingAddress.phone}
                       onChange={(e) => setShippingAddress({ ...shippingAddress, phone: e.target.value })}
-                      placeholder="+1 (555) 123-4567"
-                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                      placeholder="+91 98765 43210"
+                      className="w-full px-3.5 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
                     />
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Country / Region</label>
+                    <select
+                      value={shippingAddress.country}
+                      onChange={(e) => {
+                        setShippingAddress({ ...shippingAddress, country: e.target.value });
+                        setPincodeResult(null);
+                        setPincodeError(null);
+                      }}
+                      className="w-full px-3.5 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    >
+                      <option value="India">India (PIN Code Delivery)</option>
+                      <option value="United States">United States (Envia Multi-Carrier)</option>
+                      <option value="International">International</option>
+                    </select>
+                  </div>
+
+                  {/* Delivery PIN / Postal Code + Check Delivery Button */}
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                      {isIndianCheckout ? '6-Digit Delivery PIN Code' : 'Postal / ZIP Code'}
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        required
+                        maxLength={isIndianCheckout ? 6 : 12}
+                        value={shippingAddress.postalCode}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setShippingAddress({ ...shippingAddress, postalCode: val });
+                          if (pincodeResult && pincodeResult.pincode !== val.trim()) {
+                            setPincodeResult(null);
+                          }
+                          setPincodeError(null);
+                        }}
+                        placeholder={isIndianCheckout ? '110001, 500001, 781001' : '62704'}
+                        className="flex-1 px-3.5 py-2 text-sm font-mono bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden tabular-nums"
+                      />
+                      {isIndianCheckout && (
+                        <button
+                          type="button"
+                          onClick={() => handleCheckPincode()}
+                          disabled={pincodeChecking}
+                          className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-100 text-white dark:text-neutral-950 font-bold text-xs rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          <Search className="h-3.5 w-3.5" />
+                          {pincodeChecking ? 'Checking...' : 'Check Delivery'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Serviceability Result Panel */}
+                {pincodeError && (
+                  <div className="p-3.5 rounded-xl border border-red-200 dark:border-red-900/40 bg-red-50/70 dark:bg-red-950/20 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>{pincodeError}</span>
+                  </div>
+                )}
+
+                {pincodeResult && (
+                  <div
+                    className={`p-4 rounded-xl border text-xs space-y-2.5 ${
+                      !pincodeResult.serviceable
+                        ? 'border-red-200 dark:border-red-900/40 bg-red-50/60 dark:bg-red-950/20'
+                        : pincodeResult.serviceStatus === 'COD_UNAVAILABLE'
+                        ? 'border-amber-200 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-950/20'
+                        : 'border-emerald-200 dark:border-emerald-900/40 bg-emerald-50/60 dark:bg-emerald-950/20'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-neutral-900 dark:text-white">
+                        {pincodeResult.serviceable ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
+                        )}
+                        <span>
+                          {pincodeResult.serviceStatus === 'DELIVERY_AVAILABLE' && 'Delivery Available'}
+                          {pincodeResult.serviceStatus === 'COD_UNAVAILABLE' && 'Prepaid Only (COD Unavailable)'}
+                          {pincodeResult.serviceStatus === 'TEMPORARY_DISRUPTION' && 'Temporary Service Disruption'}
+                          {pincodeResult.serviceStatus === 'COURIER_UNAVAILABLE' && 'Courier Service Unavailable'}
+                          {pincodeResult.serviceStatus === 'DELIVERY_UNAVAILABLE' && 'Delivery Unavailable'}
+                        </span>
+                      </div>
+                      {pincodeResult.estimatedDeliveryDate && pincodeResult.serviceable && (
+                        <span className="font-mono text-[11px] font-bold text-neutral-700 dark:text-neutral-300 tabular-nums">
+                          Est. Delivery:{' '}
+                          {new Date(pincodeResult.estimatedDeliveryDate).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                          })}{' '}
+                          ({pincodeResult.estimatedDaysMin}–{pincodeResult.estimatedDaysMax} days)
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-neutral-700 dark:text-neutral-300">{pincodeResult.message}</p>
+
+                    {pincodeResult.valid && (
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-neutral-600 dark:text-neutral-400 pt-1 border-t border-neutral-200/60 dark:border-neutral-800/60">
+                        <span>
+                          Location: <strong className="text-neutral-900 dark:text-neutral-200">{pincodeResult.city}</strong>,{' '}
+                          {pincodeResult.district}, {pincodeResult.state} ({pincodeResult.region})
+                        </span>
+                        <span>·</span>
+                        <span>
+                          Prepaid: <strong>{pincodeResult.prepaidAvailable ? 'Yes' : 'No'}</strong>
+                        </span>
+                        <span>·</span>
+                        <span>
+                          COD: <strong>{pincodeResult.codAvailable ? 'Available' : 'Unavailable'}</strong>
+                        </span>
+                        <span>·</span>
+                        <span>
+                          Reverse Pickup: <strong>{pincodeResult.reversePickupAvailable ? 'Supported' : 'No'}</strong>
+                        </span>
+                      </div>
+                    )}
+
+                    {pincodeResult.availableCouriers && pincodeResult.availableCouriers.length > 0 && (
+                      <div className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                        Serviceable Couriers:{' '}
+                        <span className="font-semibold text-neutral-900 dark:text-neutral-200">
+                          {pincodeResult.availableCouriers.map((c) => c.courierName).join(' · ')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div>
-                  <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Street Address</label>
+                  <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                    Street Address / House / Apartment
+                  </label>
                   <input
                     type="text"
                     required
                     value={shippingAddress.street}
                     onChange={(e) => setShippingAddress({ ...shippingAddress, street: e.target.value })}
-                    placeholder="742 Evergreen Terrace"
-                    className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                    placeholder="Flat 402, Lotus Towers, MG Road"
+                    className="w-full px-3.5 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <div className="col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
                     <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">City</label>
                     <input
                       type="text"
                       required
                       value={shippingAddress.city}
                       onChange={(e) => setShippingAddress({ ...shippingAddress, city: e.target.value })}
-                      placeholder="Springfield"
-                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                      placeholder="New Delhi"
+                      className="w-full px-3.5 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">State / Prov</label>
+                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">State / Province</label>
                     <input
                       type="text"
                       required
                       value={shippingAddress.state}
                       onChange={(e) => setShippingAddress({ ...shippingAddress, state: e.target.value })}
-                      placeholder="IL"
-                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Postal Code</label>
-                    <input
-                      type="text"
-                      required
-                      value={shippingAddress.postalCode}
-                      onChange={(e) => setShippingAddress({ ...shippingAddress, postalCode: e.target.value })}
-                      placeholder="62704"
-                      className="w-full px-4 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                      placeholder="Delhi"
+                      className="w-full px-3.5 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
                     />
                   </div>
                 </div>
 
+                <div>
+                  <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                    Delivery Instructions (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={deliveryInstructions}
+                    onChange={(e) => setDeliveryInstructions(e.target.value)}
+                    placeholder="Call on arrival, leave with security desk..."
+                    className="w-full px-3.5 py-2 text-sm bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
+                  />
+                </div>
+
+                {/* Billing Address Toggle */}
+                <div className="pt-2 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
+                  <label className="flex items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={sameAsShippingBilling}
+                      onChange={(e) => setSameAsShippingBilling(e.target.checked)}
+                      className="h-4 w-4 rounded border-neutral-300 text-neutral-900"
+                    />
+                    Billing address is the same as shipping address
+                  </label>
+
+                  {!sameAsShippingBilling && (
+                    <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/30 space-y-3">
+                      <h4 className="text-xs font-bold text-neutral-800 dark:text-neutral-200">{t('checkout.billing')}</h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={billingAddress.name}
+                          onChange={(e) => setBillingAddress({ ...billingAddress, name: e.target.value })}
+                          placeholder="Billing Full Name / Company"
+                          className="w-full px-3 py-2 text-xs bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg"
+                        />
+                        <input
+                          type="text"
+                          value={billingAddress.postalCode}
+                          onChange={(e) => setBillingAddress({ ...billingAddress, postalCode: e.target.value })}
+                          placeholder="Billing PIN / Postal Code"
+                          className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={billingAddress.street}
+                        onChange={(e) => setBillingAddress({ ...billingAddress, street: e.target.value })}
+                        placeholder="Billing Street Address"
+                        className="w-full px-3 py-2 text-xs bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg"
+                      />
+                      <div className="grid grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={billingAddress.city}
+                          onChange={(e) => setBillingAddress({ ...billingAddress, city: e.target.value })}
+                          placeholder="Billing City"
+                          className="w-full px-3 py-2 text-xs bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg"
+                        />
+                        <input
+                          type="text"
+                          value={billingAddress.state}
+                          onChange={(e) => setBillingAddress({ ...billingAddress, state: e.target.value })}
+                          placeholder="Billing State"
+                          className="w-full px-3 py-2 text-xs bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="submit"
-                  className="w-full mt-6 py-3 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-black/10"
+                  className="w-full mt-4 py-3 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  Configure Delivery options
+                  Continue to Delivery Options
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </form>
             )}
 
-            {/* STEP 2: DELIVERY CARRIER (ENVIA SHIPPING) */}
+            {/* STEP 2: DELIVERY METHODS & CENTRALIZED RATE ENGINE */}
             {step === 2 && (
-              <form onSubmit={handleNextStep} className="space-y-4">
-                <div className="flex items-center justify-between gap-2 mb-4">
-                  <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5">
+              <form onSubmit={handleNextStep} className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-black tracking-wider text-neutral-500 uppercase font-mono flex items-center gap-1.5">
                     <Truck className="h-4 w-4" />
-                    Delivery Methods
+                    {isSixDigitIndianPin ? 'Delivery Methods & Freight Calculation' : 'Delivery Methods (Envia)'}
                   </h3>
-                  <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold uppercase tracking-wider">
-                    Envia Multi-Carrier
-                  </span>
-                </div>
-                
-                <div className="space-y-3">
-                  {enviaRatesLoading && enviaRates.length === 0 ? (
-                    <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500">
-                      Fetching live shipping quotes via Envia...
-                    </div>
-                  ) : (
-                    (enviaRates.length > 0 ? enviaRates : [
-                      { carrier: 'usps', carrierDescription: 'USPS', service: 'ground_advantage', serviceDescription: 'Standard Postal Delivery (via Envia)', totalPrice: 5.99, deliveryEstimate: '3-5 Business Days' },
-                      { carrier: 'ups', carrierDescription: 'UPS', service: 'ground', serviceDescription: 'UPS Ground Express (via Envia)', totalPrice: 9.99, deliveryEstimate: '2-3 Business Days' },
-                      { carrier: 'fedex', carrierDescription: 'FedEx', service: 'priority_overnight', serviceDescription: 'FedEx Priority Overnight (via Envia)', totalPrice: 12.50, deliveryEstimate: '1-2 Business Days' },
-                    ]).map((rate) => {
-                      const isSelected = selectedCarrier === rate.carrier && selectedService === rate.service;
-                      const isFree = rate.carrier === 'usps' && subtotal > 50;
-                      const displayCost = isFree ? 0 : rate.totalPrice;
-                      return (
-                        <button
-                          key={`${rate.carrier}-${rate.service}`}
-                          type="button"
-                          onClick={() => {
-                            setSelectedCarrier(rate.carrier);
-                            setSelectedService(rate.service);
-                            setShippingCost(displayCost);
-                            setCarrierDays(rate.deliveryEstimate);
-                          }}
-                          className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition cursor-pointer ${
-                            isSelected
-                              ? 'border-neutral-800 bg-neutral-50/50 dark:border-white dark:bg-neutral-800/40'
-                              : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800/20'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100">
-                                {rate.serviceDescription || `${rate.carrierDescription} Shipping`}
-                              </h4>
-                              <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500">
-                                {rate.carrierDescription}
-                              </span>
-                            </div>
-                            <p className="text-[10px] text-neutral-400 mt-0.5">
-                              Estimated timeline: {rate.deliveryEstimate}
-                            </p>
-                          </div>
-                          <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-200">
-                            {isFree ? 'FREE' : formatPrice(displayCost)}
-                          </span>
-                        </button>
-                      );
-                    })
+                  {isSixDigitIndianPin && (
+                    <span className="text-[11px] font-mono font-bold text-neutral-600 dark:text-neutral-400">
+                      PIN {cleanPin} · {pincodeResult?.city}, {pincodeResult?.state}
+                    </span>
                   )}
                 </div>
+
+                {isSixDigitIndianPin ? (
+                  <>
+                    {/* Prepaid vs COD Selection to Recalculate Charges */}
+                    <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-800/30 space-y-2.5">
+                      <span className="text-xs font-bold text-neutral-800 dark:text-neutral-200 block">
+                        Payment Type (Affects COD Handling &amp; Free Shipping Eligibility)
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handlePaymentPreferenceChange('prepaid')}
+                          className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                            indianPaymentMode === 'prepaid'
+                              ? 'border-neutral-900 dark:border-white bg-white dark:bg-neutral-900'
+                              : 'border-neutral-200 dark:border-neutral-700 hover:bg-white dark:hover:bg-neutral-900/50'
+                          }`}
+                        >
+                          <p className="font-bold text-neutral-900 dark:text-white">Prepaid (UPI / Cards / Wallet)</p>
+                          <p className="text-[11px] text-neutral-500 mt-0.5">Zero COD fee · Full prepaid rule discounts</p>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pincodeResult ? !pincodeResult.codAvailable : false}
+                          onClick={() => handlePaymentPreferenceChange('cod')}
+                          className={`p-3 rounded-xl border text-left text-xs transition ${
+                            pincodeResult && !pincodeResult.codAvailable
+                              ? 'border-neutral-200 dark:border-neutral-800 opacity-50 cursor-not-allowed'
+                              : indianPaymentMode === 'cod'
+                              ? 'border-neutral-900 dark:border-white bg-white dark:bg-neutral-900 cursor-pointer'
+                              : 'border-neutral-200 dark:border-neutral-700 hover:bg-white dark:hover:bg-neutral-900/50 cursor-pointer'
+                          }`}
+                        >
+                          <p className="font-bold text-neutral-900 dark:text-white">Cash on Delivery (COD)</p>
+                          <p className="text-[11px] text-neutral-500 mt-0.5">
+                            {pincodeResult && !pincodeResult.codAvailable
+                              ? 'Unavailable for this PIN code'
+                              : 'Pay cash / UPI on delivery (COD handling fee applies)'}
+                          </p>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Available Methods */}
+                    {indianQuoteLoading && !indianQuote ? (
+                      <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500">
+                        Calculating courier rates, volumetric weight, and warehouse routing...
+                      </div>
+                    ) : indianQuote?.availableMethods ? (
+                      <div className="space-y-2.5">
+                        {indianQuote.availableMethods.map((method) => {
+                          const active = indianShipmentMethod === method.methodCode;
+                          return (
+                            <button
+                              key={method.methodCode}
+                              type="button"
+                              onClick={() => setIndianShipmentMethod(method.methodCode)}
+                              className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition cursor-pointer ${
+                                active
+                                  ? 'border-neutral-900 bg-neutral-50/70 dark:border-white dark:bg-neutral-800/50'
+                                  : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800/30'
+                              }`}
+                            >
+                              <div className="space-y-0.5">
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="font-bold text-neutral-900 dark:text-white">{method.methodName}</span>
+                                  <span className="text-neutral-400">·</span>
+                                  <span className="text-[11px] font-mono text-neutral-500">
+                                    {indianQuote.recommendedCourierName}
+                                  </span>
+                                  {method.freeShippingApplied && (
+                                    <>
+                                      <span className="text-neutral-400">·</span>
+                                      <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                        Free Shipping Rule Applied
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-neutral-500">
+                                  {method.description} · Est. delivery{' '}
+                                  {method.estimatedDeliveryDate
+                                    ? new Date(method.estimatedDeliveryDate).toLocaleDateString('en-IN', {
+                                        day: 'numeric',
+                                        month: 'short',
+                                      })
+                                    : `${method.estimatedDaysMin}–${method.estimatedDaysMax} days`}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span className="font-mono font-bold text-xs text-neutral-950 dark:text-white tabular-nums block">
+                                  {method.finalCharge === 0 ? 'FREE' : `₹${method.finalCharge.toFixed(2)}`}
+                                </span>
+                                {currency !== 'INR' && method.finalCharge > 0 && (
+                                  <span className="font-mono text-[10px] text-neutral-400 tabular-nums">
+                                    {formatPrice(method.finalCharge / INR_PER_USD)}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+
+                    {/* Volumetric Weight & Multi-Warehouse Breakdown */}
+                    {indianQuote && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 space-y-2">
+                          <h4 className="font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
+                            <Scale className="h-3.5 w-3.5 text-neutral-500" />
+                            Chargeable Weight &amp; Warehouse Origin
+                          </h4>
+                          <div className="space-y-1 text-[11px] text-neutral-600 dark:text-neutral-400 tabular-nums">
+                            <div className="flex justify-between">
+                              <span>Actual Weight</span>
+                              <span className="font-mono font-semibold">{indianQuote.totalActualWeightKg} kg</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Volumetric ((L×W×H)/{indianQuote.volumetricDivisor})</span>
+                              <span className="font-mono font-semibold">{indianQuote.totalVolumetricWeightKg} kg</span>
+                            </div>
+                            <div className="flex justify-between text-neutral-900 dark:text-white font-bold border-t border-neutral-200/70 dark:border-neutral-800 pt-1">
+                              <span>Billable Chargeable Weight</span>
+                              <span className="font-mono">{indianQuote.totalChargeableWeightKg} kg</span>
+                            </div>
+                          </div>
+
+                          {indianQuote.warehouseShipments && indianQuote.warehouseShipments.length > 0 && (
+                            <div className="pt-2 border-t border-neutral-200/70 dark:border-neutral-800 space-y-1">
+                              {indianQuote.warehouseShipments.map((wh) => (
+                                <div key={wh.warehouseId} className="text-[11px] text-neutral-500 flex items-center gap-1.5">
+                                  <Building2 className="h-3.5 w-3.5 shrink-0" />
+                                  <span>
+                                    Dispatch: <strong className="text-neutral-800 dark:text-neutral-200">{wh.warehouseName}</strong> (PIN{' '}
+                                    {wh.pickupPincode} → {wh.deliveryPincode})
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 space-y-2">
+                          <h4 className="font-bold text-neutral-900 dark:text-white">Shipping Rate Formula</h4>
+                          <div className="space-y-1 text-[11px] text-neutral-600 dark:text-neutral-400 tabular-nums">
+                            <div className="flex justify-between">
+                              <span>Base Freight</span>
+                              <span className="font-mono">₹{indianQuote.baseRate.toFixed(2)}</span>
+                            </div>
+                            {indianQuote.additionalWeightCharge > 0 && (
+                              <div className="flex justify-between">
+                                <span>Additional Weight Slab</span>
+                                <span className="font-mono">₹{indianQuote.additionalWeightCharge.toFixed(2)}</span>
+                              </div>
+                            )}
+                            {indianQuote.codCharges > 0 && (
+                              <div className="flex justify-between text-amber-700 dark:text-amber-400 font-semibold">
+                                <span>COD Handling Charge</span>
+                                <span className="font-mono">₹{indianQuote.codCharges.toFixed(2)}</span>
+                              </div>
+                            )}
+                            {indianQuote.fuelSurcharge > 0 && (
+                              <div className="flex justify-between">
+                                <span>Fuel Surcharge</span>
+                                <span className="font-mono">₹{indianQuote.fuelSurcharge.toFixed(2)}</span>
+                              </div>
+                            )}
+                            {indianQuote.remoteAreaSurcharge > 0 && (
+                              <div className="flex justify-between">
+                                <span>Remote Area Surcharge</span>
+                                <span className="font-mono">₹{indianQuote.remoteAreaSurcharge.toFixed(2)}</span>
+                              </div>
+                            )}
+                            {indianQuote.freeShippingDiscount > 0 && (
+                              <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+                                <span>Free Shipping Discount</span>
+                                <span className="font-mono">- ₹{indianQuote.freeShippingDiscount.toFixed(2)}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between">
+                              <span>GST ({indianQuote.gstPercent}%)</span>
+                              <span className="font-mono">₹{indianQuote.gstAmount.toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between font-bold text-neutral-900 dark:text-white border-t border-neutral-200/70 dark:border-neutral-800 pt-1">
+                              <span>Final Shipping Charge</span>
+                              <span className="font-mono">₹{indianQuote.finalShippingCharge.toFixed(2)}</span>
+                            </div>
+                          </div>
+                          {indianQuote.estimatedFallback && (
+                            <p className="text-[10px] text-neutral-400">
+                              Rate computed via configured zone/weight rules ({indianQuote.zoneCode} zone).
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    {enviaRatesLoading && enviaRates.length === 0 ? (
+                      <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500">
+                        Fetching live shipping quotes via Envia...
+                      </div>
+                    ) : (
+                      (enviaRates.length > 0
+                        ? enviaRates
+                        : [
+                            {
+                              carrier: 'usps',
+                              carrierDescription: 'USPS',
+                              service: 'ground_advantage',
+                              serviceDescription: 'Standard Postal Delivery (via Envia)',
+                              totalPrice: 5.99,
+                              deliveryEstimate: '3-5 Business Days',
+                            },
+                            {
+                              carrier: 'ups',
+                              carrierDescription: 'UPS',
+                              service: 'ground',
+                              serviceDescription: 'UPS Ground Express (via Envia)',
+                              totalPrice: 9.99,
+                              deliveryEstimate: '2-3 Business Days',
+                            },
+                            {
+                              carrier: 'fedex',
+                              carrierDescription: 'FedEx',
+                              service: 'priority_overnight',
+                              serviceDescription: 'FedEx Priority Overnight (via Envia)',
+                              totalPrice: 12.5,
+                              deliveryEstimate: '1-2 Business Days',
+                            },
+                          ]
+                      ).map((rate) => {
+                        const isSelected = selectedCarrier === rate.carrier && selectedService === rate.service;
+                        const isFree = rate.carrier === 'usps' && subtotal > 50;
+                        const displayCost = isFree ? 0 : rate.totalPrice;
+                        return (
+                          <button
+                            key={`${rate.carrier}-${rate.service}`}
+                            type="button"
+                            onClick={() => {
+                              setSelectedCarrier(rate.carrier);
+                              setSelectedService(rate.service);
+                              setShippingCost(displayCost);
+                              setCarrierDays(rate.deliveryEstimate);
+                            }}
+                            className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition cursor-pointer ${
+                              isSelected
+                                ? 'border-neutral-800 bg-neutral-50/50 dark:border-white dark:bg-neutral-800/40'
+                                : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800/20'
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <h4 className="text-xs font-bold text-neutral-900 dark:text-neutral-100">
+                                  {rate.serviceDescription || `${rate.carrierDescription} Shipping`}
+                                </h4>
+                                <span className="text-[10px] font-mono uppercase text-neutral-400">
+                                  {rate.carrierDescription}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-neutral-400 mt-0.5">Estimated timeline: {rate.deliveryEstimate}</p>
+                            </div>
+                            <span className="text-xs font-mono font-bold text-neutral-900 dark:text-neutral-200 tabular-nums">
+                              {isFree ? 'FREE' : formatPrice(displayCost)}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
 
                 <div className="flex gap-4 mt-6">
                   <button
                     type="button"
                     onClick={handlePrevStep}
-                    className="flex-1 py-3 px-4 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 rounded-xl font-bold text-xs text-neutral-700 dark:text-neutral-300"
+                    className="flex-1 py-3 px-4 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded-xl font-bold text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer"
                   >
                     Back to Address
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-black/10"
+                    className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     Proceed to Payment
                     <ArrowRight className="h-4 w-4" />
@@ -1109,52 +1975,77 @@ export const CheckoutModal: React.FC = () => {
               </form>
             )}
 
-            {/* STEP 3: PAYMENT GATEWAY SELECTION */}
+            {/* STEP 3: PAYMENT GATEWAY OR COD CONFIRMATION */}
             {step === 3 && (
               <form onSubmit={handleCheckoutSubmit} className="space-y-6">
-                <h3 className="text-sm font-black tracking-wider text-neutral-400 uppercase font-mono flex items-center gap-1.5 mb-4">
+                <h3 className="text-sm font-black tracking-wider text-neutral-500 uppercase font-mono flex items-center gap-1.5">
                   <CreditCard className="h-4 w-4" />
                   {t('checkout.payment')}
                 </h3>
 
                 {/* Gateway Strategy Choice */}
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setPaymentGateway('stripe')}
-                    className={`py-2 text-center rounded-lg border text-xs font-bold transition ${
-                      paymentGateway === 'stripe'
-                        ? 'border-neutral-800 bg-neutral-50 dark:border-white dark:bg-neutral-800/40 text-neutral-950 dark:text-white'
-                        : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-500'
-                    }`}
-                  >
-                    Stripe
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentGateway('razorpay')}
-                    className={`py-2 text-center rounded-lg border text-xs font-bold transition ${
+                    onClick={() => handleSelectGateway('razorpay')}
+                    className={`py-2.5 px-2 text-center rounded-xl border text-xs font-bold transition cursor-pointer ${
                       paymentGateway === 'razorpay'
-                        ? 'border-neutral-800 bg-neutral-50 dark:border-white dark:bg-neutral-800/40 text-neutral-950 dark:text-white'
+                        ? 'border-neutral-900 bg-neutral-50 dark:border-white dark:bg-neutral-800/60 text-neutral-950 dark:text-white'
                         : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-500'
                     }`}
                   >
-                    Razorpay
+                    Razorpay / UPI
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPaymentGateway('paypal')}
-                    className={`py-2 text-center rounded-lg border text-xs font-bold transition ${
+                    onClick={() => handleSelectGateway('stripe')}
+                    className={`py-2.5 px-2 text-center rounded-xl border text-xs font-bold transition cursor-pointer ${
+                      paymentGateway === 'stripe'
+                        ? 'border-neutral-900 bg-neutral-50 dark:border-white dark:bg-neutral-800/60 text-neutral-950 dark:text-white'
+                        : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-500'
+                    }`}
+                  >
+                    Stripe Card
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGateway('paypal')}
+                    className={`py-2.5 px-2 text-center rounded-xl border text-xs font-bold transition cursor-pointer ${
                       paymentGateway === 'paypal'
-                        ? 'border-neutral-800 bg-neutral-50 dark:border-white dark:bg-neutral-800/40 text-neutral-950 dark:text-white'
+                        ? 'border-neutral-900 bg-neutral-50 dark:border-white dark:bg-neutral-800/60 text-neutral-950 dark:text-white'
                         : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-500'
                     }`}
                   >
                     PayPal
                   </button>
+                  <button
+                    type="button"
+                    disabled={isIndianCheckout && pincodeResult ? !pincodeResult.codAvailable : !isSixDigitIndianPin}
+                    onClick={() => handleSelectGateway('cod')}
+                    className={`py-2.5 px-2 text-center rounded-xl border text-xs font-bold transition ${
+                      (isIndianCheckout && pincodeResult && !pincodeResult.codAvailable) || !isSixDigitIndianPin
+                        ? 'border-neutral-200 dark:border-neutral-800 text-neutral-400 opacity-50 cursor-not-allowed'
+                        : paymentGateway === 'cod'
+                        ? 'border-neutral-900 bg-neutral-50 dark:border-white dark:bg-neutral-800/60 text-neutral-950 dark:text-white cursor-pointer'
+                        : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 text-neutral-500 cursor-pointer'
+                    }`}
+                  >
+                    Cash on Delivery
+                  </button>
                 </div>
 
-                {/* Strategy forms */}
+                {paymentGateway === 'cod' && (
+                  <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/40 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-2 text-xs">
+                    <div className="flex items-center gap-2 font-bold text-neutral-900 dark:text-white">
+                      <Banknote className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      Cash on Delivery Selected (PIN {cleanPin})
+                    </div>
+                    <p className="text-neutral-600 dark:text-neutral-300">
+                      Pay <strong>{formatPrice(finalTotal)}</strong> via Cash or UPI at the time of delivery. Stock will be reserved and an AWB manifest will be generated immediately upon confirmation.
+                    </p>
+                  </div>
+                )}
+
                 {paymentGateway === 'stripe' && (
                   <div className="space-y-4">
                     <div>
@@ -1200,14 +2091,13 @@ export const CheckoutModal: React.FC = () => {
 
                 {paymentGateway === 'razorpay' && (
                   <div className="space-y-4">
-                    {/* Razorpay Method Tabs */}
                     <div className="flex bg-neutral-100 dark:bg-neutral-800 p-1 rounded-xl gap-1 text-xs font-semibold">
                       <button
                         type="button"
                         onClick={() => setRazorpayMethod('qr')}
-                        className={`flex-1 py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition ${
+                        className={`flex-1 py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
                           razorpayMethod === 'qr'
-                            ? 'bg-white dark:bg-neutral-900 shadow-xs text-neutral-900 dark:text-white font-bold'
+                            ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-bold'
                             : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
                         }`}
                       >
@@ -1217,9 +2107,9 @@ export const CheckoutModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setRazorpayMethod('upi_id')}
-                        className={`flex-1 py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition ${
+                        className={`flex-1 py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
                           razorpayMethod === 'upi_id'
-                            ? 'bg-white dark:bg-neutral-900 shadow-xs text-neutral-900 dark:text-white font-bold'
+                            ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-bold'
                             : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
                         }`}
                       >
@@ -1229,9 +2119,9 @@ export const CheckoutModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setRazorpayMethod('sdk')}
-                        className={`flex-1 py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition ${
+                        className={`flex-1 py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
                           razorpayMethod === 'sdk'
-                            ? 'bg-white dark:bg-neutral-900 shadow-xs text-neutral-900 dark:text-white font-bold'
+                            ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-bold'
                             : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
                         }`}
                       >
@@ -1242,18 +2132,19 @@ export const CheckoutModal: React.FC = () => {
 
                     <div className="p-3 bg-blue-50/80 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-xl flex items-center justify-between text-xs">
                       <span className="font-semibold text-blue-900 dark:text-blue-200">Razorpay Charge Amount:</span>
-                      <span className="font-mono font-bold text-blue-900 dark:text-blue-100 text-sm">
-                        ₹{(currency === 'INR' ? finalTotal : finalTotal * 83.50).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} INR
+                      <span className="font-mono font-bold text-blue-900 dark:text-blue-100 text-sm tabular-nums">
+                        ₹{(finalTotal * INR_PER_USD).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} INR
                       </span>
                     </div>
 
-                    {/* DYNAMIC QR CODE METHOD */}
                     {razorpayMethod === 'qr' && (
                       <div className="space-y-3 bg-neutral-50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-200 dark:border-neutral-700">
                         <div className="flex flex-col sm:flex-row items-center gap-4">
-                          <div className="flex flex-col items-center bg-white p-3 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-sm shrink-0">
+                          <div className="flex flex-col items-center bg-white p-3 rounded-xl border border-neutral-200 dark:border-neutral-700 shrink-0">
                             <img
-                              src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`upi://pay?pa=apexstore@razorpay&pn=ApexStore&am=${(currency === 'INR' ? finalTotal : finalTotal * 83.50).toFixed(2)}&cu=INR`)}`}
+                              src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+                                `upi://pay?pa=amtashop@razorpay&pn=AmtaShop&am=${(finalTotal * INR_PER_USD).toFixed(2)}&cu=INR`
+                              )}`}
                               alt="UPI QR Code"
                               referrerPolicy="no-referrer"
                               className="w-36 h-36 rounded-lg object-contain"
@@ -1267,40 +2158,31 @@ export const CheckoutModal: React.FC = () => {
                           <div className="space-y-2 flex-1 text-left">
                             <h4 className="text-xs font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
                               <Smartphone className="h-4 w-4 text-blue-500" />
-                              Google Pay, PhonePe, Paytm & CRED
+                              Google Pay, PhonePe, Paytm &amp; CRED
                             </h4>
                             <p className="text-[11px] text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                              Scan this dynamic QR code with any UPI application to authorize payment for ₹{(currency === 'INR' ? finalTotal : finalTotal * 83.50).toFixed(2)} INR.
+                              Authorize ₹{(finalTotal * INR_PER_USD).toFixed(2)} INR in test mode using the button below.
                             </p>
-
-                            <div className="p-2.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 rounded-lg text-[10px] text-amber-900 dark:text-amber-200 space-y-1">
-                              <div className="font-bold flex items-center gap-1 text-amber-900 dark:text-amber-200">
-                                <Info className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                                Why do real banking apps show "Cannot pay with this QR code"?
-                              </div>
-                              <p className="text-[10px] leading-normal text-amber-800 dark:text-amber-300">
-                                Real bank apps block sandbox test key QR codes to protect your real bank account. Click the button below to simulate scanning and approve payment instantly in test mode:
-                              </p>
-                            </div>
                           </div>
                         </div>
 
                         <button
                           type="submit"
                           disabled={loading}
-                          className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-emerald-600/20 transition"
+                          className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition"
                         >
                           <Zap className="h-4 w-4" />
-                          {loading ? 'Processing Instant QR Payment...' : '⚡ Simulate QR Code Scan & Complete Payment'}
+                          {loading ? 'Processing Instant QR Payment...' : 'Simulate QR Scan & Complete Payment'}
                         </button>
                       </div>
                     )}
 
-                    {/* UPI VPA METHOD */}
                     {razorpayMethod === 'upi_id' && (
                       <div className="space-y-3 bg-neutral-50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-200 dark:border-neutral-700">
                         <div>
-                          <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Unified Payment Interface ID (UPI VPA)</label>
+                          <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                            Unified Payment Interface ID (UPI VPA)
+                          </label>
                           <input
                             type="text"
                             required
@@ -1309,117 +2191,94 @@ export const CheckoutModal: React.FC = () => {
                             placeholder="buyer.name@okhdfcbank"
                             className="w-full px-4 py-2 text-sm bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg focus:outline-hidden"
                           />
-                          <p className="text-[10px] text-neutral-400 mt-1">Razorpay secure node sends a push request to your UPI app for authorization.</p>
                         </div>
-
-                        <div className="text-[11px] text-neutral-500 space-y-1">
-                          <p className="font-semibold text-neutral-700 dark:text-neutral-300 text-[10px]">Quick Sandbox Test VPAs:</p>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setUpiId('success@razorpay')}
-                              className="px-2.5 py-1 bg-emerald-100 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-[10px] font-mono font-bold rounded-md hover:bg-emerald-200 cursor-pointer"
-                            >
-                              success@razorpay (Passes)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setUpiId('fail@razorpay')}
-                              className="px-2.5 py-1 bg-red-100 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-red-800 dark:text-red-300 text-[10px] font-mono font-bold rounded-md hover:bg-red-200 cursor-pointer"
-                            >
-                              fail@razorpay (Declines)
-                            </button>
-                          </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setUpiId('success@razorpay')}
+                            className="px-2.5 py-1 bg-emerald-100 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-[10px] font-mono font-bold rounded-md cursor-pointer"
+                          >
+                            success@razorpay
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setUpiId('fail@razorpay')}
+                            className="px-2.5 py-1 bg-red-100 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-red-800 dark:text-red-300 text-[10px] font-mono font-bold rounded-md cursor-pointer"
+                          >
+                            fail@razorpay
+                          </button>
                         </div>
                       </div>
                     )}
 
-                    {/* RAZORPAY SDK MODAL METHOD */}
                     {razorpayMethod === 'sdk' && (
                       <div className="space-y-3 bg-neutral-50 dark:bg-neutral-800/40 p-4 rounded-xl border border-neutral-200 dark:border-neutral-700 text-xs">
                         <p className="text-neutral-600 dark:text-neutral-400">
-                          Launches Razorpay JS SDK Checkout window for Credit/Debit cards, NetBanking, Wallets and standard Razorpay UPI dialog.
+                          Launches Razorpay JS SDK Checkout window for Cards, NetBanking, Wallets and UPI.
                         </p>
-                        <div className="p-2.5 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 rounded-lg text-[10px] text-blue-900 dark:text-blue-200 flex items-start gap-1.5">
-                          <Info className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
-                          <span>
-                            Note: If you scan the test QR inside Razorpay's popup using a real phone app (GPay/PhonePe), real bank servers will respond with "Cannot pay with this QR code". Use test UPI ID <strong>success@razorpay</strong> inside the modal or switch to <strong>Dynamic QR Code</strong> tab above.
-                          </span>
-                        </div>
                       </div>
                     )}
                   </div>
                 )}
 
                 {paymentGateway === 'paypal' && (
-                  <div className="rounded-xl bg-neutral-50 dark:bg-neutral-800/40 p-4 border border-neutral-100 dark:border-neutral-800/60 text-center">
+                  <div className="rounded-xl bg-neutral-50 dark:bg-neutral-800/40 p-4 border border-neutral-200 dark:border-neutral-800 text-center">
                     <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                      Redirecting to PayPal Sandbox checkout loop to sign in to secure digital wallet.
+                      Proceeds to PayPal Sandbox authorization for your order.
                     </p>
                   </div>
                 )}
 
-                {/* Optional Sandbox Failure Simulation (collapsed by default to avoid accidental clicks) */}
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowSandboxTestTools(prev => !prev)}
-                    className="text-[11px] font-semibold text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 underline cursor-pointer"
-                  >
-                    {showSandboxTestTools ? 'Hide Sandbox Test Options' : 'Sandbox Test Options (Optional)'}
-                  </button>
+                {paymentGateway !== 'cod' && (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowSandboxTestTools((prev) => !prev)}
+                      className="text-[11px] font-semibold text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 underline cursor-pointer"
+                    >
+                      {showSandboxTestTools ? 'Hide Sandbox Test Options' : 'Sandbox Test Options (Optional)'}
+                    </button>
 
-                  {(showSandboxTestTools || simulateFailure || (paymentGateway === 'razorpay' && razorpayMethod === 'upi_id' && upiId.toLowerCase().includes('fail'))) && (
-                    <div className="space-y-2 p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 text-xs">
-                      <div className="flex items-center justify-between gap-2">
+                    {(showSandboxTestTools || simulateFailure) && (
+                      <div className="p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-700 text-xs">
                         <label htmlFor="simulate-failure-toggle" className="flex items-center gap-2 cursor-pointer select-none font-medium">
                           <input
                             type="checkbox"
                             id="simulate-failure-toggle"
                             checked={simulateFailure}
                             onChange={(e) => setSimulateFailure(e.target.checked)}
-                            className="h-4 w-4 rounded border-neutral-300 text-neutral-900 focus:ring-neutral-500 cursor-pointer"
+                            className="h-4 w-4 rounded border-neutral-300 text-neutral-900 cursor-pointer"
                           />
                           Simulate Payment Decline (Test Stock Restoration)
                         </label>
-                        {(simulateFailure || (paymentGateway === 'razorpay' && razorpayMethod === 'upi_id' && upiId.toLowerCase().includes('fail'))) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSimulateFailure(false);
-                              if (upiId.toLowerCase().includes('fail')) {
-                                setUpiId('success@razorpay');
-                              }
-                            }}
-                            className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] cursor-pointer shrink-0"
-                          >
-                            Reset to Normal Payment
-                          </button>
-                        )}
                       </div>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
 
-                <div className="bg-neutral-50 dark:bg-neutral-800/40 rounded-xl p-3 border border-neutral-100 dark:border-neutral-800/60 flex items-center gap-2 text-[10px] text-neutral-500 font-semibold">
-                  <Shield className="h-4 w-4 text-neutral-400" />
-                  Your transaction is processed via secure TLS/SSL lines. We comply fully with PCI-DSS guidelines.
+                <div className="bg-neutral-50 dark:bg-neutral-800/40 rounded-xl p-3 border border-neutral-200 dark:border-neutral-800 flex items-center gap-2 text-[10px] text-neutral-500 font-semibold">
+                  <Shield className="h-4 w-4 text-neutral-400 shrink-0" />
+                  Backend validates PIN code serviceability, courier rates, and final payable amount prior to order confirmation.
                 </div>
 
                 <div className="flex gap-4">
                   <button
                     type="button"
                     onClick={handlePrevStep}
-                    className="flex-1 py-3 px-4 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 rounded-xl font-bold text-xs text-neutral-700 dark:text-neutral-300"
+                    className="flex-1 py-3 px-4 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded-xl font-bold text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer"
                   >
-                    Back to Carrier
+                    Back to Delivery
                   </button>
                   <button
                     type="submit"
                     disabled={loading}
-                    className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-black/10"
+                    className="flex-1 py-3 px-4 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    {loading ? (verifyingStatus || 'Authorizing Secure Payment...') : `Pay ${formatPrice(finalTotal)} (${paymentGateway.toUpperCase()})`}
+                    {loading
+                      ? verifyingStatus || 'Processing Order...'
+                      : paymentGateway === 'cod'
+                      ? `Confirm COD Order (${formatPrice(finalTotal)})`
+                      : `Pay ${formatPrice(finalTotal)} (${paymentGateway.toUpperCase()})`}
                   </button>
                 </div>
               </form>
@@ -1429,49 +2288,39 @@ export const CheckoutModal: React.FC = () => {
 
         {/* Right: Checkout Sidebar Order Summary Card */}
         <div className="space-y-6">
-          
-          {/* NVIDIA Vultr AI Order Optimization Box */}
-          <div className="p-4 rounded-3xl bg-gradient-to-r from-emerald-950/90 via-neutral-900 to-emerald-900/50 border border-emerald-500/30 text-white space-y-3 shadow-lg">
+          <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 text-white space-y-3">
             <div className="flex items-center justify-between text-[10px]">
               <span className="flex items-center gap-1.5 font-bold text-emerald-400 uppercase tracking-wider">
-                <Cpu className="h-3.5 w-3.5 text-emerald-400 animate-pulse" />
-                NVIDIA Vultr AI Order Optimizer
+                <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+                Smart Cart Insights
               </span>
-              <span className="flex items-center gap-1 font-mono text-emerald-300 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                <Zap className="h-2.5 w-2.5 text-emerald-400" />
-                98ms
-              </span>
+              <span className="font-mono text-emerald-300">Active</span>
             </div>
 
             {aiCartLoading ? (
               <div className="flex items-center gap-2 text-[11px] text-emerald-300/80 py-1">
                 <span className="animate-spin rounded-full h-3 w-3 border-2 border-emerald-400 border-t-transparent" />
-                <span>TensorRT GPU cluster analyzing cart synergy...</span>
+                <span>Analyzing cart items...</span>
               </div>
             ) : aiCartAdvice ? (
-              <div className="space-y-2 text-[11px]">
-                <p className="text-emerald-100/90 leading-relaxed font-sans">
-                  {aiCartAdvice.reply}
-                </p>
-                <div className="pt-2 border-t border-emerald-500/20 flex items-center justify-between text-[10px] text-emerald-400 font-mono">
-                  <span>Engine: {aiCartAdvice.engine || 'NVIDIA Vultr'}</span>
-                  <span>Llama 3.1 70B</span>
-                </div>
-              </div>
-            ) : null}
+              <p className="text-neutral-200 text-[11px] leading-relaxed">{aiCartAdvice.reply}</p>
+            ) : (
+              <p className="text-neutral-400 text-[11px]">
+                {freeRemainingInr === 0
+                  ? `Your cart qualifies for free standard shipping (threshold ₹${freeThresholdInr} met).`
+                  : `Add ₹${freeRemainingInr.toFixed(0)} more (post-discount) to unlock Free Standard Shipping.`}
+              </p>
+            )}
           </div>
 
-          <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 shadow-xl space-y-6">
-            <h3 className="text-xs font-black tracking-widest text-neutral-400 uppercase font-mono">
-              Cart Summary
-            </h3>
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl p-6 space-y-5">
+            <h3 className="text-xs font-black tracking-widest text-neutral-500 uppercase font-mono">Order Summary</h3>
 
-            {/* List items */}
             <div className="space-y-4 max-h-[220px] overflow-y-auto pr-2">
               {cart.map((item, idx) => {
                 const prod = products[item.productId];
                 if (!prod) return null;
-                const finalPrice = item.customPrice !== undefined ? item.customPrice : (prod.price * (1 - prod.discount / 100));
+                const finalPrice = item.customPrice !== undefined ? item.customPrice : prod.price * (1 - prod.discount / 100);
                 return (
                   <div key={idx} className="flex gap-3 text-xs">
                     <img
@@ -1487,45 +2336,53 @@ export const CheckoutModal: React.FC = () => {
                     <div className="flex-1">
                       <h4 className="font-bold text-neutral-900 dark:text-neutral-100 line-clamp-1">{prod.name}</h4>
                       <p className="text-[10px] text-neutral-400">Qty: {item.quantity}</p>
-                      {item.customPrice !== undefined && (
-                        <span className="inline-block bg-emerald-500/10 text-emerald-500 text-[8px] font-mono font-bold px-1.5 py-0.5 rounded mt-0.5">🤝 Live Bargain</span>
-                      )}
                     </div>
-                    <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{formatPrice(finalPrice * item.quantity)}</span>
+                    <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200 tabular-nums">
+                      {formatPrice(finalPrice * item.quantity)}
+                    </span>
                   </div>
                 );
               })}
             </div>
 
-            {/* Pricing totals */}
-            <div className="border-t border-neutral-100 dark:border-neutral-800 pt-4 space-y-2 text-xs text-neutral-500 dark:text-neutral-400">
+            <div className="border-t border-neutral-200 dark:border-neutral-800 pt-4 space-y-2 text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
               <div className="flex justify-between">
                 <span>Subtotal</span>
                 <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{formatPrice(subtotal)}</span>
               </div>
-              
+
               {discountAmount > 0 && (
-                <div className="flex justify-between text-red-500 font-semibold">
-                  <span>Promo Code Applied</span>
+                <div className="flex justify-between text-emerald-600 font-semibold">
+                  <span>Promo Discount</span>
                   <span className="font-mono">- {formatPrice(discountAmount)}</span>
                 </div>
               )}
 
               <div className="flex justify-between">
-                <span>Shipping Charges</span>
-                <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{shippingCost === 0 ? 'FREE' : formatPrice(shippingCost)}</span>
+                <span>
+                  Shipping ({selectedService}
+                  {indianPaymentMode === 'cod' && isSixDigitIndianPin ? ' + COD' : ''})
+                </span>
+                <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">
+                  {shippingCost === 0 ? 'FREE' : formatPrice(shippingCost)}
+                </span>
               </div>
 
+              {indianQuote?.codCharges ? (
+                <div className="flex justify-between text-[11px] text-amber-700 dark:text-amber-400">
+                  <span>Includes COD Fee</span>
+                  <span className="font-mono">₹{indianQuote.codCharges.toFixed(2)}</span>
+                </div>
+              ) : null}
+
               <div className="flex justify-between">
-                <span>Est. State Tax (8.5%)</span>
+                <span>Est. Tax</span>
                 <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{formatPrice(taxAmount)}</span>
               </div>
 
-              <div className="border-t border-neutral-100 dark:border-neutral-800 pt-3 flex justify-between items-baseline">
-                <span className="text-sm font-black text-neutral-900 dark:text-white">Authorized Total</span>
-                <span className="text-lg font-black font-mono text-neutral-900 dark:text-white">
-                  {formatPrice(finalTotal)}
-                </span>
+              <div className="border-t border-neutral-200 dark:border-neutral-800 pt-3 flex justify-between items-baseline">
+                <span className="text-sm font-black text-neutral-900 dark:text-white">Total Payable</span>
+                <span className="text-lg font-black font-mono text-neutral-900 dark:text-white">{formatPrice(finalTotal)}</span>
               </div>
             </div>
           </div>

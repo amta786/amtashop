@@ -399,9 +399,25 @@ export const OrderHistory: React.FC = () => {
   };
 
   const handleSimulateBackendUpdate = async (orderId: string) => {
+    if (user?.role !== 'seller' && user?.role !== 'admin') {
+      showToast({
+        type: 'warning',
+        title: 'Access Restricted',
+        message: 'Simulate Update is available only to Seller and Admin accounts.',
+      });
+      return;
+    }
     setSimulatingId(orderId);
     try {
-      const res = await fetch(`/api/orders/${orderId}/simulate-next-status`, { method: 'POST' });
+      const res = await fetch(`/api/orders/${orderId}/simulate-next-status`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-role': user.role,
+          'x-user-id': user.id,
+        },
+        body: JSON.stringify({ actorRole: user.role, actorId: user.id }),
+      });
       if (res.ok) {
         // Server will broadcast SSE event, triggering toast & refresh automatically!
       } else {
