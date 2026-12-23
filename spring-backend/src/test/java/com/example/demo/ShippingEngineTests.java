@@ -181,7 +181,7 @@ class ShippingEngineTests {
                 sec
         );
         PincodeServiceabilityService pinService = new PincodeServiceabilityService(
-                pincodeRepo, zoneRepo, courierRepo, courierServRepo, courierIntegration
+                pincodeRepo, zoneRepo, courierRepo, courierServRepo
         );
         WarehouseSelectionService whService = new WarehouseSelectionService(warehouseRepo, whInvRepo);
         ShippingCalculationService calcService = new ShippingCalculationService(
