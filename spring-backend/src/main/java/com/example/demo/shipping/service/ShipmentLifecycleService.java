@@ -187,19 +187,19 @@ public class ShipmentLifecycleService {
                 .orElseThrow(() -> new IllegalArgumentException("Shipment not found: " + shipmentId));
         List<ShipmentTrackingEventEntity> events = trackingEventRepository.findByShipmentIdOrderByEventTimestampDesc(shipmentId);
         List<ReversePickupEntity> reversePickups = reversePickupRepository.findByShipmentIdOrderByCreatedAtDesc(shipmentId);
-        return Map.of(
-                "shipmentId", s.getShipmentId(),
-                "orderId", s.getOrderId(),
-                "trackingNumber", s.getTrackingNumber() != null ? s.getTrackingNumber() : "",
-                "awbNumber", s.getAwbNumber() != null ? s.getAwbNumber() : "",
-                "courierPartner", s.getCourierPartner(),
-                "status", s.getShipmentStatus(),
-                "estimatedDeliveryDate", s.getEstimatedDeliveryDate() != null ? s.getEstimatedDeliveryDate().toString() : "",
-                "labelUrl", s.getLabelUrl() != null ? s.getLabelUrl() : "",
-                "trackUrl", s.getTrackUrl() != null ? s.getTrackUrl() : "",
-                "events", events,
-                "reversePickups", reversePickups
-        );
+        Map<String, Object> map = new java.util.HashMap<>();
+        map.put("shipmentId", s.getShipmentId());
+        map.put("orderId", s.getOrderId());
+        map.put("trackingNumber", s.getTrackingNumber() != null ? s.getTrackingNumber() : "");
+        map.put("awbNumber", s.getAwbNumber() != null ? s.getAwbNumber() : "");
+        map.put("courierPartner", s.getCourierPartner());
+        map.put("status", s.getShipmentStatus());
+        map.put("estimatedDeliveryDate", s.getEstimatedDeliveryDate() != null ? s.getEstimatedDeliveryDate().toString() : "");
+        map.put("labelUrl", s.getLabelUrl() != null ? s.getLabelUrl() : "");
+        map.put("trackUrl", s.getTrackUrl() != null ? s.getTrackUrl() : "");
+        map.put("events", events);
+        map.put("reversePickups", reversePickups);
+        return map;
     }
 
     public void recordEvent(String shipmentId, String status, String location, String description, String rawStatus) {
