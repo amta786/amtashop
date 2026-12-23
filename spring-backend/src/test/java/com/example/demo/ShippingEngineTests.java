@@ -10,19 +10,16 @@ import com.example.demo.model.CourierPartnerEntity;
 import com.example.demo.model.ShipmentEntity;
 import com.example.demo.model.ShippingCalculationEntity;
 import com.example.demo.model.ShippingMethodEntity;
-import com.example.demo.model.ShippingPincodeEntity;
 import com.example.demo.model.ShippingRateEntity;
 import com.example.demo.model.ShippingRuleEntity;
 import com.example.demo.model.ShippingZoneEntity;
 import com.example.demo.model.WarehouseEntity;
 import com.example.demo.repository.CourierPartnerRepository;
-import com.example.demo.repository.CourierServiceabilityRepository;
 import com.example.demo.repository.ReversePickupRepository;
 import com.example.demo.repository.ShipmentRepository;
 import com.example.demo.repository.ShipmentTrackingEventRepository;
 import com.example.demo.repository.ShippingCalculationRepository;
 import com.example.demo.repository.ShippingMethodRepository;
-import com.example.demo.repository.ShippingPincodeRepository;
 import com.example.demo.repository.ShippingRateRepository;
 import com.example.demo.repository.ShippingRuleRepository;
 import com.example.demo.repository.ShippingWeightSlabRepository;
@@ -82,10 +79,16 @@ class ShippingEngineTests {
 
     @Test
     void shouldUseChargeableWeightAsMaxOfActualAndVolumetricAndApplyFreeShippingAfterDiscounts() {
-        ShippingPincodeRepository pincodeRepo = mock(ShippingPincodeRepository.class);
+        com.example.demo.shipping.repository.ShippingPincodeRepository pinPincodeRepo =
+                mock(com.example.demo.shipping.repository.ShippingPincodeRepository.class);
+        com.example.demo.shipping.repository.ShippingZoneRepository pinZoneRepo =
+                mock(com.example.demo.shipping.repository.ShippingZoneRepository.class);
+        com.example.demo.shipping.repository.CourierPartnerRepository pinCourierRepo =
+                mock(com.example.demo.shipping.repository.CourierPartnerRepository.class);
+        com.example.demo.shipping.repository.CourierServiceabilityRepository pinCourierServRepo =
+                mock(com.example.demo.shipping.repository.CourierServiceabilityRepository.class);
         ShippingZoneRepository zoneRepo = mock(ShippingZoneRepository.class);
         CourierPartnerRepository courierRepo = mock(CourierPartnerRepository.class);
-        CourierServiceabilityRepository courierServRepo = mock(CourierServiceabilityRepository.class);
         WarehouseRepository warehouseRepo = mock(WarehouseRepository.class);
         WarehouseInventoryRepository whInvRepo = mock(WarehouseInventoryRepository.class);
         ShippingRateRepository rateRepo = mock(ShippingRateRepository.class);
@@ -113,20 +116,26 @@ class ShippingEngineTests {
         when(methodRepo.findByMethodCodeIgnoreCase("STANDARD")).thenReturn(Optional.of(stdMethod));
         when(methodRepo.findByIsActiveTrueOrderByPriorityOrderAsc()).thenReturn(List.of(stdMethod));
 
-        ShippingPincodeEntity delhi = new ShippingPincodeEntity();
+        com.example.demo.shipping.model.ShippingZoneEntity metroPinZone =
+                new com.example.demo.shipping.model.ShippingZoneEntity();
+        metroPinZone.setId(metroZoneId);
+        metroPinZone.setCode("METRO");
+        metroPinZone.setName("Metro Cities");
+        metroPinZone.setZoneType("METRO");
+        metroPinZone.setActive(true);
+        when(pinZoneRepo.findById(metroZoneId)).thenReturn(Optional.of(metroPinZone));
+
+        com.example.demo.shipping.model.ShippingPincodeEntity delhi =
+                new com.example.demo.shipping.model.ShippingPincodeEntity();
         delhi.setPincode("110001");
         delhi.setCity("New Delhi");
         delhi.setDistrict("New Delhi");
         delhi.setState("Delhi");
         delhi.setRegion("Metro");
         delhi.setZoneId(metroZoneId);
-        delhi.setServiceable(true);
-        delhi.setPrepaidAvailable(true);
-        delhi.setCodAvailable(true);
-        delhi.setReversePickupAvailable(true);
-        delhi.setEstimatedDaysMin(2);
-        delhi.setEstimatedDaysMax(3);
-        when(pincodeRepo.findByPincodeAndDeletedAtIsNull("110001")).thenReturn(Optional.of(delhi));
+        delhi.setMetro(true);
+        delhi.setActive(true);
+        when(pinPincodeRepo.findByPincodeAndDeletedAtIsNull("110001")).thenReturn(Optional.of(delhi));
 
         WarehouseEntity hyd = new WarehouseEntity();
         hyd.setWarehouseId("wh_hyderabad_01");
@@ -139,14 +148,40 @@ class ShippingEngineTests {
         when(warehouseRepo.findByActiveTrueAndDeletedAtIsNull()).thenReturn(List.of(hyd));
         when(whInvRepo.findByProductIdOrSku(any(), any())).thenReturn(List.of());
 
+        UUID shiprocketId = UUID.randomUUID();
         CourierPartnerEntity shiprocket = new CourierPartnerEntity();
-        shiprocket.setId(UUID.randomUUID());
+        shiprocket.setId(shiprocketId);
         shiprocket.setCourierCode("SHIPROCKET");
         shiprocket.setCourierName("Shiprocket Aggregator");
         shiprocket.setVolumetricDivisor(5000);
         shiprocket.setIsEnabled(true);
         shiprocket.setIsLiveApiConfigured(false);
         when(courierRepo.findByIsEnabledTrueOrderByPriorityRankAsc()).thenReturn(List.of(shiprocket));
+
+        com.example.demo.shipping.model.CourierPartnerEntity shiprocketPin =
+                new com.example.demo.shipping.model.CourierPartnerEntity();
+        shiprocketPin.setId(shiprocketId);
+        shiprocketPin.setCode("SHIPROCKET");
+        shiprocketPin.setName("Shiprocket Aggregator");
+        shiprocketPin.setVolumetricDivisor(5000);
+        shiprocketPin.setPriority(1);
+        shiprocketPin.setEnabled(true);
+        when(pinCourierRepo.findByEnabledTrueAndDeletedAtIsNullOrderByPriorityAsc()).thenReturn(List.of(shiprocketPin));
+
+        com.example.demo.shipping.model.CourierServiceabilityEntity delhiServ =
+                new com.example.demo.shipping.model.CourierServiceabilityEntity();
+        delhiServ.setId(UUID.randomUUID());
+        delhiServ.setCourierId(shiprocketId);
+        delhiServ.setPincode("110001");
+        delhiServ.setDeliveryPrepaid(true);
+        delhiServ.setDeliveryCod(true);
+        delhiServ.setReversePickup(true);
+        delhiServ.setPickup(true);
+        delhiServ.setEstDaysMin(2);
+        delhiServ.setEstDaysMax(3);
+        delhiServ.setSource("DB");
+        delhiServ.setActive(true);
+        when(pinCourierServRepo.findByPincodeAndActiveTrue("110001")).thenReturn(List.of(delhiServ));
 
         ShippingRateEntity rate = new ShippingRateEntity();
         rate.setId(UUID.randomUUID());
@@ -181,7 +216,7 @@ class ShippingEngineTests {
                 sec
         );
         PincodeServiceabilityService pinService = new PincodeServiceabilityService(
-                pincodeRepo, zoneRepo, courierRepo, courierServRepo
+                pinPincodeRepo, pinZoneRepo, pinCourierRepo, pinCourierServRepo
         );
         WarehouseSelectionService whService = new WarehouseSelectionService(warehouseRepo, whInvRepo);
         ShippingCalculationService calcService = new ShippingCalculationService(
