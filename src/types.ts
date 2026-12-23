@@ -141,6 +141,48 @@ export interface OrderTrackingStep {
   description: string;
   labelUrl?: string;
   trackUrl?: string;
+  meta?: Record<string, any>;
+}
+
+export type CourierSelectionStrategy = 'BALANCED' | 'CHEAPEST' | 'FASTEST';
+
+export type SubscriptionFrequency = 'weekly' | 'biweekly' | 'monthly' | 'quarterly';
+
+export interface ReversePickupInfo {
+  id?: string;
+  reverseAwb: string;
+  courierCode: string;
+  reason: string;
+  pickupSlot: string;
+  pickupPincode?: string;
+  returnWarehouseId?: string;
+  returnImages?: string[];
+  scheduledAt: string;
+  status: string;
+}
+
+export interface SubscriptionOrder {
+  id: string;
+  userId: string | null;
+  guestEmail?: string;
+  items: OrderItem[];
+  frequency: SubscriptionFrequency;
+  status: 'active' | 'paused' | 'cancelled';
+  discountPercent: number;
+  shippingAddress: Address;
+  billingAddress: Address;
+  paymentMethod: string;
+  shippingCarrier?: string;
+  shippingService?: string;
+  selectionStrategy?: CourierSelectionStrategy;
+  totalAmount: number;
+  currency: string;
+  nextRunAt: string;
+  lastRunAt?: string | null;
+  runCount: number;
+  lastOrderId?: string | null;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Order {
@@ -171,6 +213,12 @@ export interface Order {
   trackingNumber: string | null;
   trackingCarrier: string | null;
   trackingHistory: OrderTrackingStep[];
+  deliveryOtp?: string | null;
+  deliveryOtpVerified?: boolean;
+  deliveryOtpVerifiedAt?: string | null;
+  subscriptionId?: string | null;
+  courierSelectionStrategy?: CourierSelectionStrategy;
+  reversePickup?: ReversePickupInfo | null;
   createdAt: string;
 }
 

@@ -120,45 +120,37 @@ function stripPassword(record: CachedUserRecord): User {
   return safeUser;
 }
 
-export function cacheAuthUser(user: User, password?: string): void {
+export function cacheAuthUser(user: User): void {
   if (!user || !user.email) return;
   const normalized = user.email.trim().toLowerCase();
   const list = loadCachedUsers();
+  const safeUser = stripPassword(user as CachedUserRecord);
   const idx = list.findIndex((u) => u.email.trim().toLowerCase() === normalized);
-  const existing = idx !== -1 ? list[idx] : undefined;
   const merged: CachedUserRecord = {
-    ...user,
+    ...safeUser,
     email: normalized,
-    password: password ?? existing?.password,
   };
   if (idx === -1) {
     list.push(merged);
   } else {
-    list[idx] = merged;
+    const existing = stripPassword(list[idx]);
+    list[idx] = { ...existing, ...merged };
   }
-  saveCachedUsers(list);
+  saveCachedUsers(list.map((entry) => stripPassword(entry)));
 }
 
 export function fallbackEmailLogin(email: string, password: string): User | null {
   const normalizedEmail = email.trim().toLowerCase();
-  const list = loadCachedUsers();
-  const match = list.find((u) => u.email.trim().toLowerCase() === normalizedEmail);
-  if (!match) return null;
-
   const demoMatch = DEMO_USERS.find((d) => d.email.toLowerCase() === normalizedEmail);
-  const valid =
-    (match.password !== undefined && match.password === password) ||
-    (demoMatch !== undefined && demoMatch.password === password);
-
-  if (!valid) return null;
-  return stripPassword(match);
+  if (!demoMatch || demoMatch.password !== password) return null;
+  return stripPassword(demoMatch);
 }
 
 export function fallbackRegister(params: {
   name: string;
   email: string;
   password: string;
-  role?: 'customer' | 'seller' | 'admin';
+  role?: 'customer' | 'seller';
 }): User {
   const trimmedName = params.name.trim();
   const normalizedEmail = params.email.trim().toLowerCase();
@@ -171,20 +163,20 @@ export function fallbackRegister(params: {
     throw new Error('Email already registered');
   }
 
-  const newUser: CachedUserRecord = {
+  const safeRole: 'customer' | 'seller' = params.role === 'seller' ? 'seller' : 'customer';
+  const newUser: User = {
     id: `user_${Math.random().toString(36).substring(2, 11)}`,
     name: trimmedName,
     email: normalizedEmail,
-    password: params.password,
-    role: params.role || 'customer',
+    role: safeRole,
     avatar: makeAvatarDataUri(trimmedName),
     addresses: [],
     createdAt: new Date().toISOString(),
   };
 
   list.push(newUser);
-  saveCachedUsers(list);
-  return stripPassword(newUser);
+  saveCachedUsers(list.map((entry) => stripPassword(entry)));
+  return newUser;
 }
 
 export function fallbackGoogleLogin(params: {
@@ -199,11 +191,10 @@ export function fallbackGoogleLogin(params: {
     return stripPassword(existing);
   }
 
-  const newUser: CachedUserRecord = {
+  const newUser: User = {
     id: `user_${Math.random().toString(36).substring(2, 11)}`,
     name: params.name || 'Google Customer',
     email: normalizedEmail,
-    password: `google_${params.googleId || 'oauth'}`,
     role: 'customer',
     avatar: makeAvatarDataUri(params.name || 'Google Customer'),
     addresses: [],
@@ -211,8 +202,8 @@ export function fallbackGoogleLogin(params: {
   };
 
   list.push(newUser);
-  saveCachedUsers(list);
-  return stripPassword(newUser);
+  saveCachedUsers(list.map((entry) => stripPassword(entry)));
+  return newUser;
 }
 
 export function fallbackOtpVerify(phone: string, otp: string): User {
@@ -234,12 +225,11 @@ export function fallbackOtpVerify(phone: string, otp: string): User {
     return stripPassword(existing);
   }
 
-  const newUser: CachedUserRecord = {
+  const newUser: User = {
     id: `user_${Math.random().toString(36).substring(2, 11)}`,
     name: `User ${phone}`,
     email,
     phone,
-    password: 'otp_password_123',
     role: 'customer',
     avatar: makeAvatarDataUri(`User ${phone}`),
     addresses: [],
@@ -247,6 +237,6 @@ export function fallbackOtpVerify(phone: string, otp: string): User {
   };
 
   list.push(newUser);
-  saveCachedUsers(list);
-  return stripPassword(newUser);
+  saveCachedUsers(list.map((entry) => stripPassword(entry)));
+  return newUser;
 }

@@ -339,6 +339,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth, onOpenCart }) => {
                       {t('nav.orders')}
                     </button>
 
+                    <button
+                      onClick={() => {
+                        setView('orders');
+                        setProfileOpen(false);
+                        setTimeout(() => window.dispatchEvent(new Event('open-subscriptions-tab')), 60);
+                      }}
+                      className="w-full px-4 py-2 text-left text-xs text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-700 flex items-center gap-2"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      My Subscriptions
+                    </button>
+
                     {user.role === 'admin' && (
                       <button
                         onClick={() => { setView('admin'); setProfileOpen(false); }}

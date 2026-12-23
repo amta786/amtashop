@@ -40,12 +40,12 @@ export class StripeGateway implements PaymentGateway {
     const { stripe: stripeConfig } = loadPaymentEnvConfig();
 
     if (details.signature === 'sig_fail' || details.signature?.includes('fail')) {
-      console.warn('[StripeVerify] Pre-failure signature payload snapshot (SIMULATED_FAILURE):', {
+      console.warn('[StripeVerify] Pre-failure signature check (SIMULATED_FAILURE):', {
         attempt: details.attempt || 1,
         orderId: details.orderId,
         paymentId: details.paymentId || null,
         gatewayOrderId: details.gatewayOrderId || null,
-        providedSignature: details.signature || null,
+        signatureProvided: Boolean(details.signature),
         secretConfigured: Boolean(stripeConfig.secretKey),
         secretSource: stripeConfig.secretKeySource,
       });
@@ -61,11 +61,11 @@ export class StripeGateway implements PaymentGateway {
       try {
         // Real server-side Stripe verification
       } catch (e: any) {
-        console.warn('[StripeVerify] Pre-failure signature payload snapshot (GATEWAY_ERROR):', {
+        console.warn('[StripeVerify] Pre-failure signature check (GATEWAY_ERROR):', {
           attempt: details.attempt || 1,
           orderId: details.orderId,
           paymentId: details.paymentId || null,
-          providedSignature: details.signature || null,
+          signatureProvided: Boolean(details.signature),
           error: e?.message || String(e),
         });
       }

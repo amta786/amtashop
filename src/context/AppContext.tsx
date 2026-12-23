@@ -8,6 +8,7 @@ import { User, CartItem, Product, Coupon, Order, BargainOffer, BargainComment, T
 import { parseJsonOrNull } from '../utils/safeJson';
 import { BUNDLED_IMAGES, makeAvatarDataUri } from '../utils/imageFallback';
 import { findFallbackProductById } from '../data/fallbackCatalog';
+import { setInMemoryAuthToken } from '../utils/apiBase';
 
 export type Currency = 'USD' | 'EUR' | 'INR';
 export type Language = 'en' | 'es' | 'hi' | 'ar';
@@ -93,7 +94,7 @@ interface AppContextType {
   t: (key: string) => string;
   
   // Setters/Actions
-  login: (user: User) => void;
+  login: (user: User, token?: string) => void;
   logout: () => void;
   updateUserAddress: (address: any) => void;
   addToCart: (productId: string, variant?: Record<string, string>, quantity?: number, customPrice?: number, productObj?: Product) => void;
@@ -584,7 +585,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const savedLang = localStorage.getItem('eco_lang');
     const savedTheme = localStorage.getItem('eco_theme');
 
-    if (savedUser) setUser(JSON.parse(savedUser));
+    if (savedUser) {
+      try {
+        setUser(JSON.parse(savedUser));
+      } catch {
+        localStorage.removeItem('eco_user');
+      }
+    }
     if (savedCart) setCart(JSON.parse(savedCart));
     if (savedWish) setWishlist(JSON.parse(savedWish));
     if (savedLater) setSavedForLater(JSON.parse(savedLater));
@@ -593,6 +600,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (savedTheme) {
       setThemeState(savedTheme as 'light' | 'dark');
     }
+
+    // Verify server-side HttpOnly session cookie on startup and clear stale profile if unauthenticated
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then((res) => (res.ok ? parseJsonOrNull<{ authenticated?: boolean; user?: User; authToken?: string }>(res) : null))
+      .then((data) => {
+        if (data?.authenticated && data.user) {
+          setUser(data.user);
+          localStorage.setItem('eco_user', JSON.stringify(data.user));
+          if (data.authToken) setInMemoryAuthToken(data.authToken);
+        } else if (data && data.authenticated === false) {
+          setInMemoryAuthToken(null);
+          setUser(null);
+          localStorage.removeItem('eco_user');
+        }
+      })
+      .catch(() => {
+        // Offline or server unreachable; retain cached non-secret display profile
+      });
   }, []);
 
   // Set RTL direction dynamically based on Arabic language
@@ -615,7 +640,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [theme]);
 
-  const login = useCallback((newUser: User) => {
+  const login = useCallback((newUser: User, token?: string) => {
+    if (token) {
+      setInMemoryAuthToken(token);
+    }
     setUser(newUser);
     localStorage.setItem('eco_user', JSON.stringify(newUser));
     setSelectedCategory(null);
@@ -635,6 +663,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const logout = useCallback(() => {
+    setInMemoryAuthToken(null);
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
     localStorage.removeItem('eco_user');
     setSelectedCategory(null);

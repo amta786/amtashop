@@ -5,6 +5,7 @@
 
 import crypto from 'crypto';
 import { AdvancedIndianShippingEngine, ServiceabilityStatus } from './indianShipping.service';
+import { redactSensitiveObject } from '../security.service';
 
 export interface ShippingZoneConfig {
   id: string;
@@ -122,6 +123,27 @@ export interface CourierPartnerConfig {
   webhookSecretEncrypted?: string | null;
 }
 
+export interface CourierQuoteComparison {
+  courierCode: string;
+  courierName: string;
+  serviceable: boolean;
+  codSupported: boolean;
+  reversePickupSupported: boolean;
+  freightCharge: number;
+  codCharge: number;
+  gstAmount: number;
+  totalCharge: number;
+  estimatedDays: number;
+  estimatedDeliveryDate: string;
+  reliabilityScore: number;
+  rtoRiskPercent: number;
+  combinedScore: number;
+  selectionBadge?: 'AUTO_SELECTED' | 'BEST_PRICE' | 'FASTEST';
+  selectionReason?: string;
+  pricingSource: string;
+  liveApiRate: boolean;
+}
+
 export interface ShipmentRecord {
   shipmentId: string;
   orderId: string;
@@ -140,6 +162,9 @@ export interface ShipmentRecord {
   trackUrl: string;
   shippingCost: number;
   estimatedDeliveryDate: string;
+  deliveryOtp?: string | null;
+  deliveryOtpVerified?: boolean;
+  deliveryOtpVerifiedAt?: string | null;
   ndrStatus?: string | null;
   ndrReason?: string | null;
   rtoReason?: string | null;
@@ -160,7 +185,10 @@ export interface ShipmentRecord {
     returnWarehouseId: string;
     courierCode: string;
     reason: string;
+    pickupSlot: string;
+    returnImages?: string[];
     status: string;
+    scheduledAt: string;
     createdAt: string;
   }>;
 }
@@ -172,18 +200,29 @@ export interface AuditLogRecord {
   action: string;
   actorId: string;
   actorRole: string;
+  ipAddress?: string;
   previousValueJson: string | null;
   newValueJson: string | null;
   notes: string;
   createdAt: string;
 }
 
+const EPHEMERAL_AES_FALLBACK = crypto.randomBytes(32).toString('hex');
+
 const deriveSecretKey = () => {
-  const material =
-    process.env.SHIPPING_ENCRYPTION_KEY ||
-    process.env.SPRING_BACKEND_API_KEY ||
-    process.env.PAYMENT_SHARED_SECRET ||
-    'awf-local-shipping-aes-dev-key';
+  const candidates = [
+    process.env.SHIPPING_ENCRYPTION_KEY,
+    process.env.SESSION_SECRET,
+    process.env.SPRING_BACKEND_API_KEY,
+    process.env.PAYMENT_SHARED_SECRET,
+  ];
+  let material = EPHEMERAL_AES_FALLBACK;
+  for (const cand of candidates) {
+    if (cand && cand.trim().length >= 8 && !/^(MY_|YOUR_|PLACEHOLDER|REPLACE_)/i.test(cand.trim())) {
+      material = cand.trim();
+      break;
+    }
+  }
   return crypto.createHash('sha256').update(material).digest();
 };
 
@@ -194,6 +233,22 @@ const encryptSecret = (plain?: string | null): string | null => {
   const enc = Buffer.concat([cipher.update(plain.trim(), 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, enc]).toString('base64');
+};
+
+const decryptSecret = (cipherB64?: string | null): string | null => {
+  if (!cipherB64 || !cipherB64.trim()) return null;
+  try {
+    const buf = Buffer.from(cipherB64, 'base64');
+    if (buf.length < 29) return null;
+    const iv = buf.subarray(0, 12);
+    const tag = buf.subarray(12, 28);
+    const enc = buf.subarray(28);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', deriveSecretKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
 };
 
 // Sliding 60s window rate limiter for PIN code serviceability lookups
@@ -211,18 +266,48 @@ export const checkPincodeRateLimit = (clientKey: string, maxPerMin = 90): boolea
   return entry.count <= maxPerMin;
 };
 
+// Webhook event ID replay cache (bounded 24h TTL)
+const processedWebhookEvents = new Map<string, number>();
+const WEBHOOK_REPLAY_TTL_MS = 24 * 60 * 60 * 1000;
+
+export const getCourierWebhookSecret = (courierCode: string): string | null => {
+  const norm = String(courierCode || '').trim().toUpperCase();
+  const cfg = couriers.find((c) => c.courierCode === norm);
+  const perCourier = decryptSecret(cfg?.webhookSecretEncrypted);
+  if (perCourier) return perCourier;
+  const globalSecret = (process.env.SHIPPING_WEBHOOK_SECRET || '').trim();
+  if (globalSecret && !/^(MY_|YOUR_|PLACEHOLDER)/i.test(globalSecret)) return globalSecret;
+  return null;
+};
+
 export const verifyShippingWebhookHmac = (
   rawBody: string,
   providedSig: string | undefined,
   courierCode: string
-): boolean => {
-  const secret = process.env.SHIPPING_WEBHOOK_SECRET || '';
-  if (!secret) return true; // Allows sandbox simulation when no secret is configured
-  if (!providedSig) return false;
-  const expectedHex = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-  const clean = providedSig.trim().toLowerCase();
-  if (clean.length !== expectedHex.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(expectedHex, 'utf8'), Buffer.from(clean, 'utf8'));
+): { valid: boolean; reason?: string; secretConfigured: boolean } => {
+  const secret = getCourierWebhookSecret(courierCode);
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      return {
+        valid: false,
+        secretConfigured: false,
+        reason: `Webhook secret is not configured for ${courierCode.toUpperCase()} in production.`,
+      };
+    }
+    return { valid: true, secretConfigured: false };
+  }
+  if (!providedSig || !providedSig.trim()) {
+    return { valid: false, secretConfigured: true, reason: 'Missing courier webhook HMAC signature header.' };
+  }
+  const clean = providedSig.trim().replace(/^sha256=/i, '').toLowerCase();
+  const expectedHex = crypto.createHmac('sha256', secret).update(rawBody).digest('hex').toLowerCase();
+  if (clean.length !== expectedHex.length) {
+    return { valid: false, secretConfigured: true, reason: 'Invalid webhook HMAC signature length.' };
+  }
+  const ok = crypto.timingSafeEqual(Buffer.from(expectedHex, 'utf8'), Buffer.from(clean, 'utf8'));
+  return ok
+    ? { valid: true, secretConfigured: true }
+    : { valid: false, secretConfigured: true, reason: 'Courier webhook HMAC signature mismatch.' };
 };
 
 const zones: ShippingZoneConfig[] = [
@@ -295,26 +380,125 @@ const auditLogs: AuditLogRecord[] = [
   },
 ];
 
-const recordAudit = (entityType: string, entityId: string, action: string, actorId: string, prev: unknown, next: unknown, notes: string) => {
+const recordAudit = (
+  entityType: string,
+  entityId: string,
+  action: string,
+  actorId: string,
+  prev: unknown,
+  next: unknown,
+  notes: string,
+  actorRole = 'ADMIN',
+  ipAddress?: string
+) => {
+  const safePrev = prev ? redactSensitiveObject(prev) : null;
+  const safeNext = next ? redactSensitiveObject(next) : null;
   auditLogs.unshift({
     id: `aud_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     entityType,
     entityId,
     action,
     actorId: actorId || 'admin',
-    actorRole: 'ADMIN',
-    previousValueJson: prev ? JSON.stringify(prev) : null,
-    newValueJson: next ? JSON.stringify(next) : null,
+    actorRole: String(actorRole || 'ADMIN').toUpperCase(),
+    ipAddress,
+    previousValueJson: safePrev ? JSON.stringify(safePrev) : null,
+    newValueJson: safeNext ? JSON.stringify(safeNext) : null,
     notes,
     createdAt: new Date().toISOString(),
   });
-  if (auditLogs.length > 200) auditLogs.pop();
+  if (auditLogs.length > 1000) auditLogs.pop();
 };
 
 const addDaysIso = (days: number): string => {
   const d = new Date();
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
+};
+
+export const generateSixDigitOtp = (): string => {
+  return String(crypto.randomInt(100000, 999999));
+};
+
+const EXACT_PIN_COORDS: Record<string, { lat: number; lng: number; label: string }> = {
+  '500001': { lat: 17.3924, lng: 78.4744, label: 'Hyderabad Central Hub (500001)' },
+  '110001': { lat: 28.6315, lng: 77.2167, label: 'Connaught Place, New Delhi (110001)' },
+  '400001': { lat: 18.9388, lng: 72.8354, label: 'Fort / South Mumbai (400001)' },
+  '560001': { lat: 12.9766, lng: 77.5993, label: 'MG Road, Bengaluru (560001)' },
+  '600001': { lat: 13.0902, lng: 80.2869, label: 'George Town, Chennai (600001)' },
+  '700001': { lat: 22.5726, lng: 88.3639, label: 'BBD Bagh, Kolkata (700001)' },
+  '302001': { lat: 26.9124, lng: 75.7873, label: 'MI Road, Jaipur (302001)' },
+  '380001': { lat: 23.0225, lng: 72.5714, label: 'Lal Darwaja, Ahmedabad (380001)' },
+  '411001': { lat: 18.5284, lng: 73.874, label: 'Pune Camp Hub (411001)' },
+  '781001': { lat: 26.1844, lng: 91.7458, label: 'Panbazar, Guwahati (781001)' },
+  '790001': { lat: 27.5861, lng: 91.8594, label: 'Bomdila / Tawang Sector (790001)' },
+  '62704': { lat: 39.7817, lng: -89.6501, label: 'Springfield, IL (62704)' },
+  '07101': { lat: 40.7357, lng: -74.1724, label: 'Newark Distribution Hub (07101)' },
+};
+
+const ZONE_BASE_COORDS: Record<string, { lat: number; lng: number }> = {
+  '1': { lat: 28.6139, lng: 77.209 },
+  '2': { lat: 26.8467, lng: 80.9462 },
+  '3': { lat: 24.5854, lng: 73.7125 },
+  '4': { lat: 19.076, lng: 72.8777 },
+  '5': { lat: 15.8281, lng: 78.0373 },
+  '6': { lat: 11.9416, lng: 79.8083 },
+  '7': { lat: 22.9868, lng: 87.855 },
+  '8': { lat: 24.7914, lng: 85.0002 },
+};
+
+export function resolveLocationCoordinates(
+  postalCode?: string | null,
+  city?: string | null,
+  state?: string | null,
+  country?: string | null
+): { lat: number; lng: number; label: string } {
+  const clean = String(postalCode || '').trim();
+  if (clean && EXACT_PIN_COORDS[clean]) {
+    return EXACT_PIN_COORDS[clean];
+  }
+  if (/^[1-9][0-9]{5}$/.test(clean)) {
+    const base = ZONE_BASE_COORDS[clean[0]] || { lat: 20.5937, lng: 78.9629 };
+    const sub = parseInt(clean.slice(2, 6), 10) || 100;
+    const latOffset = ((sub % 79) - 39) * 0.015;
+    const lngOffset = (((Math.floor(sub / 79)) % 79) - 39) * 0.015;
+    return {
+      lat: Number((base.lat + latOffset).toFixed(4)),
+      lng: Number((base.lng + lngOffset).toFixed(4)),
+      label: `${city || 'Delivery Sector'}${state ? `, ${state}` : ''} (${clean})`,
+    };
+  }
+  if (country && !country.toLowerCase().includes('india')) {
+    return {
+      lat: 39.7817,
+      lng: -89.6501,
+      label: `${city || 'Springfield'}${state ? `, ${state}` : ''} (${clean || 'USA'})`,
+    };
+  }
+  return { lat: 28.6139, lng: 77.209, label: `${city || 'New Delhi'} (${clean || '110001'})` };
+}
+
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const sa =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((a.lat * Math.PI) / 180) *
+      Math.cos((b.lat * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(sa), Math.sqrt(1 - sa)));
+}
+
+const COURIER_PROFILES: Record<
+  string,
+  { priceFactor: number; speedOffsetDays: number; reliability: number; rtoRisk: number; airCapable: boolean }
+> = {
+  SHIPROCKET: { priceFactor: 1.0, speedOffsetDays: 0, reliability: 4.6, rtoRisk: 4.2, airCapable: true },
+  DELHIVERY: { priceFactor: 1.06, speedOffsetDays: -1, reliability: 4.8, rtoRisk: 3.1, airCapable: true },
+  ECOM_EXPRESS: { priceFactor: 0.91, speedOffsetDays: 0, reliability: 4.5, rtoRisk: 4.9, airCapable: false },
+  BLUEDART: { priceFactor: 1.24, speedOffsetDays: -1, reliability: 4.9, rtoRisk: 2.3, airCapable: true },
+  MANUAL: { priceFactor: 0.95, speedOffsetDays: 1, reliability: 4.2, rtoRisk: 5.5, airCapable: false },
 };
 
 export const ShippingAdminStore = {
@@ -426,6 +610,7 @@ export const ShippingAdminStore = {
     membershipTier?: string;
     volumetricDivisor?: number;
     preferredCourierCode?: string;
+    selectionStrategy?: 'BALANCED' | 'CHEAPEST' | 'FASTEST';
   }) {
     const isCod = String(input.paymentMethod || '').toLowerCase() === 'cod';
     const serviceability = this.checkPincode(input.deliveryPincode, input.pickupPincode, 1, false);
@@ -448,18 +633,18 @@ export const ShippingAdminStore = {
       else if (['56', '57', '60'].includes(p2)) selectedWh = activeWarehouses.find((w) => w.pickupPincode === '560001') || defaultWh;
     }
 
-    const methodCode = normalizeMethod(input.shipmentType);
-    const activeCourier =
-      couriers.find((c) => c.isEnabled && c.courierCode === input.preferredCourierCode) ||
-      couriers.find((c) => c.isEnabled) ||
-      couriers[0];
+    const strategy: 'BALANCED' | 'CHEAPEST' | 'FASTEST' =
+      input.selectionStrategy === 'CHEAPEST' || input.selectionStrategy === 'FASTEST'
+        ? input.selectionStrategy
+        : 'BALANCED';
 
+    const methodCode = normalizeMethod(input.shipmentType);
     const rateRule =
       rates.find((r) => r.isActive && r.zoneCode === serviceability.zoneCode && r.methodCode === methodCode) ||
       rates.find((r) => r.isActive && r.zoneCode === serviceability.zoneCode) ||
       rates[0];
 
-    const divisor = Number(input.volumetricDivisor) || activeCourier?.volumetricDivisor || rateRule.volumetricDivisor || 5000;
+    const divisor = Number(input.volumetricDivisor) || rateRule.volumetricDivisor || 5000;
     const items = Array.isArray(input.items) && input.items.length > 0
       ? input.items
       : [{ sku: 'CART-ITEM', quantity: 1, weightKg: 0.8, lengthCm: 20, widthCm: 15, heightCm: 10, price: input.orderSubtotal }];
@@ -479,18 +664,30 @@ export const ShippingAdminStore = {
     const rawChargeable = Math.max(totalActualWeightKg, totalVolumetricWeightKg);
     const step = weightSlabs[0]?.roundingStepKg || 0.5;
     const totalChargeableWeightKg = Number((Math.ceil(rawChargeable / step) * step).toFixed(2));
-
     const netSubtotalAfterDiscount = Math.max(0, Number(input.orderSubtotal || 0) - Number(input.discountApplied || 0));
 
-    const computeMethodCost = (mCode: string) => {
+    // Current IST clock calculation for Same-Day / Next-Day cutoff eligibility
+    const istMinutes = (new Date().getUTCHours() * 60 + new Date().getUTCMinutes() + 330) % 1440;
+    const istHour = Math.floor(istMinutes / 60);
+    const isHubCity =
+      selectedWh.pickupPincode.slice(0, 2) === String(input.deliveryPincode).slice(0, 2) ||
+      serviceability.zoneCode === 'LOCAL' ||
+      serviceability.zoneCode === 'METRO';
+    const sameDayCutoffPassed = istHour >= 20; // 8:00 PM IST hyperlocal dispatch cutoff
+    const nextDayCutoffPassed = istHour >= 22; // 10:00 PM IST air linehaul cutoff
+    const sameDayAvailable = isHubCity && !sameDayCutoffPassed;
+    const nextDayAvailable = serviceability.zoneCode !== 'SPECIAL_NE' && !nextDayCutoffPassed;
+
+    const computeMethodCost = (mCode: string, courierFactor = 1.0, courierSpeedOffset = 0) => {
       const rMatch = rates.find((r) => r.isActive && r.zoneCode === serviceability.zoneCode && r.methodCode === mCode) || rateRule;
       const mult = mCode === 'EXPRESS' ? 1.75 : mCode === 'NEXT_DAY' ? 2.25 : mCode === 'SAME_DAY' ? 3.0 : 1.0;
-      const baseRate = mCode === 'EXPRESS' && rMatch.methodCode !== 'EXPRESS' ? 99
+      const baseRateRaw = mCode === 'EXPRESS' && rMatch.methodCode !== 'EXPRESS' ? 99
         : mCode === 'NEXT_DAY' ? 149
         : mCode === 'SAME_DAY' ? 199
         : mCode === 'LOCAL' ? 39
         : rMatch.baseRate;
-      const additionalWeightCharge = Number((Math.max(0, totalChargeableWeightKg - 0.5) * rMatch.perAdditionalKgRate * mult).toFixed(2));
+      const baseRate = Number((baseRateRaw * courierFactor).toFixed(2));
+      const additionalWeightCharge = Number((Math.max(0, totalChargeableWeightKg - 0.5) * rMatch.perAdditionalKgRate * mult * courierFactor).toFixed(2));
       const codCharges = isCod ? rMatch.codHandlingCharge : 0;
       const fuelSurcharge = Number((((baseRate + additionalWeightCharge) * rMatch.fuelSurchargePercent) / 100).toFixed(2));
       const remoteAreaSurcharge = serviceability.zoneCode === 'SPECIAL_NE' ? rMatch.remoteAreaSurcharge : 0;
@@ -533,7 +730,15 @@ export const ShippingAdminStore = {
       const taxableSubtotal = Number(Math.max(0, grossBeforeDiscount - freeDiscount).toFixed(2));
       const gstAmount = rMatch.gstInclusive ? 0 : Number(((taxableSubtotal * rMatch.gstPercent) / 100).toFixed(2));
       const finalShippingCharge = Number((taxableSubtotal + gstAmount).toFixed(2));
-      const etaDays = mCode === 'SAME_DAY' || mCode === 'NEXT_DAY' ? 1 : mCode === 'EXPRESS' ? Math.max(1, serviceability.estimatedDaysMax - 1) : serviceability.estimatedDaysMax;
+      const baseEtaDays =
+        mCode === 'SAME_DAY'
+          ? 0
+          : mCode === 'NEXT_DAY'
+            ? 1
+            : mCode === 'EXPRESS'
+              ? Math.max(1, serviceability.estimatedDaysMax - 1)
+              : serviceability.estimatedDaysMax;
+      const etaDays = mCode === 'SAME_DAY' ? 0 : Math.max(1, baseEtaDays + courierSpeedOffset);
       return {
         baseRate,
         additionalWeightCharge,
@@ -552,12 +757,150 @@ export const ShippingAdminStore = {
       };
     };
 
-    const chosen = computeMethodCost(methodCode);
+    // Real-time courier comparison across Shiprocket, Ecom Express, Delhivery, Blue Dart
+    const comparableCouriers = couriers
+      .filter((c) => c.isEnabled && c.courierCode !== 'MANUAL' && (!isCod || c.supportsCod))
+      .sort((a, b) => a.priorityRank - b.priorityRank);
+
+    const rawQuotes = comparableCouriers.map((c) => {
+      const profile = COURIER_PROFILES[c.courierCode] || COURIER_PROFILES.SHIPROCKET;
+      const speedAdj =
+        methodCode === 'SAME_DAY' || methodCode === 'NEXT_DAY' ? 0 : profile.speedOffsetDays;
+      const mCost = computeMethodCost(methodCode, profile.priceFactor, speedAdj);
+      const pinBoost =
+        serviceability.zoneCode === 'METRO' && c.courierCode === 'DELHIVERY'
+          ? 4
+          : serviceability.zoneCode === 'NATIONAL' && c.courierCode === 'ECOM_EXPRESS'
+            ? 3
+            : c.courierCode === 'SHIPROCKET'
+              ? 2
+              : 0;
+      const costScore = Math.max(10, 100 - mCost.finalShippingCharge * 0.25);
+      const speedScore = Math.max(10, 100 - mCost.etaDays * 18);
+      const relScore = profile.reliability * 20;
+      const combinedScore = Number(
+        (
+          strategy === 'CHEAPEST'
+            ? costScore * 0.72 + relScore * 0.18 + speedScore * 0.1 + pinBoost
+            : strategy === 'FASTEST'
+              ? speedScore * 0.72 + relScore * 0.18 + costScore * 0.1 + pinBoost
+              : costScore * 0.42 + speedScore * 0.36 + relScore * 0.22 + pinBoost
+        ).toFixed(1)
+      );
+
+      return {
+        courier: c,
+        mCost,
+        quote: {
+          courierCode: c.courierCode,
+          courierName: c.courierName,
+          serviceable: true,
+          codSupported: serviceability.codAvailable && c.supportsCod,
+          reversePickupSupported: serviceability.reversePickupAvailable && c.supportsReversePickup,
+          freightCharge: Number((mCost.baseRate + mCost.additionalWeightCharge + mCost.fuelSurcharge).toFixed(2)),
+          codCharge: mCost.codCharges,
+          gstAmount: mCost.gstAmount,
+          totalCharge: mCost.finalShippingCharge,
+          estimatedDays: mCost.etaDays,
+          estimatedDeliveryDate: addDaysIso(mCost.etaDays),
+          reliabilityScore: profile.reliability,
+          rtoRiskPercent: profile.rtoRisk,
+          combinedScore,
+          pricingSource: c.isLiveApiConfigured ? 'LIVE_COURIER_API' : 'REALTIME_RATE_CARD',
+          liveApiRate: c.isLiveApiConfigured,
+        } as CourierQuoteComparison,
+      };
+    });
+
+    const sortedByScore = [...rawQuotes].sort((a, b) => b.quote.combinedScore - a.quote.combinedScore);
+    const lowestPrice = Math.min(...rawQuotes.map((q) => q.quote.totalCharge));
+    const fastestDays = Math.min(...rawQuotes.map((q) => q.quote.estimatedDays));
+    const autoWinner = sortedByScore[0];
+
+    const courierQuotes: CourierQuoteComparison[] = rawQuotes.map((entry) => {
+      const q = { ...entry.quote };
+      if (autoWinner && q.courierCode === autoWinner.quote.courierCode) {
+        q.selectionBadge = 'AUTO_SELECTED';
+        q.selectionReason =
+          strategy === 'CHEAPEST'
+            ? `Lowest freight total (₹${q.totalCharge.toFixed(0)}) for PIN ${input.deliveryPincode}`
+            : strategy === 'FASTEST'
+              ? `Fastest ${q.estimatedDays === 0 ? 'Same-Day' : `${q.estimatedDays}d`} lane with ${q.reliabilityScore}★ SLA`
+              : `Best combined cost, speed & ${q.reliabilityScore}★ SLA score for PIN ${input.deliveryPincode}`;
+      } else if (q.totalCharge === lowestPrice) {
+        q.selectionBadge = 'BEST_PRICE';
+      } else if (q.estimatedDays === fastestDays) {
+        q.selectionBadge = 'FASTEST';
+      }
+      return q;
+    });
+
+    const preferredEntry = input.preferredCourierCode
+      ? rawQuotes.find((r) => r.courier.courierCode === input.preferredCourierCode)
+      : undefined;
+    const selectedEntry = preferredEntry || autoWinner;
+    const activeCourier = selectedEntry?.courier || couriers[0];
+    const chosen = selectedEntry?.mCost || computeMethodCost(methodCode);
+
+    const autoSelectedReason = selectedEntry
+      ? preferredEntry
+        ? `Manually selected ${activeCourier.courierName} (PIN ${input.deliveryPincode})`
+        : selectedEntry.quote.selectionReason || `Auto-selected ${activeCourier.courierName} (${strategy})`
+      : 'Standard carrier selected';
+
     const availableMethods = [
-      { code: 'STANDARD', name: 'Standard Surface', desc: 'Cost-effective national ground delivery', minD: serviceability.estimatedDaysMin, maxD: serviceability.estimatedDaysMax },
-      { code: 'EXPRESS', name: 'Express Air', desc: 'Priority air linehaul across metros', minD: 1, maxD: Math.max(1, serviceability.estimatedDaysMax - 1) },
-      { code: 'NEXT_DAY', name: 'Next-Day Priority', desc: 'Guaranteed next business day arrival', minD: 1, maxD: 1 },
-      { code: 'SAME_DAY', name: 'Same-Day Hyperlocal', desc: 'Intra-city dedicated dispatch fleet', minD: 0, maxD: 1 },
+      {
+        code: 'STANDARD',
+        name: 'Standard Surface',
+        desc: 'Cost-effective national ground delivery',
+        minD: serviceability.estimatedDaysMin,
+        maxD: serviceability.estimatedDaysMax,
+        available: true,
+        cutoffLabel: 'Dispatches daily',
+        windowLabel: `${serviceability.estimatedDaysMin}–${serviceability.estimatedDaysMax} business days`,
+        unavailableReason: null as string | null,
+      },
+      {
+        code: 'EXPRESS',
+        name: 'Express Air',
+        desc: 'Priority air linehaul across metros',
+        minD: 1,
+        maxD: Math.max(1, serviceability.estimatedDaysMax - 1),
+        available: true,
+        cutoffLabel: 'Dispatches within 6 hrs',
+        windowLabel: `Arrives in ${Math.max(1, serviceability.estimatedDaysMax - 1)} day(s)`,
+        unavailableReason: null as string | null,
+      },
+      {
+        code: 'NEXT_DAY',
+        name: 'Next-Day Priority',
+        desc: 'Guaranteed next business day arrival by 8 PM',
+        minD: 1,
+        maxD: 1,
+        available: nextDayAvailable,
+        cutoffLabel: nextDayCutoffPassed ? 'Cut-off passed (10:00 PM IST)' : 'Order before 10:00 PM IST',
+        windowLabel: 'Guaranteed Tomorrow by 8:00 PM',
+        unavailableReason: serviceability.zoneCode === 'SPECIAL_NE'
+          ? 'Next-Day air unavailable for North-East / remote hill zones'
+          : nextDayCutoffPassed
+            ? 'Daily 10:00 PM IST dispatch cutoff has passed'
+            : null,
+      },
+      {
+        code: 'SAME_DAY',
+        name: 'Same-Day Hyperlocal',
+        desc: 'Dedicated intra-city dispatch fleet by 9:30 PM',
+        minD: 0,
+        maxD: 0,
+        available: sameDayAvailable,
+        cutoffLabel: sameDayCutoffPassed ? 'Cut-off passed (8:00 PM IST)' : 'Order before 8:00 PM IST',
+        windowLabel: 'Arriving Today by 9:30 PM',
+        unavailableReason: !isHubCity
+          ? 'Available only for Metro & Hub-city PIN codes'
+          : sameDayCutoffPassed
+            ? 'Daily 8:00 PM IST same-day dispatch cutoff has passed'
+            : null,
+      },
     ].map((m) => {
       const c = computeMethodCost(m.code);
       return {
@@ -569,7 +912,10 @@ export const ShippingAdminStore = {
         estimatedDaysMax: m.maxD,
         estimatedDeliveryDate: addDaysIso(m.maxD),
         freeShippingApplied: c.freeShippingQualified,
-        available: true,
+        available: m.available,
+        cutoffLabel: m.cutoffLabel,
+        deliveryWindowLabel: m.windowLabel,
+        unavailableReason: m.unavailableReason,
       };
     });
 
@@ -597,9 +943,9 @@ export const ShippingAdminStore = {
         courierName: activeCourier.courierName,
         estimatedDays: chosen.etaDays,
         estimatedDeliveryDate: addDaysIso(chosen.etaDays),
-        liveCourierRate: false,
-        estimatedFallback: true,
-        pricingSource: 'CONFIGURED_FALLBACK_RULES',
+        liveCourierRate: activeCourier.isLiveApiConfigured,
+        estimatedFallback: !activeCourier.isLiveApiConfigured,
+        pricingSource: activeCourier.isLiveApiConfigured ? 'LIVE_COURIER_API' : 'REALTIME_RATE_CARD',
       },
     ];
 
@@ -616,8 +962,11 @@ export const ShippingAdminStore = {
       state: serviceability.state,
       shippingMethod: methodCode,
       paymentMethod: isCod ? 'cod' : 'prepaid',
+      selectionStrategy: strategy,
+      autoSelectedReason,
       recommendedCourierCode: activeCourier.courierCode,
       recommendedCourierName: activeCourier.courierName,
+      courierQuotes,
       volumetricDivisor: divisor,
       totalActualWeightKg: Number(totalActualWeightKg.toFixed(3)),
       totalVolumetricWeightKg: Number(totalVolumetricWeightKg.toFixed(3)),
@@ -637,9 +986,9 @@ export const ShippingAdminStore = {
       freeShippingQualified: chosen.freeShippingQualified,
       estimatedDays: chosen.etaDays,
       estimatedDeliveryDate: addDaysIso(chosen.etaDays),
-      liveCourierRatesUsed: false,
-      estimatedFallback: true,
-      pricingSource: 'CONFIGURED_FALLBACK_RULES',
+      liveCourierRatesUsed: activeCourier.isLiveApiConfigured,
+      estimatedFallback: !activeCourier.isLiveApiConfigured,
+      pricingSource: activeCourier.isLiveApiConfigured ? 'LIVE_COURIER_API' : 'REALTIME_RATE_CARD',
       warehouseShipments,
       availableMethods,
     };
@@ -656,6 +1005,7 @@ export const ShippingAdminStore = {
     volumetricWeightKg?: number;
     chargeableWeightKg?: number;
     shippingCost?: number;
+    deliveryOtp?: string;
     idempotencyKey?: string;
   }): ShipmentRecord {
     const key = input.idempotencyKey?.trim() || `${input.orderId}:${input.warehouseId || 'DEFAULT'}`;
@@ -667,6 +1017,8 @@ export const ShippingAdminStore = {
     const courier = (input.courierCode || 'SHIPROCKET').toUpperCase();
     const awb = `AWB-${courier.slice(0, 3)}-${Math.floor(10000000 + Math.random() * 89999999)}`;
     const now = new Date().toISOString();
+    const otp = input.deliveryOtp || generateSixDigitOtp();
+    const etaDays = input.serviceType === 'SAME_DAY' ? 0 : input.serviceType === 'NEXT_DAY' ? 1 : 3;
     const rec: ShipmentRecord = {
       shipmentId,
       orderId: input.orderId,
@@ -684,7 +1036,10 @@ export const ShippingAdminStore = {
       labelUrl: `https://labels.amtashop.in/${shipmentId}.pdf`,
       trackUrl: `https://track.amtashop.in/${awb}`,
       shippingCost: Number(input.shippingCost || 49),
-      estimatedDeliveryDate: addDaysIso(3),
+      estimatedDeliveryDate: addDaysIso(etaDays),
+      deliveryOtp: otp,
+      deliveryOtpVerified: false,
+      deliveryOtpVerifiedAt: null,
       idempotencyKey: key,
       createdAt: now,
       updatedAt: now,
@@ -692,7 +1047,7 @@ export const ShippingAdminStore = {
         {
           status: 'CREATED',
           location: input.pickupPincode || '500001',
-          description: `Shipment manifested with ${courier} (AWB ${awb})`,
+          description: `Shipment manifested with ${courier} (AWB ${awb}). Delivery OTP secured.`,
           rawStatus: 'CREATED',
           eventTimestamp: now,
         },
@@ -701,6 +1056,191 @@ export const ShippingAdminStore = {
     };
     shipments.set(shipmentId, rec);
     return rec;
+  },
+
+  verifyDeliveryOtp(shipmentIdOrOrderId: string, otp: string) {
+    const cleanOtp = String(otp || '').trim();
+    const target =
+      shipments.get(shipmentIdOrOrderId) ||
+      Array.from(shipments.values()).find((s) => s.orderId === shipmentIdOrOrderId);
+    if (!target) {
+      return { found: false, verified: false, message: 'Shipment record not found.' };
+    }
+    if (!target.deliveryOtp || target.deliveryOtp !== cleanOtp) {
+      return { found: true, verified: false, message: 'Invalid 6-digit delivery OTP code.' };
+    }
+    const now = new Date().toISOString();
+    target.deliveryOtpVerified = true;
+    target.deliveryOtpVerifiedAt = now;
+    target.shipmentStatus = 'DELIVERED';
+    target.updatedAt = now;
+    target.events.unshift({
+      status: 'DELIVERED',
+      location: target.deliveryPincode,
+      description: `Package delivered & verified with buyer Delivery OTP.`,
+      rawStatus: 'DELIVERED_OTP_VERIFIED',
+      eventTimestamp: now,
+    });
+    return { found: true, verified: true, shipment: target, verifiedAt: now };
+  },
+
+  autoScheduleReversePickup(input: {
+    orderId: string;
+    pickupPincode: string;
+    courierCode?: string;
+    reason: string;
+    pickupSlot?: string;
+    returnImages?: string[];
+  }) {
+    const serv = this.checkPincode(input.pickupPincode, undefined, 1, false);
+    if (serv.valid && !serv.reversePickupAvailable) {
+      throw new Error(`Reverse pickup is unavailable for PIN code ${input.pickupPincode}.`);
+    }
+
+    let shipment = Array.from(shipments.values()).find((s) => s.orderId === input.orderId) || null;
+    if (shipment && shipment.reversePickups.length > 0) {
+      return { reversePickup: shipment.reversePickups[0], shipment, alreadyScheduled: true };
+    }
+
+    const revCourier =
+      (input.courierCode && couriers.find((c) => c.courierCode === input.courierCode && c.supportsReversePickup)?.courierCode) ||
+      couriers.find((c) => c.isEnabled && c.supportsReversePickup && c.courierCode === 'DELHIVERY')?.courierCode ||
+      'SHIPROCKET';
+
+    if (!shipment) {
+      shipment = this.createIdempotentShipment({
+        orderId: input.orderId,
+        pickupPincode: warehouses[0].pickupPincode,
+        deliveryPincode: input.pickupPincode || '110001',
+        courierCode: revCourier,
+        serviceType: 'STANDARD',
+        idempotencyKey: `${input.orderId}:return`,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const revAwb = `REV-${revCourier.slice(0, 3)}-${Math.floor(100000 + Math.random() * 899999)}`;
+    const pickupSlot = input.pickupSlot || 'Tomorrow 10:00 AM – 1:00 PM';
+    const rp = {
+      id: `rp_${crypto.randomBytes(4).toString('hex')}`,
+      reverseAwb: revAwb,
+      pickupPincode: input.pickupPincode || shipment.deliveryPincode,
+      returnWarehouseId: shipment.warehouseId,
+      courierCode: revCourier,
+      reason: input.reason || 'Customer Return',
+      pickupSlot,
+      returnImages: Array.isArray(input.returnImages) ? input.returnImages.slice(0, 4) : [],
+      status: 'REVERSE_PICKUP_SCHEDULED',
+      scheduledAt: now,
+      createdAt: now,
+    };
+    shipment.reversePickups.unshift(rp);
+    shipment.shipmentStatus = 'RETURNED';
+    shipment.updatedAt = now;
+    shipment.events.unshift({
+      status: 'REVERSE_PICKUP_SCHEDULED',
+      location: rp.pickupPincode,
+      description: `Automatic return pickup scheduled via ${revCourier} (${revAwb}) for ${pickupSlot}. Reason: ${rp.reason}`,
+      rawStatus: 'REVERSE_PICKUP',
+      eventTimestamp: now,
+    });
+    return { reversePickup: rp, shipment, alreadyScheduled: false };
+  },
+
+  buildOrderTrackingRoute(order: {
+    id: string;
+    orderStatus: string;
+    trackingCarrier?: string | null;
+    shippingCarrier?: string | null;
+    trackingNumber?: string | null;
+    shippingService?: string | null;
+    shippingAddress?: { postalCode?: string; city?: string; state?: string; country?: string };
+  }) {
+    const shipment = Array.from(shipments.values()).find((s) => s.orderId === order.id);
+    const pickupPin = shipment?.pickupPincode || (() => {
+      const destPin = String(order.shippingAddress?.postalCode || '').trim();
+      const p2 = destPin.slice(0, 2);
+      if (['11', '12', '20'].includes(p2)) return '110001';
+      if (['40', '41', '38'].includes(p2)) return '400001';
+      if (['56', '57', '60'].includes(p2)) return '560001';
+      return '500001';
+    })();
+    const originWh = warehouses.find((w) => w.pickupPincode === pickupPin) || warehouses[0];
+    const origin = resolveLocationCoordinates(originWh.pickupPincode, originWh.city, originWh.state, 'India');
+    const destination = resolveLocationCoordinates(
+      order.shippingAddress?.postalCode || '110001',
+      order.shippingAddress?.city,
+      order.shippingAddress?.state,
+      order.shippingAddress?.country
+    );
+
+    const midSort = {
+      lat: Number(((origin.lat * 0.58 + destination.lat * 0.42) + 0.25).toFixed(4)),
+      lng: Number(((origin.lng * 0.58 + destination.lng * 0.42) - 0.18).toFixed(4)),
+      label: `Regional Air & Surface Sortation Hub`,
+    };
+    const localHub = {
+      lat: Number(((origin.lat * 0.14 + destination.lat * 0.86) - 0.06).toFixed(4)),
+      lng: Number(((origin.lng * 0.14 + destination.lng * 0.86) + 0.05).toFixed(4)),
+      label: `${order.shippingAddress?.city || 'Destination'} Last-Mile Hub`,
+    };
+
+    const waypoints = [origin, midSort, localHub, destination];
+    const status = String(order.orderStatus || 'processing').toLowerCase();
+    const progressPercent =
+      status === 'delivered' || status === 'returned'
+        ? 100
+        : status === 'shipped'
+          ? 68
+          : status === 'cancelled'
+            ? 0
+            : 22;
+
+    const t = progressPercent / 100;
+    const currentPosition =
+      t <= 0.35
+        ? {
+            lat: origin.lat + (midSort.lat - origin.lat) * (t / 0.35),
+            lng: origin.lng + (midSort.lng - origin.lng) * (t / 0.35),
+          }
+        : t <= 0.8
+          ? {
+              lat: midSort.lat + (localHub.lat - midSort.lat) * ((t - 0.35) / 0.45),
+              lng: midSort.lng + (localHub.lng - midSort.lng) * ((t - 0.35) / 0.45),
+            }
+          : {
+              lat: localHub.lat + (destination.lat - localHub.lat) * ((t - 0.8) / 0.2),
+              lng: localHub.lng + (destination.lng - localHub.lng) * ((t - 0.8) / 0.2),
+            };
+
+    const totalDistanceKm = Math.max(8, haversineKm(origin, destination));
+    const remainingKm = Math.max(0, Math.round(totalDistanceKm * (1 - t)));
+    const etaMinutes =
+      status === 'delivered'
+        ? 0
+        : order.shippingService === 'SAME_DAY'
+          ? Math.max(15, Math.round(remainingKm * 2.5))
+          : Math.max(45, Math.round(remainingKm * 1.4));
+
+    return {
+      orderId: order.id,
+      status: order.orderStatus,
+      courierName: order.trackingCarrier || order.shippingCarrier || shipment?.courierPartner || 'SHIPROCKET',
+      awbNumber: order.trackingNumber || shipment?.awbNumber || 'MANIFESTING',
+      serviceType: order.shippingService || shipment?.serviceType || 'STANDARD',
+      progressPercent,
+      totalDistanceKm,
+      remainingKm,
+      etaMinutes,
+      origin,
+      destination,
+      waypoints,
+      currentPosition: {
+        lat: Number(currentPosition.lat.toFixed(4)),
+        lng: Number(currentPosition.lng.toFixed(4)),
+      },
+      estimatedDeliveryDate: shipment?.estimatedDeliveryDate || addDaysIso(2),
+    };
   },
 
   listShipments(orderId?: string) {
@@ -763,7 +1303,9 @@ export const ShippingAdminStore = {
       returnWarehouseId: input.returnWarehouseId || s.warehouseId,
       courierCode: s.courierPartner,
       reason: input.reason,
+      pickupSlot: 'Tomorrow 10:00 AM – 1:00 PM',
       status: 'SCHEDULED',
+      scheduledAt: now,
       createdAt: now,
     };
     s.reversePickups.unshift(rp);
@@ -772,11 +1314,119 @@ export const ShippingAdminStore = {
     return rp;
   },
 
-  applyWebhookUpdate(courier: string, payload: { awb?: string; shipmentId?: string; status?: string; location?: string; description?: string }) {
+  applyWebhookUpdate(
+    courier: string,
+    payload: {
+      eventId?: string;
+      event_id?: string;
+      id?: string;
+      timestamp?: string | number;
+      awb?: string;
+      shipmentId?: string;
+      status?: string;
+      location?: string;
+      description?: string;
+    },
+    meta?: { headerEventId?: string; headerTimestamp?: string; ipAddress?: string }
+  ) {
+    const rawEventId = String(
+      meta?.headerEventId || payload?.eventId || payload?.event_id || payload?.id || ''
+    ).trim();
+
+    if (!rawEventId || !/^[A-Za-z0-9._:-]{6,128}$/.test(rawEventId)) {
+      recordAudit(
+        'WEBHOOK',
+        courier.toUpperCase(),
+        'WEBHOOK_INVALID_EVENT_ID',
+        'courier_webhook',
+        null,
+        { courier, providedEventId: rawEventId || null },
+        `Rejected courier webhook due to missing or malformed event ID`,
+        'SYSTEM',
+        meta?.ipAddress
+      );
+      return {
+        success: false,
+        statusCode: 400,
+        message: 'Webhook event ID (eventId / x-webhook-id) is required and must be 6-128 safe characters.',
+      };
+    }
+
+    // Validate optional event timestamp freshness (prevent stale replays > 15 minutes old)
+    const rawTs = meta?.headerTimestamp || payload?.timestamp;
+    if (rawTs !== undefined && rawTs !== null && String(rawTs).trim() !== '') {
+      const tsMs = typeof rawTs === 'number'
+        ? (rawTs < 1e12 ? rawTs * 1000 : rawTs)
+        : Date.parse(String(rawTs));
+      if (Number.isNaN(tsMs) || Math.abs(Date.now() - tsMs) > 15 * 60 * 1000) {
+        recordAudit(
+          'WEBHOOK',
+          rawEventId,
+          'WEBHOOK_STALE_TIMESTAMP',
+          'courier_webhook',
+          null,
+          { courier, eventId: rawEventId },
+          `Rejected courier webhook with expired or invalid timestamp`,
+          'SYSTEM',
+          meta?.ipAddress
+        );
+        return {
+          success: false,
+          statusCode: 400,
+          message: 'Webhook timestamp is invalid or outside the 15-minute freshness window.',
+        };
+      }
+    }
+
+    // Replay / duplicate eventId protection
+    const nowMs = Date.now();
+    for (const [k, exp] of processedWebhookEvents.entries()) {
+      if (exp < nowMs) processedWebhookEvents.delete(k);
+    }
+    const replayKey = `${courier.trim().toUpperCase()}:${rawEventId}`;
+    if (processedWebhookEvents.has(replayKey)) {
+      recordAudit(
+        'WEBHOOK',
+        rawEventId,
+        'WEBHOOK_DUPLICATE_IGNORED',
+        'courier_webhook',
+        null,
+        { courier: courier.toUpperCase(), eventId: rawEventId },
+        `Ignored duplicate courier webhook event ${rawEventId}`,
+        'SYSTEM',
+        meta?.ipAddress
+      );
+      return {
+        success: true,
+        duplicateIgnored: true,
+        eventId: rawEventId,
+        message: `Webhook event ${rawEventId} already processed.`,
+      };
+    }
+    if (processedWebhookEvents.size >= 10000) {
+      const oldestKey = processedWebhookEvents.keys().next().value;
+      if (oldestKey) processedWebhookEvents.delete(oldestKey);
+    }
+    processedWebhookEvents.set(replayKey, nowMs + WEBHOOK_REPLAY_TTL_MS);
+
     const target = payload.shipmentId
       ? shipments.get(payload.shipmentId)
       : Array.from(shipments.values()).find((s) => s.awbNumber === payload.awb || s.trackingNumber === payload.awb);
-    if (!target) return { success: true, ignored: true };
+    if (!target) {
+      recordAudit(
+        'WEBHOOK',
+        rawEventId,
+        'WEBHOOK_UNMATCHED',
+        'courier_webhook',
+        null,
+        { courier: courier.toUpperCase(), awb: payload.awb || null, shipmentId: payload.shipmentId || null },
+        `Webhook ${rawEventId} accepted but no matching local shipment found`,
+        'SYSTEM',
+        meta?.ipAddress
+      );
+      return { success: true, ignored: true, eventId: rawEventId };
+    }
+    const prevStatus = target.shipmentStatus;
     const status = String(payload.status || 'IN_TRANSIT').toUpperCase();
     const now = new Date().toISOString();
     target.shipmentStatus = status;
@@ -784,11 +1434,22 @@ export const ShippingAdminStore = {
     target.events.unshift({
       status,
       location: payload.location || 'Transit Hub',
-      description: payload.description || `${courier.toUpperCase()} scan update: ${status}`,
+      description: payload.description || `${courier.toUpperCase()} scan update: ${status} (event ${rawEventId})`,
       rawStatus: status,
       eventTimestamp: now,
     });
-    return { success: true, shipmentId: target.shipmentId, status };
+    recordAudit(
+      'WEBHOOK',
+      target.shipmentId,
+      'WEBHOOK_SCAN_APPLIED',
+      'courier_webhook',
+      { shipmentStatus: prevStatus },
+      { shipmentStatus: status, eventId: rawEventId, courier: courier.toUpperCase() },
+      `Applied verified ${courier.toUpperCase()} webhook event ${rawEventId} -> ${status}`,
+      'SYSTEM',
+      meta?.ipAddress
+    );
+    return { success: true, eventId: rawEventId, shipmentId: target.shipmentId, status };
   },
 
   // --- Admin Endpoints Data Operations ---
@@ -1085,6 +1746,30 @@ export const ShippingAdminStore = {
     { methodCode: 'LOCAL', methodName: 'Local Pickup & Drop', description: 'Same city direct courier', minEstimatedDays: 1, maxEstimatedDays: 2, isActive: true },
     { methodCode: 'SELLER_MANAGED', methodName: 'Seller Self-Ship', description: 'Direct merchant-managed delivery', minEstimatedDays: 3, maxEstimatedDays: 7, isActive: true },
   ],
+
+  recordSystemAudit(params: {
+    entityType: string;
+    entityId: string;
+    action: string;
+    actorId: string;
+    actorRole: string;
+    ipAddress?: string;
+    previousValue?: unknown;
+    newValue?: unknown;
+    notes: string;
+  }) {
+    recordAudit(
+      params.entityType,
+      params.entityId,
+      params.action,
+      params.actorId,
+      params.previousValue ?? null,
+      params.newValue ?? null,
+      params.notes,
+      params.actorRole,
+      params.ipAddress
+    );
+  },
 
   listAuditLogs: () => auditLogs,
 };

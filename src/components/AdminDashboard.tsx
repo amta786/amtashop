@@ -208,11 +208,36 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  const handleToggleUserRole = (userId: string, currentRole: 'customer' | 'seller' | 'admin') => {
+  const handleToggleUserRole = async (userId: string, currentRole: 'customer' | 'seller' | 'admin') => {
     const nextRole: 'customer' | 'seller' | 'admin' = currentRole === 'customer' ? 'seller' : currentRole === 'seller' ? 'admin' : 'customer';
-    
-    // Simulate updating role
-    setUsers(users.map(u => u.id === userId ? { ...u, role: nextRole } : u));
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: nextRole }),
+      });
+      const data = await parseJsonOrNull<{ success?: boolean; message?: string; user?: User }>(res);
+      if (!res.ok) {
+        showToast({
+          type: 'error',
+          title: 'Role Update Rejected',
+          message: data?.message || 'Admin authorization is required to update roles.',
+        });
+        return;
+      }
+      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role: data?.user?.role || nextRole } : u)));
+      showToast({
+        type: 'success',
+        title: 'Role Updated',
+        message: `User role updated to ${nextRole.toUpperCase()}.`,
+      });
+    } catch {
+      showToast({
+        type: 'error',
+        title: 'Network Error',
+        message: 'Could not reach the role management endpoint.',
+      });
+    }
   };
 
   // SVG Chart Dimensions & Computations

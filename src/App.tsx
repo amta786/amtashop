@@ -57,6 +57,13 @@ export default function App() {
   const [veoModalPrompt, setVeoModalPrompt] = useState('');
   const [veoModalAspectRatio, setVeoModalAspectRatio] = useState<'16:9' | '9:16'>('16:9');
   const [veoModalImage, setVeoModalImage] = useState<string>('');
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+  }, []);
 
   useEffect(() => {
     const handleOpenVideo = (e: any) => {
@@ -325,6 +332,35 @@ export default function App() {
         onOpenAuth={() => setIsAuthOpen(true)}
         onOpenCart={handleOpenCart}
       />
+
+      {gmpQuotaExceeded && (
+        <div
+          role="alert"
+          className="bg-amber-50 dark:bg-amber-950/50 border-b border-amber-300 dark:border-amber-800 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-4"
+        >
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              You have hit the quota limit for the Google Maps demo key. Live interactive map tiles may temporarily fall back to route coordinates.
+            </span>
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold underline text-amber-800 dark:text-amber-300 hover:opacity-80"
+            >
+              Upgrade / Quota Guide
+            </a>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGmpQuotaExceeded(false)}
+            className="text-xs font-bold px-2 py-0.5 rounded border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Primary scrollable container stage */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">

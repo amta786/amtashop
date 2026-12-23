@@ -5,11 +5,40 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
-import { Order } from '../types';
-import { Package, Truck, Receipt, Calendar, CreditCard, ChevronRight, XCircle, Clock, Home, CheckCircle2, RotateCcw, Check, Bell, Sparkles, RefreshCw, Volume2, ArrowUpRight, ShoppingBag } from 'lucide-react';
+import { Order, SubscriptionOrder, SubscriptionFrequency } from '../types';
+import {
+  Package,
+  Truck,
+  Receipt,
+  Calendar,
+  CreditCard,
+  ChevronRight,
+  XCircle,
+  Clock,
+  Home,
+  CheckCircle2,
+  RotateCcw,
+  Check,
+  Bell,
+  Sparkles,
+  RefreshCw,
+  Volume2,
+  ArrowUpRight,
+  ShoppingBag,
+  MapPin,
+  KeyRound,
+  Copy,
+  Pause,
+  Play,
+  FastForward,
+  Upload,
+  Image as ImageIcon,
+  Trash2,
+} from 'lucide-react';
 import { parseJsonOrNull, parseJsonSafe } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 import { getCachedOrders } from '../data/fallbackOrders';
+import { LiveTrackingMap } from './LiveTrackingMap';
 
 interface OrderProgressBarProps {
   order: Order;
@@ -48,13 +77,29 @@ export const OrderProgressBar: React.FC<OrderProgressBarProps> = ({ order }) => 
   if (orderStatus === 'returned') {
     return (
       <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 rounded-2xl p-4 text-xs space-y-2">
-        <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold">
+        <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-bold">
           <RotateCcw className="h-5 w-5 shrink-0" />
-          <span className="text-sm">Item Returned & Processed</span>
+          <span className="text-sm">
+            {order.reversePickup ? `Return Pickup Scheduled (${order.reversePickup.reverseAwb})` : 'Item Returned & Processed'}
+          </span>
         </div>
-        <p className="text-amber-700 dark:text-amber-300/80 text-[11px] leading-relaxed">
-          The return shipment for this order has been received at our distribution center and processed successfully.
+        <p className="text-amber-800 dark:text-amber-300/90 text-[11px] leading-relaxed">
+          {order.reversePickup
+            ? `Courier: ${order.reversePickup.courierCode} · Pickup Slot: ${order.reversePickup.pickupSlot} · Reason: ${order.reversePickup.reason}`
+            : 'The return shipment for this order has been received at our distribution center and processed successfully.'}
         </p>
+        {order.reversePickup?.returnImages && order.reversePickup.returnImages.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {order.reversePickup.returnImages.map((imgUrl, idx) => (
+              <img
+                key={idx}
+                src={resolveImageUrl(imgUrl, { kind: 'product', label: `Return ${idx + 1}` })}
+                alt={`Return proof ${idx + 1}`}
+                className="h-12 w-12 rounded-lg object-cover border border-amber-300/70 dark:border-amber-700"
+              />
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -215,7 +260,10 @@ export const OrderProgressBar: React.FC<OrderProgressBarProps> = ({ order }) => 
 
 export const OrderHistory: React.FC = () => {
   const { user, formatPrice, setView, showToast } = useApp();
+  const [activeTab, setActiveTab] = useState<'orders' | 'subscriptions'>('orders');
   const [orders, setOrders] = useState<Order[]>([]);
+  const [subscriptions, setSubscriptions] = useState<SubscriptionOrder[]>([]);
+  const [subsLoading, setSubsLoading] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
   const [updatedUser, setUpdatedUser] = useState<any>(null);
@@ -224,6 +272,17 @@ export const OrderHistory: React.FC = () => {
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
   const [trackingLookupId, setTrackingLookupId] = useState<string | null>(null);
   const [enviaTrackingByOrder, setEnviaTrackingByOrder] = useState<Record<string, any>>({});
+  const [openMapOrderIds, setOpenMapOrderIds] = useState<Record<string, boolean>>({});
+  const [otpInputs, setOtpInputs] = useState<Record<string, string>>({});
+  const [verifyingOtpId, setVerifyingOtpId] = useState<string | null>(null);
+  const [openReturnOrderId, setOpenReturnOrderId] = useState<string | null>(null);
+  const [returnReason, setReturnReason] = useState<string>('Size / Fit Issue');
+  const [returnSlot, setReturnSlot] = useState<string>('Tomorrow 10:00 AM – 1:00 PM');
+  const [returnImagesByOrder, setReturnImagesByOrder] = useState<Record<string, string[]>>({});
+  const [uploadingReturnImagesId, setUploadingReturnImagesId] = useState<string | null>(null);
+  const [returnImageErrorByOrder, setReturnImageErrorByOrder] = useState<Record<string, string>>({});
+  const [schedulingReturnId, setSchedulingReturnId] = useState<string | null>(null);
+  const [runningSubId, setRunningSubId] = useState<string | null>(null);
   const lastEventTimeRef = useRef<number>(Date.now());
 
   // Web Audio Chime for live notifications
@@ -297,10 +356,34 @@ export const OrderHistory: React.FC = () => {
       });
   };
 
+  const loadSubscriptions = async (silent = false) => {
+    if (!silent) setSubsLoading(true);
+    try {
+      const url = user ? `/api/subscriptions?userId=${encodeURIComponent(user.id)}` : '/api/subscriptions';
+      const res = await fetch(url, { cache: 'no-store' });
+      const data = res.ok ? await parseJsonSafe<{ items?: SubscriptionOrder[] }>(res, { items: [] }) : { items: [] };
+      setSubscriptions(Array.isArray(data.items) ? data.items : []);
+    } catch {
+      setSubscriptions([]);
+    } finally {
+      if (!silent) setSubsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const onOpenSubs = () => {
+      setActiveTab('subscriptions');
+      loadSubscriptions();
+    };
+    window.addEventListener('open-subscriptions-tab', onOpenSubs);
+    return () => window.removeEventListener('open-subscriptions-tab', onOpenSubs);
+  }, [user?.id]);
+
   // Setup Real-time SSE Stream & Fallback Polling
   useEffect(() => {
     let cancelled = false;
     loadCustomerOrders();
+    loadSubscriptions(true);
     if (user) {
       fetch(`/api/users/${encodeURIComponent(user.id)}`)
         .then(res => res.ok ? parseJsonOrNull(res) : null)
@@ -413,10 +496,8 @@ export const OrderHistory: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-user-role': user.role,
-          'x-user-id': user.id,
         },
-        body: JSON.stringify({ actorRole: user.role, actorId: user.id }),
+        body: JSON.stringify({}),
       });
       if (res.ok) {
         // Server will broadcast SSE event, triggering toast & refresh automatically!
@@ -457,6 +538,190 @@ export const OrderHistory: React.FC = () => {
     }
   };
 
+  const handleVerifyOtp = async (orderId: string) => {
+    const code = (otpInputs[orderId] || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      showToast({ type: 'warning', title: 'Invalid OTP', message: 'Enter the 6-digit buyer Delivery OTP code.' });
+      return;
+    }
+    setVerifyingOtpId(orderId);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/verify-delivery-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otp: code }),
+      });
+      const data = await parseJsonSafe<any>(res, {});
+      if (res.ok && data?.success) {
+        showToast({ type: 'success', title: 'Delivery OTP Verified', message: 'Order marked DELIVERED and handoff confirmed.' });
+        loadCustomerOrders(true);
+      } else {
+        showToast({ type: 'error', title: 'OTP Verification Failed', message: data?.message || 'OTP did not match.' });
+      }
+    } catch {
+      showToast({ type: 'error', title: 'Error', message: 'Unable to verify Delivery OTP.' });
+    } finally {
+      setVerifyingOtpId(null);
+    }
+  };
+
+  const handleReturnImagesSelect = async (orderId: string, fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setReturnImageErrorByOrder((prev) => ({ ...prev, [orderId]: '' }));
+    const existing = returnImagesByOrder[orderId] || [];
+    const selected = Array.from(fileList);
+
+    if (existing.length + selected.length > 4) {
+      const msg = 'Maximum 4 return proof photos allowed per order.';
+      setReturnImageErrorByOrder((prev) => ({ ...prev, [orderId]: msg }));
+      showToast({ type: 'warning', title: 'Photo Limit', message: msg });
+      return;
+    }
+
+    const allowedMimes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+    const maxBytes = 5 * 1024 * 1024;
+    for (const f of selected) {
+      if (!allowedMimes.has(f.type.toLowerCase())) {
+        const msg = `Unsupported file "${f.name}". Only JPG, PNG, and WebP photos are allowed.`;
+        setReturnImageErrorByOrder((prev) => ({ ...prev, [orderId]: msg }));
+        showToast({ type: 'error', title: 'Invalid Image Format', message: msg });
+        return;
+      }
+      if (f.size > maxBytes) {
+        const msg = `"${f.name}" exceeds the 5 MB per-photo limit.`;
+        setReturnImageErrorByOrder((prev) => ({ ...prev, [orderId]: msg }));
+        showToast({ type: 'error', title: 'File Too Large', message: msg });
+        return;
+      }
+    }
+
+    setUploadingReturnImagesId(orderId);
+    try {
+      const readDataUrl = (file: File) =>
+        new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+          reader.readAsDataURL(file);
+        });
+
+      const payloads = await Promise.all(
+        selected.map(async (file) => ({
+          fileName: file.name,
+          mimeType: file.type,
+          dataUrl: await readDataUrl(file),
+        }))
+      );
+
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/return-images`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ images: payloads }),
+      });
+      const data = await parseJsonSafe<{ success?: boolean; images?: string[]; message?: string }>(res, {});
+      if (!res.ok || !data?.success || !Array.isArray(data.images)) {
+        const msg = data?.message || 'Return image validation failed.';
+        setReturnImageErrorByOrder((prev) => ({ ...prev, [orderId]: msg }));
+        showToast({ type: 'error', title: 'Upload Rejected', message: msg });
+        return;
+      }
+
+      setReturnImagesByOrder((prev) => ({
+        ...prev,
+        [orderId]: [...(prev[orderId] || []), ...data.images!].slice(0, 4),
+      }));
+      showToast({
+        type: 'success',
+        title: 'Return Photos Verified',
+        message: `${data.images.length} photo(s) validated and attached.`,
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to upload return photos.';
+      setReturnImageErrorByOrder((prev) => ({ ...prev, [orderId]: msg }));
+      showToast({ type: 'error', title: 'Upload Error', message: msg });
+    } finally {
+      setUploadingReturnImagesId(null);
+    }
+  };
+
+  const handleScheduleAutoReturn = async (order: Order) => {
+    setSchedulingReturnId(order.id);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(order.id)}/auto-return-pickup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pickupPincode: order.shippingAddress?.postalCode || '110001',
+          reason: returnReason,
+          pickupSlot: returnSlot,
+          returnImages: returnImagesByOrder[order.id] || [],
+        }),
+      });
+      const data = await parseJsonSafe<any>(res, {});
+      if (res.ok && data?.success) {
+        showToast({
+          type: 'success',
+          title: 'Auto Return Pickup Scheduled',
+          message: `Reverse AWB ${data.reversePickup?.reverseAwb} booked for ${returnSlot}.`,
+        });
+        setOpenReturnOrderId(null);
+        loadCustomerOrders(true);
+      } else {
+        showToast({ type: 'error', title: 'Return Scheduling Failed', message: data?.message || 'Could not schedule reverse pickup.' });
+      }
+    } catch {
+      showToast({ type: 'error', title: 'Error', message: 'Failed to schedule automatic return pickup.' });
+    } finally {
+      setSchedulingReturnId(null);
+    }
+  };
+
+  const handleUpdateSubscription = async (
+    subId: string,
+    payload: { status?: 'active' | 'paused' | 'cancelled'; frequency?: SubscriptionFrequency; skipNext?: boolean }
+  ) => {
+    try {
+      const res = await fetch(`/api/subscriptions/${encodeURIComponent(subId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await parseJsonSafe<any>(res, {});
+      if (res.ok && data?.success) {
+        showToast({ type: 'success', title: 'Subscription Updated', message: 'Recurring schedule updated.' });
+        loadSubscriptions(true);
+      } else {
+        showToast({ type: 'error', title: 'Update Failed', message: data?.message || 'Could not update subscription.' });
+      }
+    } catch {
+      showToast({ type: 'error', title: 'Error', message: 'Subscription update failed.' });
+    }
+  };
+
+  const handleTriggerSubNow = async (subId: string) => {
+    setRunningSubId(subId);
+    try {
+      const res = await fetch(`/api/subscriptions/${encodeURIComponent(subId)}/run-now`, { method: 'POST' });
+      const data = await parseJsonSafe<any>(res, {});
+      if (res.ok && data?.success) {
+        showToast({
+          type: 'checkout',
+          title: 'Renewal Order Dispatched',
+          message: `Order #${data.order?.id?.slice(-6).toUpperCase()} placed with AWB ${data.order?.trackingNumber || 'ASSIGNED'}.`,
+        });
+        loadSubscriptions(true);
+        loadCustomerOrders(true);
+        setActiveTab('orders');
+      } else {
+        showToast({ type: 'error', title: 'Renewal Failed', message: data?.message || 'Could not trigger renewal.' });
+      }
+    } catch {
+      showToast({ type: 'error', title: 'Error', message: 'Failed to trigger subscription renewal.' });
+    } finally {
+      setRunningSubId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="py-16 text-center">
@@ -468,13 +733,44 @@ export const OrderHistory: React.FC = () => {
 
   return (
     <div className="py-6 max-w-4xl mx-auto px-4" id="order-history-view">
-      <div className="space-y-2 mb-8">
-        <h2 className="text-2xl font-black font-sans tracking-tight text-neutral-900 dark:text-white">
-          Shipment Tracking & Order History
-        </h2>
-        <p className="text-xs text-neutral-500">
-          Track active deliveries, print invoices, or manage order cancellations.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div className="space-y-1">
+          <h2 className="text-2xl font-black font-sans tracking-tight text-neutral-900 dark:text-white">
+            Shipment Tracking &amp; Subscriptions
+          </h2>
+          <p className="text-xs text-neutral-500">
+            Track live delivery maps, verify delivery OTPs, schedule automatic returns, or manage recurring subscriptions.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 bg-neutral-100 dark:bg-neutral-900 p-1 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className={`px-3.5 py-2 rounded-lg font-bold transition cursor-pointer ${
+              activeTab === 'orders'
+                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+            }`}
+          >
+            Orders ({orders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('subscriptions');
+              loadSubscriptions(true);
+            }}
+            className={`px-3.5 py-2 rounded-lg font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'subscriptions'
+                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+            }`}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Subscriptions ({subscriptions.length})
+          </button>
+        </div>
       </div>
 
       {/* PostgreSQL Loyalty card */}
@@ -552,7 +848,114 @@ export const OrderHistory: React.FC = () => {
         </div>
       )}
 
-      {orders.length === 0 ? (
+      {activeTab === 'subscriptions' ? (
+        <div className="space-y-5" id="subscriptions-panel">
+          {subsLoading ? (
+            <div className="p-8 text-center text-xs text-neutral-500 border border-neutral-200 dark:border-neutral-800 rounded-2xl">
+              Loading recurring subscriptions...
+            </div>
+          ) : subscriptions.length === 0 ? (
+            <div className="text-center py-12 px-6 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl space-y-4">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center text-neutral-600 dark:text-neutral-300">
+                <RefreshCw className="h-7 w-7" />
+              </div>
+              <div className="space-y-1 max-w-md mx-auto">
+                <h3 className="text-lg font-bold text-neutral-900 dark:text-white">No Active Recurring Subscriptions</h3>
+                <p className="text-xs text-neutral-500">
+                  Enable &ldquo;Subscribe &amp; Save 5%&rdquo; during checkout to automate weekly, bi-weekly, monthly, or quarterly deliveries.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setView('products')}
+                className="px-5 py-2.5 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <ShoppingBag className="h-4 w-4" />
+                Browse Products
+              </button>
+            </div>
+          ) : (
+            subscriptions.map((sub) => (
+              <div
+                key={sub.id}
+                className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl p-5 space-y-4 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 dark:border-neutral-800 pb-3">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-bold text-neutral-950 dark:text-white">{sub.id}</span>
+                      <span className="text-neutral-400">·</span>
+                      <span className="font-bold uppercase text-indigo-600 dark:text-indigo-400">{sub.frequency}</span>
+                      <span className="text-neutral-400">·</span>
+                      <span className={`font-bold uppercase ${sub.status === 'active' ? 'text-emerald-600 dark:text-emerald-400' : sub.status === 'paused' ? 'text-amber-600' : 'text-red-500'}`}>
+                        {sub.status}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-neutral-500 font-mono">
+                      Next renewal: {new Date(sub.nextRunAt).toLocaleDateString()} · Deliveries completed: {sub.runCount} · {sub.discountPercent}% savings
+                    </p>
+                  </div>
+                  <div className="text-right font-mono font-black text-sm text-neutral-950 dark:text-white tabular-nums">
+                    {formatPrice(sub.totalAmount)}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {sub.items.map((it, idx) => (
+                    <div key={idx} className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-neutral-800 dark:text-neutral-200">
+                        {it.name} × {it.quantity}
+                      </span>
+                      <span className="font-mono text-neutral-500">{formatPrice(it.price * it.quantity)}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {sub.status !== 'cancelled' && (
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                    <button
+                      type="button"
+                      disabled={runningSubId === sub.id}
+                      onClick={() => handleTriggerSubNow(sub.id)}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${runningSubId === sub.id ? 'animate-spin' : ''}`} />
+                      {runningSubId === sub.id ? 'Dispatching...' : 'Trigger Renewal Now'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateSubscription(sub.id, { skipNext: true })}
+                      className="px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <FastForward className="h-3.5 w-3.5" />
+                      Skip Next
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateSubscription(sub.id, { status: sub.status === 'active' ? 'paused' : 'active' })}
+                      className="px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {sub.status === 'active' ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                      {sub.status === 'active' ? 'Pause' : 'Resume'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateSubscription(sub.id, { status: 'cancelled' })}
+                      className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      ) : orders.length === 0 ? (
         <div className="text-center py-12 px-6 bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 rounded-3xl shadow-sm space-y-6 max-w-xl mx-auto my-4">
           <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
             <div className="absolute inset-0 bg-gradient-to-tr from-amber-500/20 via-orange-500/10 to-indigo-500/20 rounded-full blur-md animate-pulse" />
@@ -617,6 +1020,7 @@ export const OrderHistory: React.FC = () => {
           {orders.map((ord) => {
             const isCancellable = ord.orderStatus === 'processing';
             const isHighlighted = highlightedOrderId === ord.id;
+            const isMapOpen = Boolean(openMapOrderIds[ord.id]);
 
             return (
               <div
@@ -660,13 +1064,26 @@ export const OrderHistory: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMapOrderIds((prev) => ({ ...prev, [ord.id]: !prev[ord.id] }))}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                        isMapOpen
+                          ? 'bg-emerald-600 text-white'
+                          : 'border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200'
+                      }`}
+                    >
+                      <MapPin className="h-3.5 w-3.5" />
+                      <span>{isMapOpen ? 'Hide Route Map' : 'Live Route Map'}</span>
+                    </button>
+
                     {ord.trackingNumber && (
                       <button
                         onClick={() => handleTrackViaEnvia(ord)}
                         disabled={trackingLookupId === ord.id}
                         className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer disabled:opacity-50"
                       >
-                        <Truck className={`h-3.5 w-3.5 ${trackingLookupId === ord.id ? 'animate-pulse' : ''}`} />
+                        <Truck className="h-3.5 w-3.5" />
                         <span>{trackingLookupId === ord.id ? 'Tracking...' : 'Track via Envia'}</span>
                       </button>
                     )}
@@ -690,7 +1107,18 @@ export const OrderHistory: React.FC = () => {
                       <Receipt className="h-3.5 w-3.5" />
                       Invoice Slip
                     </button>
-                    
+
+                    {ord.orderStatus === 'delivered' && !ord.reversePickup && (
+                      <button
+                        type="button"
+                        onClick={() => setOpenReturnOrderId(openReturnOrderId === ord.id ? null : ord.id)}
+                        className="px-3 py-1.5 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Auto Return Pickup
+                      </button>
+                    )}
+
                     {isCancellable && (
                       <button
                         onClick={() => handleCancelOrderClick(ord.id)}
@@ -705,6 +1133,172 @@ export const OrderHistory: React.FC = () => {
 
                 {/* Visual Order Progress Bar */}
                 <OrderProgressBar order={ord} />
+
+                {/* Interactive Live Google Maps Tracking Panel (#14) */}
+                {isMapOpen && <LiveTrackingMap order={ord} />}
+
+                {/* Delivery OTP Security Handoff Panel (#16) */}
+                {ord.deliveryOtp && ord.orderStatus !== 'cancelled' && (
+                  <div className="p-4 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-800/40 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 font-bold text-neutral-900 dark:text-white">
+                        <KeyRound className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>Buyer Delivery OTP:</span>
+                        <span className="font-mono text-sm font-black tracking-widest text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          {ord.deliveryOtp}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(ord.deliveryOtp || '');
+                            showToast({ type: 'info', title: 'OTP Copied', message: `Delivery OTP ${ord.deliveryOtp} copied.` });
+                          }}
+                          className="p-1 rounded hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-500 cursor-pointer"
+                          title="Copy OTP"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-neutral-500">
+                        {ord.deliveryOtpVerified
+                          ? `Verified on ${ord.deliveryOtpVerifiedAt ? new Date(ord.deliveryOtpVerifiedAt).toLocaleString() : 'delivery'}`
+                          : 'Share this 6-digit PIN with your courier at doorstep handoff to complete verified delivery.'}
+                      </p>
+                    </div>
+
+                    {!ord.deliveryOtpVerified && ord.orderStatus !== 'delivered' && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="text"
+                          maxLength={6}
+                          value={otpInputs[ord.id] || ''}
+                          onChange={(e) => setOtpInputs((prev) => ({ ...prev, [ord.id]: e.target.value.replace(/\D/g, '') }))}
+                          placeholder="Enter 6-digit OTP"
+                          className="w-36 px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 font-mono text-xs tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          disabled={verifyingOtpId === ord.id}
+                          onClick={() => handleVerifyOtp(ord.id)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                        >
+                          {verifyingOtpId === ord.id ? 'Verifying...' : 'Verify Delivery'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Automatic Return Pickup Scheduler Form (#17) */}
+                {openReturnOrderId === ord.id && ord.orderStatus === 'delivered' && !ord.reversePickup && (
+                  <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 space-y-3 text-xs">
+                    <h4 className="font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
+                      <RotateCcw className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                      Schedule Automatic Reverse Pickup (PIN {ord.shippingAddress?.postalCode || '110001'})
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400 mb-1">Return Reason</label>
+                        <select
+                          value={returnReason}
+                          onChange={(e) => setReturnReason(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
+                        >
+                          <option value="Size / Fit Issue">Size / Fit Issue</option>
+                          <option value="Damaged or Defective Item">Damaged or Defective Item</option>
+                          <option value="Wrong Product Delivered">Wrong Product Delivered</option>
+                          <option value="Quality Not As Expected">Quality Not As Expected</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400 mb-1">Doorstep Pickup Slot</label>
+                        <select
+                          value={returnSlot}
+                          onChange={(e) => setReturnSlot(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs"
+                        >
+                          <option value="Tomorrow 10:00 AM – 1:00 PM">Tomorrow 10:00 AM – 1:00 PM</option>
+                          <option value="Tomorrow 2:00 PM – 6:00 PM">Tomorrow 2:00 PM – 6:00 PM</option>
+                          <option value="Day After 10:00 AM – 1:00 PM">Day After 10:00 AM – 1:00 PM</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-semibold text-neutral-600 dark:text-neutral-400 flex items-center gap-1.5">
+                          <ImageIcon className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                          Return Proof Photos (Optional · JPG, PNG, WebP · Max 4 photos, 5 MB each)
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-[11px] font-bold cursor-pointer">
+                          <Upload className="h-3.5 w-3.5" />
+                          {uploadingReturnImagesId === ord.id ? 'Validating...' : 'Upload Photos'}
+                          <input
+                            type="file"
+                            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                            multiple
+                            disabled={uploadingReturnImagesId === ord.id || (returnImagesByOrder[ord.id]?.length || 0) >= 4}
+                            onChange={(e) => {
+                              handleReturnImagesSelect(ord.id, e.target.files);
+                              e.target.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+
+                      {returnImageErrorByOrder[ord.id] && (
+                        <p className="text-[11px] text-red-600 dark:text-red-400 font-medium">
+                          {returnImageErrorByOrder[ord.id]}
+                        </p>
+                      )}
+
+                      {returnImagesByOrder[ord.id] && returnImagesByOrder[ord.id].length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {returnImagesByOrder[ord.id].map((imgUrl, idx) => (
+                            <div key={idx} className="relative group">
+                              <img
+                                src={resolveImageUrl(imgUrl, { kind: 'product', label: `Return ${idx + 1}` })}
+                                alt={`Uploaded return proof ${idx + 1}`}
+                                className="h-14 w-14 rounded-lg object-cover border border-amber-300 dark:border-amber-700"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setReturnImagesByOrder((prev) => ({
+                                    ...prev,
+                                    [ord.id]: (prev[ord.id] || []).filter((_, i) => i !== idx),
+                                  }))
+                                }
+                                className="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-red-600 text-white shadow cursor-pointer"
+                                title="Remove photo"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOpenReturnOrderId(null)}
+                        className="px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 text-xs font-bold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={schedulingReturnId === ord.id || uploadingReturnImagesId === ord.id}
+                        onClick={() => handleScheduleAutoReturn(ord)}
+                        className="px-4 py-1.5 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 font-bold text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        {schedulingReturnId === ord.id ? 'Booking Courier...' : 'Confirm Auto Return Pickup'}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Envia Live Tracking Panel */}
                 {enviaTrackingByOrder[ord.id] && (

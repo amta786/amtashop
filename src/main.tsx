@@ -2,7 +2,10 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import { AppProvider } from './context/AppContext.tsx';
+import { installNativeApiInterceptor } from './utils/apiBase.ts';
 import './index.css';
+
+installNativeApiInterceptor();
 
 // Guard against cross-origin iframe security errors, extension script errors, and React scheduler re-entrancy conflicts
 if (typeof window !== 'undefined') {
@@ -44,6 +47,25 @@ if (typeof window !== 'undefined') {
       event.stopPropagation();
     }
   }, true);
+
+  // Google Maps Platform quota / demo key auth failure monitor
+  (window as any).gm_authFailure = () => {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  };
+  const origConsoleError = console.error.bind(console);
+  console.error = (...args: any[]) => {
+    origConsoleError(...args);
+    try {
+      const joined = args.map((a) => String(a || '')).join(' ');
+      if (
+        joined.includes('OverQuotaMapError') ||
+        joined.includes('QuotaExceededError') ||
+        joined.includes('You have exceeded your daily request quota')
+      ) {
+        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+      }
+    } catch {}
+  };
 }
 
 createRoot(document.getElementById('root')!).render(

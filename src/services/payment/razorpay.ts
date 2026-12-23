@@ -77,15 +77,14 @@ export class RazorpayGateway implements PaymentGateway {
     const signedPayload = `${rzpOrderId}|${rzpPaymentId}`;
 
     const logFailurePayload = (stage: string, extra: Record<string, unknown> = {}) => {
-      console.warn(`[RazorpayVerify] Pre-failure signature payload snapshot (${stage}):`, {
+      console.warn(`[RazorpayVerify] Pre-failure signature check (${stage}):`, {
         attempt: details.attempt || 1,
         internalOrderId: details.orderId,
         razorpayOrderId: details.razorpayOrderId || null,
         storedGatewayOrderId: details.gatewayOrderId || null,
         effectiveOrderId: rzpOrderId,
         paymentId: rzpPaymentId || null,
-        signedPayload,
-        providedSignature: cleanSignature || null,
+        signatureProvided: Boolean(cleanSignature),
         keyIdPrefix: keyId ? keyId.slice(0, 12) : null,
         keyIdSource: rzpConfig.keyIdSource,
         secretConfigured: Boolean(keySecret),
@@ -160,7 +159,6 @@ export class RazorpayGateway implements PaymentGateway {
         }
 
         logFailurePayload('HMAC_SIGNATURE_MISMATCH', {
-          expectedDigest: generated,
           providedLength: providedBuf.length,
           expectedLength: generatedBuf.length,
         });

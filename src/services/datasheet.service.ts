@@ -5,11 +5,12 @@
 
 import fs from 'fs';
 import path from 'path';
-import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary, ProductMedia, PaymentRecord } from '../types';
+import { Product, Category, User, Order, Coupon, Review, AnalyticsSummary, ProductMedia, PaymentRecord, SubscriptionOrder } from '../types';
 import { db, ensureDatabaseSchema, poolProxy, isDatabaseConfigured } from '../db/index';
 import { users, products, orders, payments, productMedia } from '../db/schema';
 import { eq, sql, desc } from 'drizzle-orm';
 import { SpringBackendService, isSpringBackendConfigured } from './springBackend.service';
+import { sanitizeOrderForViewer } from './security.service';
 
 const BUNDLED_DB_DIR = path.join(process.cwd(), 'datasheet');
 const BUNDLED_DB_FILE = path.join(BUNDLED_DB_DIR, 'db.json');
@@ -455,6 +456,7 @@ interface DatasheetDb {
   coupons: Coupon[];
   reviews: Review[];
   product_media: ProductMedia[];
+  subscriptions: SubscriptionOrder[];
 }
 
 export class DatasheetService {
@@ -527,6 +529,7 @@ export class DatasheetService {
       coupons: [...initialCoupons],
       reviews: [...initialReviews],
       product_media: [],
+      subscriptions: [],
     });
 
     const candidateFiles = isServerlessRuntime()
@@ -574,11 +577,45 @@ export class DatasheetService {
       if (!Array.isArray(loadedDb.payments)) {
         loadedDb.payments = [];
       }
+      if (!Array.isArray(loadedDb.subscriptions)) {
+        loadedDb.subscriptions = [];
+      }
       this.db = loadedDb;
     } else {
       this.db = createDefaultDb();
       this.save();
     }
+  }
+
+  private static extractOrderLogisticsMeta(trackingHistory: any[], existingOrder?: Partial<Order>) {
+    let deliveryOtp = existingOrder?.deliveryOtp ?? null;
+    let deliveryOtpVerified = existingOrder?.deliveryOtpVerified ?? false;
+    let deliveryOtpVerifiedAt = existingOrder?.deliveryOtpVerifiedAt ?? null;
+    let subscriptionId = existingOrder?.subscriptionId ?? null;
+    let courierSelectionStrategy = existingOrder?.courierSelectionStrategy;
+    let reversePickup = existingOrder?.reversePickup ?? null;
+
+    if (Array.isArray(trackingHistory)) {
+      for (let i = trackingHistory.length - 1; i >= 0; i--) {
+        const meta = trackingHistory[i]?.meta;
+        if (!meta || typeof meta !== 'object') continue;
+        if (meta.deliveryOtp) deliveryOtp = meta.deliveryOtp;
+        if (typeof meta.deliveryOtpVerified === 'boolean') deliveryOtpVerified = meta.deliveryOtpVerified;
+        if (meta.deliveryOtpVerifiedAt) deliveryOtpVerifiedAt = meta.deliveryOtpVerifiedAt;
+        if (meta.subscriptionId) subscriptionId = meta.subscriptionId;
+        if (meta.courierSelectionStrategy) courierSelectionStrategy = meta.courierSelectionStrategy;
+        if (meta.reversePickup) reversePickup = meta.reversePickup;
+      }
+    }
+
+    return {
+      deliveryOtp,
+      deliveryOtpVerified,
+      deliveryOtpVerifiedAt,
+      subscriptionId,
+      courierSelectionStrategy,
+      reversePickup,
+    };
   }
 
   // Load database from PostgreSQL if available
@@ -721,36 +758,42 @@ export class DatasheetService {
       // Load orders
       const pgOrders = await db.select().from(orders);
       if (pgOrders.length > 0) {
-        this.db!.orders = pgOrders.map(o => ({
-          id: o.id,
-          userId: o.userId,
-          guestEmail: o.guestEmail || undefined,
-          currency: o.currency || 'USD',
-          items: this.safeJsonParse(o.items, []),
-          shippingAddress: this.safeJsonParse(o.shippingAddress, {} as any),
-          billingAddress: this.safeJsonParse(o.billingAddress, {} as any),
-          paymentMethod: o.paymentMethod,
-          paymentStatus: o.paymentStatus as any,
-          orderStatus: o.orderStatus as any,
-          couponApplied: o.couponApplied,
-          discountAmount: o.discountAmount,
-          taxAmount: o.taxAmount,
-          shippingCost: o.shippingCost,
-          totalAmount: o.totalAmount,
-          stockDeducted: o.stockDeducted ?? true,
-          gatewayOrderId: o.gatewayOrderId || undefined,
-          paymentMode: (o.paymentMode as any) || undefined,
-          transactionId: o.transactionId || undefined,
-          shippingCarrier: o.shippingCarrier || undefined,
-          shippingService: o.shippingService || undefined,
-          shippingLabelUrl: o.shippingLabelUrl || null,
-          shippingTrackUrl: o.shippingTrackUrl || null,
-          enviaShipmentId: o.enviaShipmentId || null,
-          trackingNumber: o.trackingNumber,
-          trackingCarrier: o.trackingCarrier,
-          trackingHistory: this.safeJsonParse(o.trackingHistory, []),
-          createdAt: o.createdAt ? o.createdAt.toISOString() : new Date().toISOString(),
-        })) as any[];
+        const existingOrderMap = new Map(this.db!.orders.map(o => [o.id, o]));
+        this.db!.orders = pgOrders.map(o => {
+          const parsedHist = this.safeJsonParse(o.trackingHistory, []);
+          const metaFields = this.extractOrderLogisticsMeta(parsedHist, existingOrderMap.get(o.id));
+          return {
+            id: o.id,
+            userId: o.userId,
+            guestEmail: o.guestEmail || undefined,
+            currency: o.currency || 'USD',
+            items: this.safeJsonParse(o.items, []),
+            shippingAddress: this.safeJsonParse(o.shippingAddress, {} as any),
+            billingAddress: this.safeJsonParse(o.billingAddress, {} as any),
+            paymentMethod: o.paymentMethod,
+            paymentStatus: o.paymentStatus as any,
+            orderStatus: o.orderStatus as any,
+            couponApplied: o.couponApplied,
+            discountAmount: o.discountAmount,
+            taxAmount: o.taxAmount,
+            shippingCost: o.shippingCost,
+            totalAmount: o.totalAmount,
+            stockDeducted: o.stockDeducted ?? true,
+            gatewayOrderId: o.gatewayOrderId || undefined,
+            paymentMode: (o.paymentMode as any) || undefined,
+            transactionId: o.transactionId || undefined,
+            shippingCarrier: o.shippingCarrier || undefined,
+            shippingService: o.shippingService || undefined,
+            shippingLabelUrl: o.shippingLabelUrl || null,
+            shippingTrackUrl: o.shippingTrackUrl || null,
+            enviaShipmentId: o.enviaShipmentId || null,
+            trackingNumber: o.trackingNumber,
+            trackingCarrier: o.trackingCarrier,
+            trackingHistory: parsedHist,
+            ...metaFields,
+            createdAt: o.createdAt ? o.createdAt.toISOString() : new Date().toISOString(),
+          };
+        }) as any[];
       }
 
       // Load payments
@@ -1069,36 +1112,42 @@ export class DatasheetService {
           ? (await SpringBackendService.listOrders()).map(o => ({ ...o, createdAt: this.toDateOrUndefined(o.createdAt) }))
           : await db.select().from(orders);
         if (pgOrders.length > 0) {
-          const loadedPgOrders = pgOrders.map(o => ({
-            id: o.id,
-            userId: o.userId,
-            guestEmail: o.guestEmail || undefined,
-            currency: o.currency || 'USD',
-            items: this.safeJsonParse(o.items, []),
-            shippingAddress: this.safeJsonParse(o.shippingAddress, {} as any),
-            billingAddress: this.safeJsonParse(o.billingAddress, {} as any),
-            paymentMethod: o.paymentMethod,
-            paymentStatus: o.paymentStatus as any,
-            orderStatus: o.orderStatus as any,
-            couponApplied: o.couponApplied,
-            discountAmount: o.discountAmount,
-            taxAmount: o.taxAmount,
-            shippingCost: o.shippingCost,
-            totalAmount: o.totalAmount,
-            stockDeducted: o.stockDeducted ?? true,
-            gatewayOrderId: o.gatewayOrderId || undefined,
-            paymentMode: (o.paymentMode as any) || undefined,
-            transactionId: o.transactionId || undefined,
-            shippingCarrier: o.shippingCarrier || undefined,
-            shippingService: o.shippingService || undefined,
-            shippingLabelUrl: o.shippingLabelUrl || null,
-            shippingTrackUrl: o.shippingTrackUrl || null,
-            enviaShipmentId: o.enviaShipmentId || null,
-            trackingNumber: o.trackingNumber,
-            trackingCarrier: o.trackingCarrier,
-            trackingHistory: this.safeJsonParse(o.trackingHistory, []),
-            createdAt: o.createdAt ? o.createdAt.toISOString() : new Date().toISOString(),
-          })) as any[];
+          const existingOrderMap = new Map(this.db!.orders.map(o => [o.id, o]));
+          const loadedPgOrders = pgOrders.map(o => {
+            const parsedHist = this.safeJsonParse(o.trackingHistory, []);
+            const metaFields = this.extractOrderLogisticsMeta(parsedHist, existingOrderMap.get(o.id));
+            return {
+              id: o.id,
+              userId: o.userId,
+              guestEmail: o.guestEmail || undefined,
+              currency: o.currency || 'USD',
+              items: this.safeJsonParse(o.items, []),
+              shippingAddress: this.safeJsonParse(o.shippingAddress, {} as any),
+              billingAddress: this.safeJsonParse(o.billingAddress, {} as any),
+              paymentMethod: o.paymentMethod,
+              paymentStatus: o.paymentStatus as any,
+              orderStatus: o.orderStatus as any,
+              couponApplied: o.couponApplied,
+              discountAmount: o.discountAmount,
+              taxAmount: o.taxAmount,
+              shippingCost: o.shippingCost,
+              totalAmount: o.totalAmount,
+              stockDeducted: o.stockDeducted ?? true,
+              gatewayOrderId: o.gatewayOrderId || undefined,
+              paymentMode: (o.paymentMode as any) || undefined,
+              transactionId: o.transactionId || undefined,
+              shippingCarrier: o.shippingCarrier || undefined,
+              shippingService: o.shippingService || undefined,
+              shippingLabelUrl: o.shippingLabelUrl || null,
+              shippingTrackUrl: o.shippingTrackUrl || null,
+              enviaShipmentId: o.enviaShipmentId || null,
+              trackingNumber: o.trackingNumber,
+              trackingCarrier: o.trackingCarrier,
+              trackingHistory: parsedHist,
+              ...metaFields,
+              createdAt: o.createdAt ? o.createdAt.toISOString() : new Date().toISOString(),
+            };
+          }) as any[];
 
           if (this.unsyncedOrderIds.size > 0) {
             for (const pendingId of this.unsyncedOrderIds) {
@@ -1492,6 +1541,11 @@ export class DatasheetService {
   ): Promise<boolean> {
     this.lastWriteNeedsSchemaRetry = false;
     this.lastWriteError = null;
+    if (collection === 'subscriptions' || collection === 'coupons' || collection === 'reviews' || collection === 'categories') {
+      this.lastWriteSynced = true;
+      this.lastWriteError = null;
+      return true;
+    }
     if (isSpringBackendConfigured()) {
       return this.syncRecordToSpringBackend(collection, action, record);
     }
@@ -2737,10 +2791,11 @@ export class DatasheetService {
     // Conversion rate (mocked based on actual metrics)
     const conversionRate = ordersCount > 0 ? parseFloat(((salesCount / (usersCount * 5)) * 100).toFixed(1)) : 2.4;
 
-    // Recent orders
+    // Recent orders (PII-masked for summary tables)
     const recentOrders = [...this.db.orders]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, 5);
+      .slice(0, 5)
+      .map((o) => sanitizeOrderForViewer(o, { includeFullPii: false }));
 
     // Top products
     const productSalesMap = new Map<string, { name: string; sales: number; revenue: number; image: string }>();

@@ -9,6 +9,7 @@ import ancHeadphonesImg from '../assets/images/anc_headphones_product_1796811966
 import leatherWalletImg from '../assets/images/leather_wallet_product_1796811967099.jpg';
 import faceSerumImg from '../assets/images/face_serum_product_1796811965910.jpg';
 import ceramicMugImg from '../assets/images/ceramic_mug_product_1796811965426.jpg';
+import { resolveApiUrl } from './apiBase';
 
 export type ImageFallbackKind = 'product' | 'category' | 'avatar' | 'hero';
 
@@ -189,6 +190,10 @@ export function resolveImageUrl(url?: string | null, context?: ImageResolveConte
 
     // Any other custom Unsplash URL: replace bare trailing `?` with sane crop params
     return trimmed.endsWith('?') ? `${trimmed}w=800&auto=format&fit=crop&q=80` : trimmed;
+  }
+
+  if (trimmed.startsWith('/api/')) {
+    return resolveApiUrl(trimmed);
   }
 
   return trimmed;

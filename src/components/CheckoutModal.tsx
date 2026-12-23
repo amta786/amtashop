@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { Product, Address, Coupon } from '../types';
+import { Product, Address, Coupon, CourierSelectionStrategy, SubscriptionFrequency } from '../types';
 import {
   MapPin,
   Truck,
@@ -26,12 +26,16 @@ import {
   Building2,
   Banknote,
   Search,
+  RefreshCw,
+  KeyRound,
+  Star,
 } from 'lucide-react';
 import { getAccessToken, googleSignIn, saveOrderToSheet, logoutGoogle } from '../services/googleSheets.service';
 import { parseJsonOrNull, parseJsonSafe, formatHttpStatus } from '../utils/safeJson';
 import { getFallbackImage, resolveImageUrl } from '../utils/imageFallback';
 import { findFallbackProductById } from '../data/fallbackCatalog';
 import { cacheOrderRecord } from '../data/fallbackOrders';
+import { addGuestOrderToken } from '../utils/apiBase';
 
 const INR_PER_USD = 83.5;
 
@@ -59,6 +63,29 @@ interface PincodeCheckResult {
     codSupported?: boolean;
     estimatedDays?: number;
   }>;
+  courierCode?: string;
+  courierName?: string;
+}
+
+interface CourierQuoteComparison {
+  courierCode: string;
+  courierName: string;
+  serviceable: boolean;
+  codSupported: boolean;
+  reversePickupSupported: boolean;
+  freightCharge: number;
+  codCharge: number;
+  gstAmount: number;
+  totalCharge: number;
+  estimatedDays: number;
+  estimatedDeliveryDate: string;
+  reliabilityScore: number;
+  rtoRiskPercent: number;
+  combinedScore: number;
+  pricingSource: string;
+  liveApiRate: boolean;
+  selectionBadge?: 'AUTO_SELECTED' | 'BEST_PRICE' | 'FASTEST';
+  selectionReason?: string;
 }
 
 interface IndianShippingQuote {
@@ -74,8 +101,11 @@ interface IndianShippingQuote {
   state?: string;
   shippingMethod: string;
   paymentMethod: string;
+  selectionStrategy?: CourierSelectionStrategy;
+  autoSelectedReason?: string;
   recommendedCourierCode: string;
   recommendedCourierName: string;
+  courierQuotes?: CourierQuoteComparison[];
   volumetricDivisor: number;
   totalActualWeightKg: number;
   totalVolumetricWeightKg: number;
@@ -122,6 +152,9 @@ interface IndianShippingQuote {
     estimatedDeliveryDate?: string;
     freeShippingApplied: boolean;
     available: boolean;
+    cutoffLabel?: string;
+    deliveryWindowLabel?: string;
+    unavailableReason?: string | null;
   }>;
 }
 
@@ -175,8 +208,14 @@ export const CheckoutModal: React.FC = () => {
   const [pincodeError, setPincodeError] = useState<string | null>(null);
   const [indianShipmentMethod, setIndianShipmentMethod] = useState<string>('STANDARD');
   const [indianPaymentMode, setIndianPaymentMode] = useState<'prepaid' | 'cod'>('prepaid');
+  const [selectionStrategy, setSelectionStrategy] = useState<CourierSelectionStrategy>('BALANCED');
+  const [preferredCourierCode, setPreferredCourierCode] = useState<string | undefined>(undefined);
   const [indianQuote, setIndianQuote] = useState<IndianShippingQuote | null>(null);
   const [indianQuoteLoading, setIndianQuoteLoading] = useState<boolean>(false);
+
+  // Recurring Subscription Order State (#11)
+  const [isSubscription, setIsSubscription] = useState<boolean>(false);
+  const [subscriptionFrequency, setSubscriptionFrequency] = useState<SubscriptionFrequency>('monthly');
 
   // Carrier Config (Envia Shipping for non-Indian addresses)
   const [selectedCarrier, setSelectedCarrier] = useState<string>('usps');
@@ -318,14 +357,16 @@ export const CheckoutModal: React.FC = () => {
     [cart, products]
   );
 
-  let discountAmount = 0;
+  let couponDiscount = 0;
   if (coupon) {
     if (coupon.type === 'percentage') {
-      discountAmount = (subtotal * coupon.value) / 100;
+      couponDiscount = (subtotal * coupon.value) / 100;
     } else if (coupon.type === 'flat') {
-      discountAmount = Math.min(subtotal, coupon.value);
+      couponDiscount = Math.min(subtotal, coupon.value);
     }
   }
+  const subscriptionDiscount = isSubscription ? Number(((subtotal - couponDiscount) * 0.05).toFixed(2)) : 0;
+  const discountAmount = Number((couponDiscount + subscriptionDiscount).toFixed(2));
 
   const taxAmount = (subtotal - discountAmount) * 0.085;
   const finalTotal = subtotal - discountAmount + taxAmount + shippingCost;
@@ -411,7 +452,8 @@ export const CheckoutModal: React.FC = () => {
       pin: string,
       methodCode: string,
       payMode: 'prepaid' | 'cod',
-      preferredCourierCode?: string
+      courierOverride?: string,
+      strategyOverride?: CourierSelectionStrategy
     ) => {
       if (!/^[1-9][0-9]{5}$/.test(pin) || cart.length === 0) return;
       setIndianQuoteLoading(true);
@@ -429,7 +471,8 @@ export const CheckoutModal: React.FC = () => {
             paymentMethod: payMode,
             shipmentType: methodCode,
             promoCode: coupon?.code || undefined,
-            preferredCourierCode,
+            preferredCourierCode: courierOverride ?? preferredCourierCode,
+            selectionStrategy: strategyOverride ?? selectionStrategy,
           }),
         });
         const data = await parseJsonSafe<IndianShippingQuote>(res, null as any);
@@ -453,16 +496,16 @@ export const CheckoutModal: React.FC = () => {
         setIndianQuoteLoading(false);
       }
     },
-    [cart.length, subtotal, discountAmount, shippingItemsPayload, coupon?.code]
+    [cart.length, subtotal, discountAmount, shippingItemsPayload, coupon?.code, preferredCourierCode, selectionStrategy]
   );
 
-  // Recalculate shipping whenever step 2/3 is active, PIN, method, or Prepaid/COD changes
+  // Recalculate shipping whenever step 2/3 is active, PIN, method, courier, strategy, or Prepaid/COD changes
   useEffect(() => {
     if (cart.length === 0) return;
 
     if (isSixDigitIndianPin && pincodeResult?.serviceable && pincodeResult.pincode === cleanPin) {
       if (step >= 2) {
-        calculateIndianShipping(cleanPin, indianShipmentMethod, indianPaymentMode);
+        calculateIndianShipping(cleanPin, indianShipmentMethod, indianPaymentMode, preferredCourierCode, selectionStrategy);
       }
       return;
     }
@@ -515,6 +558,8 @@ export const CheckoutModal: React.FC = () => {
     pincodeResult?.serviceable,
     indianShipmentMethod,
     indianPaymentMode,
+    preferredCourierCode,
+    selectionStrategy,
     shippingAddress.state,
     shippingAddress.country,
     cart.length,
@@ -630,12 +675,43 @@ export const CheckoutModal: React.FC = () => {
       ? 'Razorpay UPI/Card'
       : 'PayPal Secure Wallet';
 
+    let createdSubscriptionId: string | null = null;
+    if (isSubscription) {
+      try {
+        const subRes = await fetch('/api/subscriptions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: user?.id || null,
+            guestEmail: user ? undefined : contactEmail || 'guest.buyer@gmail.com',
+            items: itemsData,
+            frequency: subscriptionFrequency,
+            discountPercent: 5,
+            shippingAddress,
+            billingAddress: effectiveBilling,
+            paymentMethod: paymentLabel,
+            shippingCarrier: verifyData.trackingCarrier || selectedCarrier,
+            shippingService: selectedService,
+            selectionStrategy,
+            totalAmount: resolvedTotal,
+            currency,
+            initialOrderId: resolvedOrderId,
+          }),
+        });
+        const subData = await parseJsonSafe<any>(subRes, null);
+        if (subData?.subscription?.id) createdSubscriptionId = subData.subscription.id;
+      } catch {}
+    }
+
     const finalOrder = {
       orderId: resolvedOrderId,
       transactionId: verifyData.transactionId || (isCod ? `COD-${resolvedOrderId.slice(-6).toUpperCase()}` : null),
       paymentMethod: paymentLabel,
       trackingNumber: verifyData.trackingNumber,
       trackingCarrier: verifyData.trackingCarrier || selectedCarrier,
+      deliveryOtp: verifyData.deliveryOtp || null,
+      subscriptionFrequency: isSubscription ? subscriptionFrequency : null,
+      subscriptionId: createdSubscriptionId,
       items: itemsData,
       address: shippingAddress,
       billingAddress: effectiveBilling,
@@ -655,7 +731,7 @@ export const CheckoutModal: React.FC = () => {
       paymentMethod: paymentLabel,
       paymentStatus: isCod ? 'pending' : 'paid',
       orderStatus: 'processing',
-      couponApplied: coupon?.code || null,
+      couponApplied: coupon?.code || (isSubscription ? 'SUB-5OFF' : null),
       discountAmount,
       taxAmount,
       shippingCost: resolvedShipping,
@@ -668,6 +744,10 @@ export const CheckoutModal: React.FC = () => {
       shippingTrackUrl: verifyData.shippingTrackUrl || null,
       trackingNumber: verifyData.trackingNumber || null,
       trackingCarrier: verifyData.trackingCarrier || selectedCarrier || null,
+      deliveryOtp: verifyData.deliveryOtp || null,
+      deliveryOtpVerified: false,
+      subscriptionId: createdSubscriptionId,
+      courierSelectionStrategy: selectionStrategy,
       trackingHistory: [
         {
           status: isCod ? 'COD Confirmed' : 'Payment Verified',
@@ -761,6 +841,9 @@ export const CheckoutModal: React.FC = () => {
       }
 
       if (verifyRes.ok && data?.success) {
+        if (data?.orderAccessToken) {
+          addGuestOrderToken(data.orderId || verifyPayload.orderId, data.orderAccessToken);
+        }
         setVerifyingStatus(null);
         return { verifyData: data };
       }
@@ -853,7 +936,12 @@ export const CheckoutModal: React.FC = () => {
     let stockAlreadyRestored = false;
     try {
       const effectiveBilling = sameAsShippingBilling ? shippingAddress : billingAddress;
+      const checkoutIdempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `pay_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
       const createPayload = {
+        idempotencyKey: checkoutIdempotencyKey,
         gateway: paymentGateway,
         items: itemsData,
         shippingAddress,
@@ -869,6 +957,7 @@ export const CheckoutModal: React.FC = () => {
         shippingCost,
         shippingCarrier: selectedCarrier,
         shippingService: selectedService,
+        selectionStrategy,
         taxAmount,
         discountAmount,
         totalAmount: finalTotal,
@@ -883,7 +972,10 @@ export const CheckoutModal: React.FC = () => {
         try {
           const createRes = await fetch('/api/payments/create', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'Idempotency-Key': checkoutIdempotencyKey,
+            },
             body: JSON.stringify(createPayload),
           });
           const data = await parseJsonSafe<any>(createRes, null);
@@ -892,6 +984,9 @@ export const CheckoutModal: React.FC = () => {
             orderId = data.orderId;
             paymentOrder = data.paymentOrder;
             createResponseData = data;
+            if (data.orderAccessToken) {
+              addGuestOrderToken(data.orderId, data.orderAccessToken);
+            }
             break;
           } else if (
             (createRes.status === 400 || createRes.status === 409 || createRes.status === 422 || createRes.status === 503) &&
@@ -1093,12 +1188,34 @@ export const CheckoutModal: React.FC = () => {
               <span className="font-sans font-bold text-neutral-900 dark:text-neutral-200">{completedOrder.trackingCarrier}</span>
             </div>
 
-            <div className="flex justify-between items-center text-xs border-b border-neutral-200/70 dark:border-neutral-800 pb-3">
+            <div className="flex justify-between items-center text-xs">
               <span className="text-neutral-500 font-medium">AWB / Tracking #</span>
               <span className="font-mono font-bold text-neutral-950 dark:text-neutral-100 tabular-nums">
                 {completedOrder.trackingNumber || 'Manifesting'}
               </span>
             </div>
+
+            {completedOrder.deliveryOtp && (
+              <div className="flex justify-between items-center text-xs bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl px-3 py-2">
+                <span className="text-emerald-800 dark:text-emerald-300 font-semibold flex items-center gap-1.5">
+                  <KeyRound className="h-3.5 w-3.5" />
+                  Buyer Delivery OTP
+                </span>
+                <span className="font-mono font-black tracking-widest text-sm text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {completedOrder.deliveryOtp}
+                </span>
+              </div>
+            )}
+
+            {completedOrder.subscriptionFrequency && (
+              <div className="flex justify-between items-center text-xs text-indigo-700 dark:text-indigo-300 border-b border-neutral-200/70 dark:border-neutral-800 pb-3">
+                <span className="font-medium flex items-center gap-1.5">
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Recurring Subscription Activated
+                </span>
+                <span className="font-mono font-bold uppercase">{completedOrder.subscriptionFrequency} · 5% Saved</span>
+              </div>
+            )}
 
             <div className="text-xs space-y-1 border-b border-neutral-200/70 dark:border-neutral-800 pb-3">
               <span className="text-neutral-500 font-medium block">{t('checkout.shipping')}</span>
@@ -1725,7 +1842,7 @@ export const CheckoutModal: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Available Methods */}
+                    {/* Available Methods (with Same-Day & Next-Day IST cutoffs) */}
                     {indianQuoteLoading && !indianQuote ? (
                       <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500">
                         Calculating courier rates, volumetric weight, and warehouse routing...
@@ -1734,24 +1851,36 @@ export const CheckoutModal: React.FC = () => {
                       <div className="space-y-2.5">
                         {indianQuote.availableMethods.map((method) => {
                           const active = indianShipmentMethod === method.methodCode;
+                          const isDisabled = method.available === false;
                           return (
                             <button
                               key={method.methodCode}
                               type="button"
+                              disabled={isDisabled}
                               onClick={() => setIndianShipmentMethod(method.methodCode)}
-                              className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition cursor-pointer ${
-                                active
-                                  ? 'border-neutral-900 bg-neutral-50/70 dark:border-white dark:bg-neutral-800/50'
-                                  : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800/30'
+                              className={`w-full text-left p-4 rounded-xl border flex items-center justify-between gap-4 transition ${
+                                isDisabled
+                                  ? 'border-neutral-200 dark:border-neutral-800 opacity-55 cursor-not-allowed bg-neutral-50/40 dark:bg-neutral-900/30'
+                                  : active
+                                    ? 'border-neutral-900 bg-neutral-50/70 dark:border-white dark:bg-neutral-800/50 cursor-pointer'
+                                    : 'border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800/30 cursor-pointer'
                               }`}
                             >
                               <div className="space-y-0.5">
-                                <div className="flex items-center gap-2 text-xs">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
                                   <span className="font-bold text-neutral-900 dark:text-white">{method.methodName}</span>
                                   <span className="text-neutral-400">·</span>
                                   <span className="text-[11px] font-mono text-neutral-500">
                                     {indianQuote.recommendedCourierName}
                                   </span>
+                                  {method.cutoffLabel && (
+                                    <>
+                                      <span className="text-neutral-400">·</span>
+                                      <span className={`text-[11px] font-medium ${isDisabled ? 'text-red-500' : 'text-amber-700 dark:text-amber-400'}`}>
+                                        {method.cutoffLabel}
+                                      </span>
+                                    </>
+                                  )}
                                   {method.freeShippingApplied && (
                                     <>
                                       <span className="text-neutral-400">·</span>
@@ -1762,13 +1891,16 @@ export const CheckoutModal: React.FC = () => {
                                   )}
                                 </div>
                                 <p className="text-[11px] text-neutral-500">
-                                  {method.description} · Est. delivery{' '}
-                                  {method.estimatedDeliveryDate
-                                    ? new Date(method.estimatedDeliveryDate).toLocaleDateString('en-IN', {
-                                        day: 'numeric',
-                                        month: 'short',
-                                      })
-                                    : `${method.estimatedDaysMin}–${method.estimatedDaysMax} days`}
+                                  {isDisabled && method.unavailableReason
+                                    ? method.unavailableReason
+                                    : `${method.deliveryWindowLabel || method.description} · Est. ${
+                                        method.estimatedDeliveryDate
+                                          ? new Date(method.estimatedDeliveryDate).toLocaleDateString('en-IN', {
+                                              day: 'numeric',
+                                              month: 'short',
+                                            })
+                                          : `${method.estimatedDaysMin}–${method.estimatedDaysMax} days`
+                                      }`}
                                 </p>
                               </div>
                               <div className="text-right shrink-0">
@@ -1786,6 +1918,136 @@ export const CheckoutModal: React.FC = () => {
                         })}
                       </div>
                     ) : null}
+
+                    {/* Real-Time Courier Comparison & Automatic Selection Engine (#12 & #13) */}
+                    {indianQuote?.courierQuotes && indianQuote.courierQuotes.length > 0 && (
+                      <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 space-y-3 bg-neutral-50/40 dark:bg-neutral-900/40">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-xs font-bold text-neutral-900 dark:text-white">
+                              Live Courier Comparison (PIN {cleanPin})
+                            </h4>
+                            {indianQuote.autoSelectedReason && (
+                              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">
+                                {indianQuote.autoSelectedReason}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg p-1 text-[11px]">
+                            {(
+                              [
+                                { id: 'BALANCED', label: 'Auto Balanced' },
+                                { id: 'CHEAPEST', label: 'Cheapest' },
+                                { id: 'FASTEST', label: 'Fastest' },
+                              ] as Array<{ id: CourierSelectionStrategy; label: string }>
+                            ).map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => {
+                                  setPreferredCourierCode(undefined);
+                                  setSelectionStrategy(st.id);
+                                }}
+                                className={`px-2 py-1 rounded-md font-semibold transition cursor-pointer ${
+                                  selectionStrategy === st.id && !preferredCourierCode
+                                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
+                                    : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {indianQuote.courierQuotes.map((cq) => {
+                            const isChosen = indianQuote.recommendedCourierCode === cq.courierCode;
+                            return (
+                              <button
+                                key={cq.courierCode}
+                                type="button"
+                                onClick={() => setPreferredCourierCode(cq.courierCode)}
+                                className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer space-y-1.5 ${
+                                  isChosen
+                                    ? 'border-neutral-900 dark:border-white bg-white dark:bg-neutral-900 shadow-xs'
+                                    : 'border-neutral-200 dark:border-neutral-800 hover:bg-white dark:hover:bg-neutral-900/60'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-neutral-900 dark:text-white">{cq.courierName}</span>
+                                  <span className="font-mono font-bold text-neutral-950 dark:text-white tabular-nums">
+                                    ₹{cq.totalCharge.toFixed(0)}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-neutral-500 tabular-nums">
+                                  <span>{cq.estimatedDays === 0 ? 'Same-Day' : `${cq.estimatedDays}d`}</span>
+                                  <span>·</span>
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <Star className="h-3 w-3 text-amber-500 fill-amber-500" />
+                                    {cq.reliabilityScore}
+                                  </span>
+                                  <span>·</span>
+                                  <span>{cq.reversePickupSupported ? 'Rev Pickup' : 'No Return'}</span>
+                                  {cq.selectionBadge && (
+                                    <>
+                                      <span>·</span>
+                                      <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                                        {cq.selectionBadge === 'AUTO_SELECTED'
+                                          ? 'Recommended'
+                                          : cq.selectionBadge === 'BEST_PRICE'
+                                            ? 'Lowest Price'
+                                            : 'Fastest'}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Subscribe & Save Recurring Delivery Option (#11) */}
+                    <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40 space-y-2.5 text-xs">
+                      <label className="flex items-start justify-between gap-3 cursor-pointer select-none">
+                        <div className="flex items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={isSubscription}
+                            onChange={(e) => setIsSubscription(e.target.checked)}
+                            className="h-4 w-4 mt-0.5 rounded border-neutral-300 text-neutral-900 cursor-pointer"
+                          />
+                          <div>
+                            <span className="font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
+                              <RefreshCw className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                              Subscribe &amp; Save 5% (Automatic Recurring Order)
+                            </span>
+                            <p className="text-[11px] text-neutral-500 mt-0.5">
+                              Automatically re-dispatch this order on your chosen schedule. Pause, skip, or cancel anytime.
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 shrink-0">-5%</span>
+                      </label>
+
+                      {isSubscription && (
+                        <div className="pl-6 flex flex-wrap items-center gap-2 pt-1">
+                          <span className="text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">Cadence:</span>
+                          <select
+                            value={subscriptionFrequency}
+                            onChange={(e) => setSubscriptionFrequency(e.target.value as SubscriptionFrequency)}
+                            className="px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-semibold text-neutral-900 dark:text-white"
+                          >
+                            <option value="weekly">Weekly (Every 7 days)</option>
+                            <option value="biweekly">Bi-Weekly (Every 14 days)</option>
+                            <option value="monthly">Monthly (Every 30 days)</option>
+                            <option value="quarterly">Quarterly (Every 90 days)</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
 
                     {/* Volumetric Weight & Multi-Warehouse Breakdown */}
                     {indianQuote && (
@@ -2351,10 +2613,17 @@ export const CheckoutModal: React.FC = () => {
                 <span className="font-mono font-bold text-neutral-900 dark:text-neutral-200">{formatPrice(subtotal)}</span>
               </div>
 
-              {discountAmount > 0 && (
+              {couponDiscount > 0 && (
                 <div className="flex justify-between text-emerald-600 font-semibold">
                   <span>Promo Discount</span>
-                  <span className="font-mono">- {formatPrice(discountAmount)}</span>
+                  <span className="font-mono">- {formatPrice(couponDiscount)}</span>
+                </div>
+              )}
+
+              {subscriptionDiscount > 0 && (
+                <div className="flex justify-between text-indigo-600 dark:text-indigo-400 font-semibold">
+                  <span>Subscribe &amp; Save (5% · {subscriptionFrequency})</span>
+                  <span className="font-mono">- {formatPrice(subscriptionDiscount)}</span>
                 </div>
               )}
 

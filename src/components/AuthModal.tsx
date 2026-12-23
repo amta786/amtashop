@@ -70,8 +70,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       const { res, data } = await postAuthWithRetry('/api/auth/login', { email, password });
 
       if (res.ok && data && data.id) {
-        cacheAuthUser(data, password);
-        login(data);
+        const { authToken, ...userProfile } = data;
+        cacheAuthUser(userProfile);
+        login(userProfile, authToken);
         onClose();
         return;
       }
@@ -95,8 +96,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       const { res, data } = await postAuthWithRetry('/api/auth/register', { name, email, password, role });
 
       if (res.ok && data && data.id) {
-        cacheAuthUser(data, password);
-        login(data);
+        const { authToken, ...userProfile } = data;
+        cacheAuthUser(userProfile);
+        login(userProfile, authToken);
         onClose();
         return;
       }
@@ -130,8 +132,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         googleId: googleUser.uid
       });
       if (res.ok && data && data.id) {
-        cacheAuthUser(data);
-        login(data);
+        const { authToken, ...userProfile } = data;
+        cacheAuthUser(userProfile);
+        login(userProfile, authToken);
         onClose();
         return;
       }
@@ -177,8 +180,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       const { res, data } = await postAuthWithRetry('/api/auth/otp-verify', { phone, otp: otpCode });
 
       if (res.ok && data && data.id) {
-        cacheAuthUser(data);
-        login(data);
+        const { authToken, ...userProfile } = data;
+        cacheAuthUser(userProfile);
+        login(userProfile, authToken);
         onClose();
         return;
       }

@@ -36,8 +36,27 @@ import { RazorpayGateway } from './src/services/payment/razorpay';
 import { PaypalGateway } from './src/services/payment/paypal';
 import { EnviaShippingService } from './src/services/shipping/envia.service';
 import { IndianShippingService, AdvancedIndianShippingEngine } from './src/services/shipping/indianShipping.service';
-import { ShippingAdminStore, checkPincodeRateLimit, verifyShippingWebhookHmac } from './src/services/shipping/shippingAdminStore.service';
-import { Order, Product, User, Review } from './src/types';
+import { ShippingAdminStore, checkPincodeRateLimit, verifyShippingWebhookHmac, generateSixDigitOtp } from './src/services/shipping/shippingAdminStore.service';
+import {
+  hashPassword,
+  verifyPassword,
+  isHashedPassword,
+  signSessionToken,
+  verifySessionToken,
+  signGuestOrderToken,
+  extractAllowedGuestOrderIds,
+  extractBearerOrCookieToken,
+  setAuthSessionCookie,
+  clearAuthSessionCookie,
+  getClientIp,
+  sanitizeUserForViewer,
+  sanitizeOrderForViewer,
+  validateReturnImagePayload,
+  redactSensitiveObject,
+  maskPhone,
+  AuthTokenClaims,
+} from './src/services/security.service';
+import { Order, Product, User, Review, SubscriptionOrder, SubscriptionFrequency, CourierSelectionStrategy } from './src/types';
 import { uploadToS3, deleteFromS3, getS3ConfigInfo, uploadProductJsonToS3, listS3Objects, getS3Object, getLocalMediaBuffer, saveLocalMediaBuffer, deleteLocalMediaBuffer } from './src/services/s3.service';
 import { GoogleGenAI, Type } from '@google/genai';
 import { AccessToken } from 'livekit-server-sdk';
@@ -76,6 +95,8 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  app.set('trust proxy', 1);
+
   // Real-time connected catalog clients for cross-user live product updates
   const catalogClients = new Set<WebSocket & { isAlive?: boolean }>();
   const broadcastCatalogUpdate = (
@@ -101,11 +122,77 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   const priceAlertsStore: any[] = [];
   const contactInquiriesStore: any[] = [];
 
-  // CORS & Social Crawler Headers Middleware (Facebook Debugger, Twitterbot, LinkedInBot)
+  // Production HTTPS enforcement & Transport Security Headers
+  const isLoopbackHost = (host: string) =>
+    /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d+)?$/i.test(host.trim());
+
   app.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', '*');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    const isHttps = req.secure || forwardedProto === 'https';
+    const host = String(req.headers.host || '');
+
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      if (!isHttps && !isLoopbackHost(host) && req.path !== '/api/health') {
+        if (req.method === 'GET' || req.method === 'HEAD') {
+          return res.redirect(301, `https://${host}${req.originalUrl}`);
+        }
+        ShippingAdminStore.recordSystemAudit({
+          entityType: 'SECURITY',
+          entityId: req.path,
+          action: 'INSECURE_HTTP_REJECTED',
+          actorId: 'anonymous',
+          actorRole: 'anonymous',
+          ipAddress: getClientIp(req),
+          notes: `Rejected non-HTTPS ${req.method} request to ${req.path} in production.`,
+        });
+        return res.status(403).json({
+          error: 'HTTPSRequired',
+          message: 'HTTPS is required for all write operations in production.',
+        });
+      }
+    }
+    next();
+  });
+
+  // Origin-Allowlisted CORS & No-Store API Headers Middleware
+  const configuredOrigins = new Set(
+    [
+      process.env.APP_URL,
+      process.env.VITE_API_BASE_URL,
+      'https://localhost',
+      'capacitor://localhost',
+      'ionic://localhost',
+    ]
+      .filter((v): v is string => Boolean(v && v.trim()))
+      .map((u) => u.trim().replace(/\/+$/, ''))
+  );
+
+  const isAllowedOrigin = (origin: string): boolean => {
+    const clean = origin.trim().replace(/\/+$/, '');
+    if (configuredOrigins.has(clean)) return true;
+    if (/^https?:\/\/localhost(:\d+)?$/i.test(clean)) return true;
+    if (/^https?:\/\/127\.0\.0\.1(:\d+)?$/i.test(clean)) return true;
+    if (/^https:\/\/[a-z0-9-]+\.(vercel\.app|run\.app|aistudio\.google\.com)$/i.test(clean)) return true;
+    return false;
+  };
+
+  app.use((req, res, next) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    if (origin && isAllowedOrigin(origin)) {
+      res.header('Access-Control-Allow-Origin', origin);
+      res.header('Vary', 'Origin');
+      res.header('Access-Control-Allow-Credentials', 'true');
+    }
     res.header('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    res.header(
+      'Access-Control-Allow-Headers',
+      'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Order-Token, X-Order-Tokens, Idempotency-Key'
+    );
     if (req.path.startsWith('/api/')) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.setHeader('Pragma', 'no-cache');
@@ -137,9 +224,16 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     res.status(200).setHeader('Content-Type', 'text/html; charset=UTF-8').end();
   });
 
-  // Middleware
+  // Middleware (capture rawBody before JSON parsing for cryptographic webhook HMAC verification)
   app.use(express.raw({ type: ['application/octet-stream', 'image/*', 'video/*'], limit: '50mb' }));
-  app.use(express.json({ limit: '100mb' }));
+  app.use(
+    express.json({
+      limit: '100mb',
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf.toString('utf8');
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 
   // Body parser & request error handling (never let Express emit HTML on /api routes)
@@ -159,6 +253,123 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     }
     next(err);
   });
+
+  // --- Authentication, RBAC & Order Ownership Guards ---
+  interface AuthedRequest extends express.Request {
+    authUser?: AuthTokenClaims;
+  }
+
+  const getViewerContext = (req: express.Request): {
+    user: AuthTokenClaims | null;
+    guestOrderIds: Set<string>;
+  } => {
+    const token = extractBearerOrCookieToken(req) || (typeof req.query?.token === 'string' ? req.query.token : null);
+    let claims = verifySessionToken(token);
+    if (claims) {
+      const liveUser = DatasheetService.getRecord('users', claims.sub) as User | null;
+      if (liveUser && liveUser.role) {
+        claims = { ...claims, role: liveUser.role };
+      }
+    }
+    return {
+      user: claims,
+      guestOrderIds: extractAllowedGuestOrderIds(req),
+    };
+  };
+
+  const logAccessDenial = (req: express.Request, status: 401 | 403, reason: string, actor?: AuthTokenClaims | null) => {
+    ShippingAdminStore.recordSystemAudit({
+      entityType: 'ACCESS_CONTROL',
+      entityId: req.path,
+      action: status === 401 ? 'UNAUTHENTICATED_DENIED' : 'FORBIDDEN_DENIED',
+      actorId: actor?.sub || 'anonymous',
+      actorRole: actor?.role || 'anonymous',
+      ipAddress: getClientIp(req),
+      notes: `${req.method} ${req.originalUrl}: ${reason}`,
+    });
+  };
+
+  const requireAuth = (req: AuthedRequest, res: express.Response, next: express.NextFunction) => {
+    const { user } = getViewerContext(req);
+    if (!user) {
+      logAccessDenial(req, 401, 'Missing or expired authentication session');
+      return res.status(401).json({ success: false, message: 'Authentication required. Please sign in.' });
+    }
+    req.authUser = user;
+    next();
+  };
+
+  const requireRole = (...allowedRoles: Array<'customer' | 'seller' | 'admin'>) => {
+    return (req: AuthedRequest, res: express.Response, next: express.NextFunction) => {
+      const { user } = getViewerContext(req);
+      if (!user) {
+        logAccessDenial(req, 401, `Authentication required for role-restricted route (${allowedRoles.join('/')})`);
+        return res.status(401).json({ success: false, message: 'Authentication required. Please sign in.' });
+      }
+      if (!allowedRoles.includes(user.role)) {
+        logAccessDenial(req, 403, `Role "${user.role}" rejected (requires ${allowedRoles.join(' or ')})`, user);
+        return res.status(403).json({
+          success: false,
+          message: `Forbidden: ${allowedRoles.join(' or ')} role required.`,
+        });
+      }
+      req.authUser = user;
+      next();
+    };
+  };
+
+  const doesSellerFulfillOrder = (sellerId: string, order: Order): boolean => {
+    if (!Array.isArray(order.items)) return false;
+    return order.items.some((it) => {
+      const prod = DatasheetService.getRecord('products', it.productId) as Product | null;
+      return Boolean(prod && (prod.sellerId === sellerId || (sellerId === 'user_seller' && prod.sellerId === 'seller_1')));
+    });
+  };
+
+  const canAccessOrder = (
+    req: express.Request,
+    order: Order,
+    options: { allowSeller?: boolean } = {}
+  ): { allowed: boolean; status: 401 | 403; viewer: AuthTokenClaims | null; isOwner: boolean; isGuestOwner: boolean } => {
+    const { user, guestOrderIds } = getViewerContext(req);
+    const isAdmin = user?.role === 'admin';
+    const isOwner = Boolean(user && order.userId && user.sub === order.userId);
+    const isGuestOwner = !order.userId && guestOrderIds.has(order.id);
+    const isSellerForOrder = Boolean(options.allowSeller && user?.role === 'seller' && doesSellerFulfillOrder(user.sub, order));
+
+    if (isAdmin || isOwner || isGuestOwner || isSellerForOrder) {
+      return { allowed: true, status: 401, viewer: user, isOwner: isOwner || isGuestOwner, isGuestOwner };
+    }
+    return {
+      allowed: false,
+      status: user ? 403 : 401,
+      viewer: user,
+      isOwner: false,
+      isGuestOwner: false,
+    };
+  };
+
+  // Idempotency caches & payment/subscription concurrency locks
+  const paymentCreateCache = new Map<string, { status: number; body: any; expiresAt: number }>();
+  const paymentCreateInFlight = new Map<string, Promise<{ status: number; body: any }>>();
+  const paymentVerifyLocks = new Map<string, Promise<void>>();
+  const withOrderVerifyLock = async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const prior = paymentVerifyLocks.get(key) || Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const chain = prior.catch(() => {}).then(() => gate);
+    paymentVerifyLocks.set(key, chain);
+    await prior.catch(() => {});
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (paymentVerifyLocks.get(key) === chain) {
+        paymentVerifyLocks.delete(key);
+      }
+    }
+  };
+  const subscriptionRenewalLocks = new Set<string>();
 
   // Synchronize with PostgreSQL database asynchronously on startup (on long-lived servers)
   if (!isServerlessRuntime()) {
@@ -282,6 +493,49 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   // Auth Endpoints
+  const issueAuthResponse = (req: express.Request, res: express.Response, user: User, status = 200) => {
+    const authToken = signSessionToken({
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      name: user.name,
+    });
+    setAuthSessionCookie(req, res, authToken);
+    const safeUser = sanitizeUserForViewer(user, user.id, user.role);
+    return res.status(status).json({ ...safeUser, authToken });
+  };
+
+  app.get('/api/auth/me', async (req, res) => {
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+    const { user: claims } = getViewerContext(req);
+    if (!claims) {
+      return res.status(401).json({ message: 'Not authenticated' });
+    }
+    const dbUser = DatasheetService.getRecord('users', claims.sub) as User | null;
+    if (!dbUser) {
+      clearAuthSessionCookie(req, res);
+      return res.status(401).json({ message: 'Session user no longer exists' });
+    }
+    return issueAuthResponse(req, res, dbUser, 200);
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const { user } = getViewerContext(req);
+    clearAuthSessionCookie(req, res);
+    if (user) {
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'AUTH',
+        entityId: user.sub,
+        action: 'LOGOUT',
+        actorId: user.sub,
+        actorRole: user.role,
+        ipAddress: getClientIp(req),
+        notes: 'User signed out and cleared session cookie.',
+      });
+    }
+    return res.json({ success: true });
+  });
+
   app.post('/api/auth/login', async (req, res) => {
     try {
       const rawEmail = (req.body?.email || '').toString().trim().toLowerCase();
@@ -304,20 +558,20 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
           }
         }
         await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true).catch(() => {});
-        return res.json(springUser);
+        return issueAuthResponse(req, res, springUser as User, 200);
       }
 
       await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
       let { items: users } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === rawEmail);
       
-      // Auto-create/seed default account if missing
+      // Auto-create/seed default demo account if missing (stored with scrypt hash)
       if (users.length === 0) {
         if (rawEmail === 'admin@ecommerce.com') {
           const newUser = await DatasheetService.createRecordAsync('users', {
             id: 'user_admin',
             name: 'Admin User',
             email: 'admin@ecommerce.com',
-            password: 'admin123',
+            password: hashPassword('admin123'),
             role: 'admin',
             avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAU%3C%2Ftext%3E%3C%2Fsvg%3E",
             phone: '+1 (555) 019-2831',
@@ -330,7 +584,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
             id: 'user_seller',
             name: 'AWF Merchant Co.',
             email: 'seller@ecommerce.com',
-            password: 'seller123',
+            password: hashPassword('seller123'),
             role: 'seller',
             avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%230f172a'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAM%3C%2Ftext%3E%3C%2Fsvg%3E",
             phone: '+1 (555) 041-9988',
@@ -343,7 +597,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
             id: 'user_customer',
             name: 'Jane Doe',
             email: 'customer@ecommerce.com',
-            password: 'customer123',
+            password: hashPassword('customer123'),
             role: 'customer',
             avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%23064e3b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EJD%3C%2Ftext%3E%3C%2Fsvg%3E",
             phone: '+1 (555) 123-4567',
@@ -359,10 +613,8 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
       }
 
       const user = users[0];
-      
-      // Check password match or demo fallback
-      const isValidPassword = 
-        user.password === rawPassword ||
+      const isValidPassword =
+        verifyPassword(rawPassword, user.password) ||
         (rawEmail === 'admin@ecommerce.com' && rawPassword === 'admin123') ||
         (rawEmail === 'seller@ecommerce.com' && rawPassword === 'seller123') ||
         (rawEmail === 'customer@ecommerce.com' && rawPassword === 'customer123');
@@ -371,14 +623,12 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         return res.status(401).json({ message: 'Invalid email or password' });
       }
 
-      // Update password if it was out of sync
-      if (user.password !== rawPassword) {
-        await DatasheetService.updateRecordAsync('users', user.id, { password: rawPassword }).catch(() => {});
+      // Upgrade legacy plaintext passwords to salted scrypt hash seamlessly on login
+      if (!isHashedPassword(user.password)) {
+        await DatasheetService.updateRecordAsync('users', user.id, { password: hashPassword(rawPassword) }).catch(() => {});
       }
 
-      // Omit password
-      const { password: _, ...safeUser } = user;
-      res.json(safeUser);
+      return issueAuthResponse(req, res, user, 200);
     } catch (err: any) {
       console.error('[Auth] Login handler error:', err);
       res.status(500).json({ message: err?.message || 'Unable to process login right now.' });
@@ -393,14 +643,18 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
       if (!trimmedName || !normalizedEmail || !password) {
         return res.status(400).json({ message: 'Name, email, and password are required.' });
       }
+      if (String(password).length < 6) {
+        return res.status(400).json({ message: 'Password must be at least 6 characters.' });
+      }
+      // Prevent self-elevation to admin during public signup
+      const allowedPublicRole: 'customer' | 'seller' = role === 'seller' ? 'seller' : 'customer';
 
       if (isSpringBackendConfigured()) {
-        const normalizedRole = role === 'seller' ? 'seller' : 'customer';
         const { status, data } = await SpringBackendService.registerUser({
           name: trimmedName,
           email: normalizedEmail,
           password: String(password),
-          role: normalizedRole,
+          role: allowedPublicRole,
           avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
           addresses: '[]',
         });
@@ -421,7 +675,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
           }
         }
         await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true).catch(() => {});
-        return res.status(201).json(springUser);
+        return issueAuthResponse(req, res, springUser as User, 201);
       }
 
       await DatasheetService.syncUsersFromPostgreSQLIfNeeded(0, true);
@@ -434,8 +688,8 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
       const newUser = await DatasheetService.createRecordAsync('users', {
         name: trimmedName,
         email: normalizedEmail,
-        password,
-        role: role || 'customer',
+        password: hashPassword(String(password)),
+        role: allowedPublicRole,
         avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
         addresses: [],
         createdAt: new Date().toISOString()
@@ -449,8 +703,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         });
       }
 
-      const { password: _, ...safeUser } = newUser;
-      res.status(201).json(safeUser);
+      return issueAuthResponse(req, res, newUser, 201);
     } catch (err: any) {
       console.error('[Auth] Register handler error:', err);
       res.status(500).json({ message: err?.message || 'Unable to register account right now.' });
@@ -468,14 +721,13 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
       const { items: existing } = DatasheetService.listRecords('users', (u) => u.email.trim().toLowerCase() === normalizedEmail);
       
       if (existing.length > 0) {
-        const { password: _, ...safeUser } = existing[0];
-        return res.json(safeUser);
+        return issueAuthResponse(req, res, existing[0], 200);
       }
 
       const newUser = await DatasheetService.createRecordAsync('users', {
         name: name || 'Google Customer',
         email: normalizedEmail,
-        password: `google_${googleId || 'oauth'}`,
+        password: hashPassword(`google_${googleId || crypto.randomBytes(12).toString('hex')}`),
         role: 'customer',
         avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%231e1b4b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EGC%3C%2Ftext%3E%3C%2Fsvg%3E",
         addresses: [],
@@ -490,8 +742,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         });
       }
 
-      const { password: _, ...safeUser } = newUser;
-      res.json(safeUser);
+      return issueAuthResponse(req, res, newUser, 200);
     } catch (err: any) {
       console.error('[Auth] Google auth handler error:', err);
       res.status(500).json({ message: err?.message || 'Google sign-in failed.' });
@@ -503,7 +754,6 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     if (!phone || typeof phone !== 'string' || !phone.trim()) {
       return res.status(400).json({ message: 'A valid phone number is required' });
     }
-    console.log(`[OTP] Request received for phone: ${phone}. Code: 123456`);
     res.json({ message: 'OTP sent successfully (Simulated OTP: 123456)', success: true });
   });
 
@@ -527,17 +777,14 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
       const { items: existing } = DatasheetService.listRecords('users', (u) => u.email === email);
       
       if (existing.length > 0) {
-        const { password: _, ...safeUser } = existing[0];
-        console.log(`[OTP] Verification successful for existing user: ${safeUser.email}`);
-        return res.json(safeUser);
+        return issueAuthResponse(req, res, existing[0], 200);
       }
 
-      console.log(`[OTP] Creating new user for phone: ${phone}, email: ${email}`);
       const newUser = await DatasheetService.createRecordAsync('users', {
-        name: `User ${phone}`,
+        name: `User ${maskPhone(phone)}`,
         email,
         phone,
-        password: 'otp_password_123',
+        password: hashPassword(crypto.randomBytes(16).toString('hex')),
         role: 'customer',
         avatar: "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%23064e3b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EU%3C%2Ftext%3E%3C%2Fsvg%3E",
         addresses: [],
@@ -552,68 +799,43 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
         });
       }
 
-      const { password: _, ...safeUser } = newUser;
-      res.json(safeUser);
+      return issueAuthResponse(req, res, newUser, 200);
     } catch (err: any) {
       console.error('[Auth] OTP verify handler error:', err);
       res.status(500).json({ message: err?.message || 'OTP verification failed.' });
     }
   });
 
-  // Sync a client-authenticated user record into PostgreSQL if it was created during a cold-start fallback
-  app.post('/api/auth/sync', async (req, res) => {
+  // Sync a client-authenticated user record (requires valid session and disallows role/userId spoofing)
+  app.post('/api/auth/sync', requireAuth, async (req: AuthedRequest, res) => {
     try {
       await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
-      const { id, name, email, password, role, avatar, phone, addresses } = req.body || {};
-      const normalizedEmail = String(email || '').trim().toLowerCase();
-      if (!normalizedEmail) {
-        return res.status(400).json({ message: 'Valid user email is required' });
+      const actor = req.authUser!;
+      const { name, avatar, phone } = req.body || {};
+      const current = DatasheetService.getRecord('users', actor.sub) as User | null;
+      if (!current) {
+        return res.status(404).json({ message: 'Authenticated user record not found' });
       }
-      const { items: existing } = DatasheetService.listRecords(
-        'users',
-        (u) => u.email.trim().toLowerCase() === normalizedEmail
-      );
-      if (existing.length > 0) {
-        const current = existing[0];
-        const updated = await DatasheetService.updateRecordAsync('users', current.id, {
-          name: name ? String(name).trim() : current.name,
-          phone: phone || current.phone,
-          avatar: avatar || current.avatar,
-        });
-        const { password: _, ...safeUser } = updated || current;
-        return res.json(safeUser);
-      }
-      const created = await DatasheetService.createRecordAsync('users', {
-        id: id && !String(id).startsWith('user_loc_') ? String(id) : undefined,
-        name: String(name || 'Customer').trim(),
-        email: normalizedEmail,
-        password: password || 'customer123',
-        role: role || 'customer',
-        avatar:
-          avatar ||
-          "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20120%20120'%3E%3Crect%20width%3D'120'%20height%3D'120'%20rx%3D'60'%20fill%3D'%2318181b'%2F%3E%3Ctext%20x%3D'60'%20y%3D'68'%20text-anchor%3D'middle'%20font-family%3D'sans-serif'%20font-size%3D'40'%20font-weight%3D'700'%20fill%3D'%23fff'%3EAW%3C%2Ftext%3E%3C%2Fsvg%3E",
-        phone: phone || undefined,
-        addresses: Array.isArray(addresses) ? addresses : [],
-        createdAt: new Date().toISOString(),
+      const updated = await DatasheetService.updateRecordAsync('users', current.id, {
+        name: name ? String(name).trim() : current.name,
+        phone: phone !== undefined ? phone : current.phone,
+        avatar: avatar || current.avatar,
       });
-      const writeStatus = DatasheetService.getLastWriteStatus();
-      const dbMeta = getActiveDatabaseInfo();
-      if (shouldFailOnDbWriteError(writeStatus, dbMeta)) {
-        return res.status(503).json({
-          message: `Failed to sync user to PostgreSQL: ${formatDbSyncFailureHint(writeStatus, dbMeta)}`
-        });
-      }
-      const { password: _, ...safeUser } = created;
-      res.status(201).json(safeUser);
+      return res.json(sanitizeUserForViewer(updated || current, actor.sub, actor.role));
     } catch (err: any) {
       console.error('[Auth] Sync user handler error:', err);
       res.status(500).json({ message: err?.message || 'Unable to sync user right now.' });
     }
   });
 
-  // User Profile Addresses
-  app.post('/api/users/:userId/address', async (req, res) => {
+  // User Profile Addresses (Owner or Admin only)
+  app.post('/api/users/:userId/address', requireAuth, async (req: AuthedRequest, res) => {
     const { userId } = req.params;
+    const actor = req.authUser!;
+    if (actor.role !== 'admin' && actor.sub !== userId) {
+      logAccessDenial(req, 403, `Attempted address write for user ${userId}`, actor);
+      return res.status(403).json({ message: 'Forbidden: You can only update your own saved addresses.' });
+    }
     const addressData = req.body;
     let user = DatasheetService.getRecord('users', userId);
     if (!user) {
@@ -636,23 +858,76 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     res.status(201).json(newAddress);
   });
 
-  // Get User Profile details (with loyalty/earnings stats)
+  // Get User Profile details (PII-protected: full profile for self/admin, public seller card only otherwise)
   app.get('/api/users/:userId', async (req, res) => {
     await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
     const { userId } = req.params;
-    const user = DatasheetService.getRecord('users', userId);
-    if (!user) {
+    const { user: viewer } = getViewerContext(req);
+    const targetUser = DatasheetService.getRecord('users', userId) as User | null;
+    if (!targetUser) {
       return res.status(404).json({ message: 'User not found' });
     }
-    const { password: _, ...safeUser } = user;
-    res.json(safeUser);
+    const isSelfOrAdmin = Boolean(viewer && (viewer.role === 'admin' || viewer.sub === userId));
+    if (!isSelfOrAdmin && targetUser.role !== 'seller') {
+      logAccessDenial(req, viewer ? 403 : 401, `Unauthorized profile read for user ${userId}`, viewer);
+      return res.status(viewer ? 403 : 401).json({ message: 'Forbidden: Cannot view another customer profile.' });
+    }
+    return res.json(sanitizeUserForViewer(targetUser, viewer?.sub, viewer?.role));
   });
 
-  // Get all users list (for synchronization or admin use)
-  app.get('/api/users', async (req, res) => {
+  // Get all users list (Admin RBAC only, passwords stripped & phones masked)
+  app.get('/api/users', requireRole('admin'), async (req: AuthedRequest, res) => {
     await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
     const result = DatasheetService.listRecords('users', undefined, undefined, 1, 1000);
-    res.json(result);
+    const safeItems = result.items.map((u) => {
+      const { password: _pw, ...rest } = u;
+      return {
+        ...rest,
+        phone: rest.phone ? maskPhone(rest.phone) : undefined,
+        addresses: [],
+      };
+    });
+    res.json({ ...result, items: safeItems });
+  });
+
+  // Admin Role Assignment (Server-side RBAC + Audit Log)
+  app.put('/api/admin/users/:userId/role', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const { userId } = req.params;
+    const nextRole = String(req.body?.role || '').trim().toLowerCase();
+    if (nextRole !== 'customer' && nextRole !== 'seller' && nextRole !== 'admin') {
+      return res.status(400).json({ message: 'Role must be customer, seller, or admin.' });
+    }
+    await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
+    const target = DatasheetService.getRecord('users', userId) as User | null;
+    if (!target) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    const actor = req.authUser!;
+    if (actor.sub === userId && nextRole !== 'admin') {
+      return res.status(400).json({ message: 'Admins cannot demote their own active session account.' });
+    }
+    const prevRole = target.role;
+    const updated = await DatasheetService.updateRecordAsync('users', userId, { role: nextRole });
+    ShippingAdminStore.recordSystemAudit({
+      entityType: 'USER_ROLE',
+      entityId: userId,
+      action: 'ROLE_UPDATE',
+      actorId: actor.sub,
+      actorRole: actor.role,
+      ipAddress: getClientIp(req),
+      previousValue: { role: prevRole },
+      newValue: { role: nextRole },
+      notes: `Admin ${actor.email} changed user ${target.email} role from ${prevRole} to ${nextRole}.`,
+    });
+    return res.json({ success: true, user: sanitizeUserForViewer(updated || target, actor.sub, actor.role) });
+  });
+
+  // Admin Global Security & Operations Audit Log Endpoint
+  app.get('/api/admin/audit-logs', requireRole('admin'), (_req, res) => {
+    return res.json({
+      success: true,
+      items: ShippingAdminStore.listAuditLogs().map((entry) => redactSensitiveObject(entry)),
+    });
   });
 
   // Price Drop Alerts Endpoint
@@ -688,7 +963,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     });
   });
 
-  app.get('/api/price-drop-alerts', (req, res) => {
+  app.get('/api/price-drop-alerts', requireRole('admin'), (req, res) => {
     const { productId, email } = req.query;
     const items = priceAlertsStore.filter((alert) => {
       let match = true;
@@ -771,7 +1046,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     }
   });
 
-  app.get('/api/contact', (req, res) => {
+  app.get('/api/contact', requireRole('admin'), (req, res) => {
     res.json({ items: contactInquiriesStore });
   });
 
@@ -1042,7 +1317,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
 
   // Product media table auto-sync runs right after PostgreSQL sync resolves at startup
 
-  app.post('/api/products', async (req, res) => {
+  app.post('/api/products', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
     try {
       const productData = req.body;
       if (!productData || typeof productData !== 'object') {
@@ -1125,7 +1400,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     }
   });
 
-  app.post('/api/products/bulk', async (req, res) => {
+  app.post('/api/products/bulk', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
     try {
       const payload = req.body;
       const rawProducts = Array.isArray(payload?.products) ? payload.products : null;
@@ -1301,7 +1576,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   // Endpoint to bulk sync/insert ALL product JSON data into AWS S3 bucket
-  app.post('/api/products/sync-s3', async (req, res) => {
+  app.post('/api/products/sync-s3', requireRole('seller', 'admin'), async (req, res) => {
     try {
       const { items: allProducts } = DatasheetService.listRecords('products');
       const results = [];
@@ -1342,7 +1617,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   // Endpoint to sync a single product JSON data to AWS S3
-  app.post('/api/products/:id/sync-s3', async (req, res) => {
+  app.post('/api/products/:id/sync-s3', requireRole('seller', 'admin'), async (req, res) => {
     try {
       let prod = DatasheetService.getRecord('products', req.params.id);
       if (!prod) {
@@ -1366,7 +1641,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   // Endpoint to list all objects stored in AWS S3 bucket
-  app.get('/api/s3/objects', async (req, res) => {
+  app.get('/api/s3/objects', requireRole('seller', 'admin'), async (req, res) => {
     try {
       const prefix = typeof req.query.prefix === 'string' ? req.query.prefix : '';
       const listRes = await listS3Objects(prefix);
@@ -1378,7 +1653,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   // Endpoint to fetch raw text content of an S3 object by key
-  app.get('/api/s3/object', async (req, res) => {
+  app.get('/api/s3/object', requireRole('seller', 'admin'), async (req, res) => {
     try {
       const key = typeof req.query.key === 'string' ? req.query.key : '';
       if (!key) {
@@ -1393,7 +1668,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
   });
 
   // Endpoint to fetch data from AWS S3 bucket and import/load into app database
-  app.post('/api/s3/fetch-import', async (req, res) => {
+  app.post('/api/s3/fetch-import', requireRole('seller', 'admin'), async (req, res) => {
     try {
       const { key } = req.body;
       let importedCount = 0;
@@ -1516,7 +1791,7 @@ export async function createExpressApp(options: { attachVite?: boolean } = {}) {
     return match ? match[1] : '';
   }
 
-  app.post('/api/products/extract', async (req, res) => {
+  app.post('/api/products/extract', requireRole('seller', 'admin'), async (req, res) => {
     const { platform, content } = req.body;
     if (!content || !content.trim()) {
       return res.status(400).json({ message: 'Content is required' });
@@ -1664,7 +1939,7 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  app.put('/api/products/:id', async (req, res) => {
+  app.put('/api/products/:id', requireRole('seller', 'admin'), async (req, res) => {
     try {
       const productData = req.body;
       if (!productData || typeof productData !== 'object') {
@@ -1732,7 +2007,7 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   // Explicit route to sync all product media images into product_media table
-  app.post('/api/products/sync-media', async (req, res) => {
+  app.post('/api/products/sync-media', requireRole('seller', 'admin'), async (req, res) => {
     try {
       await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
       const syncResult = await syncAllProductsMediaAsync();
@@ -1750,7 +2025,7 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  app.delete('/api/products/:id', async (req, res) => {
+  app.delete('/api/products/:id', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
     if (!DatasheetService.getRecord('products', req.params.id)) {
       await DatasheetService.syncProductsFromPostgreSQLIfNeeded(0, true);
     }
@@ -1771,7 +2046,7 @@ Respond strictly in JSON format matching the schema.`;
 
   // --- AWS S3 & PRODUCT MEDIA ENDPOINTS ---
 
-  app.get('/api/media/s3-config', (req, res) => {
+  app.get('/api/media/s3-config', requireRole('seller', 'admin'), (req, res) => {
     try {
       const config = getS3ConfigInfo();
       res.json(config);
@@ -1783,6 +2058,9 @@ Respond strictly in JSON format matching the schema.`;
   app.get('/api/media/file/:mediaId', async (req, res) => {
     try {
       const { mediaId } = req.params;
+      if (!mediaId || !/^[a-zA-Z0-9._-]+$/.test(mediaId)) {
+        return res.status(400).send('Invalid media identifier');
+      }
       const mediaItem = getLocalMediaBuffer(mediaId);
       if (mediaItem) {
         res.setHeader('Content-Type', mediaItem.contentType || 'image/jpeg');
@@ -1954,10 +2232,10 @@ Respond strictly in JSON format matching the schema.`;
     }
   };
 
-  app.post('/api/media/upload', handleMediaUpload);
-  app.post('/api/products/media', handleMediaUpload);
+  app.post('/api/media/upload', requireRole('seller', 'admin'), handleMediaUpload);
+  app.post('/api/products/media', requireRole('seller', 'admin'), handleMediaUpload);
 
-  app.delete('/api/media/:mediaId', async (req, res) => {
+  app.delete('/api/media/:mediaId', requireRole('seller', 'admin'), async (req, res) => {
     try {
       const { mediaId } = req.params;
       let mediaItem = DatasheetService.getRecord('product_media', mediaId);
@@ -1998,7 +2276,7 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  app.patch('/api/media/:mediaId/primary', async (req, res) => {
+  app.patch('/api/media/:mediaId/primary', requireRole('seller', 'admin'), async (req, res) => {
     try {
       const { mediaId } = req.params;
       let targetMedia = DatasheetService.getRecord('product_media', mediaId);
@@ -2210,31 +2488,80 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  // Advanced Shipping Calculation with volumetric weight, multi-warehouse routing, and GST
+  // Advanced Shipping Calculation with volumetric weight, multi-warehouse routing, courier comparison, and GST
   app.post('/api/shipping/calculate-advanced', async (req, res) => {
     try {
       const body = req.body || {};
+      const localCalc = () =>
+        ShippingAdminStore.calculateCentralizedShipping({
+          pickupPincode: body.pickupPincode,
+          deliveryPincode: String(body.deliveryPincode || ''),
+          items: Array.isArray(body.items) ? body.items : [],
+          orderSubtotal: Number(body.orderSubtotal) || 0,
+          discountApplied: Number(body.discountApplied) || 0,
+          paymentMethod: body.paymentMethod || 'prepaid',
+          shipmentType: body.shipmentType || 'STANDARD',
+          promoCode: body.promoCode,
+          membershipTier: body.membershipTier,
+          volumetricDivisor: body.volumetricDivisor ? Number(body.volumetricDivisor) : undefined,
+          preferredCourierCode: body.preferredCourierCode,
+          selectionStrategy: body.selectionStrategy,
+        });
+
       if (isSpringBackendConfigured()) {
         try {
-          return res.json(await SpringBackendService.calculateShipping(body));
+          const remote = await SpringBackendService.calculateShipping(body);
+          if (remote && Array.isArray(remote.courierQuotes) && remote.courierQuotes.length > 0) {
+            return res.json(remote);
+          }
+          const enriched = localCalc();
+          return res.json({
+            ...enriched,
+            ...remote,
+            courierQuotes: enriched.courierQuotes,
+            autoSelectedReason: enriched.autoSelectedReason,
+            selectionStrategy: enriched.selectionStrategy,
+            availableMethods: enriched.availableMethods,
+          });
         } catch {}
       }
-      const calculation = ShippingAdminStore.calculateCentralizedShipping({
+      return res.json(localCalc());
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to compute advanced shipping quote' });
+    }
+  });
+
+  // POST /api/shipping/compare-couriers — Real-time comparison across Shiprocket, Delhivery, Blue Dart, Ecom Express
+  app.post('/api/shipping/compare-couriers', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const calc = ShippingAdminStore.calculateCentralizedShipping({
         pickupPincode: body.pickupPincode,
-        deliveryPincode: String(body.deliveryPincode || ''),
+        deliveryPincode: String(body.deliveryPincode || '110001').trim(),
         items: Array.isArray(body.items) ? body.items : [],
-        orderSubtotal: Number(body.orderSubtotal) || 0,
+        orderSubtotal: Number(body.orderSubtotal) || 999,
         discountApplied: Number(body.discountApplied) || 0,
         paymentMethod: body.paymentMethod || 'prepaid',
         shipmentType: body.shipmentType || 'STANDARD',
         promoCode: body.promoCode,
         membershipTier: body.membershipTier,
-        volumetricDivisor: body.volumetricDivisor ? Number(body.volumetricDivisor) : undefined,
         preferredCourierCode: body.preferredCourierCode,
+        selectionStrategy: body.selectionStrategy,
       });
-      return res.json(calculation);
+      return res.json({
+        success: true,
+        deliveryPincode: calc.deliveryPincode,
+        pickupPincode: calc.pickupPincode,
+        zoneCode: calc.zoneCode,
+        selectionStrategy: calc.selectionStrategy,
+        recommendedCourierCode: calc.recommendedCourierCode,
+        recommendedCourierName: calc.recommendedCourierName,
+        autoSelectedReason: calc.autoSelectedReason,
+        courierQuotes: calc.courierQuotes,
+        availableMethods: calc.availableMethods,
+      });
     } catch (e: any) {
-      return res.status(400).json({ success: false, message: e?.message || 'Failed to compute advanced shipping quote' });
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to compare couriers' });
     }
   });
 
@@ -2254,11 +2581,6 @@ Respond strictly in JSON format matching the schema.`;
     const body = req.body || {};
     if (body.deliveryPincode && /^\d{6}$/.test(String(body.deliveryPincode).trim())) {
       try {
-        if (isSpringBackendConfigured()) {
-          try {
-            return res.json(await SpringBackendService.calculateShipping(body));
-          } catch {}
-        }
         const calc = ShippingAdminStore.calculateCentralizedShipping({
           pickupPincode: body.pickupPincode,
           deliveryPincode: String(body.deliveryPincode).trim(),
@@ -2271,7 +2593,24 @@ Respond strictly in JSON format matching the schema.`;
           membershipTier: body.membershipTier,
           volumetricDivisor: body.volumetricDivisor ? Number(body.volumetricDivisor) : undefined,
           preferredCourierCode: body.preferredCourierCode,
+          selectionStrategy: body.selectionStrategy,
         });
+        if (isSpringBackendConfigured()) {
+          try {
+            const remote = await SpringBackendService.calculateShipping(body);
+            if (remote && Array.isArray(remote.courierQuotes) && remote.courierQuotes.length > 0) {
+              return res.json(remote);
+            }
+            return res.json({
+              ...calc,
+              ...remote,
+              courierQuotes: calc.courierQuotes,
+              autoSelectedReason: calc.autoSelectedReason,
+              selectionStrategy: calc.selectionStrategy,
+              availableMethods: calc.availableMethods,
+            });
+          } catch {}
+        }
         return res.json(calc);
       } catch (err: any) {
         return res.status(400).json({ success: false, message: err?.message || 'Invalid Indian shipping request' });
@@ -2308,215 +2647,386 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  // --- Admin Shipping Management APIs ---
-  app.get('/api/admin/shipping/analytics', async (_req, res) => {
+  // --- Admin Shipping Management APIs (Strict Admin RBAC & Server-Verified Actor) ---
+  app.get('/api/admin/shipping/analytics', requireRole('admin'), async (_req, res) => {
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminGetShippingAnalytics()); } catch {}
     }
     return res.json(ShippingAdminStore.getAnalytics());
   });
-  app.get('/api/admin/shipping/rates', async (_req, res) => {
+  app.get('/api/admin/shipping/rates', requireRole('admin'), async (_req, res) => {
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminListShippingRates()); } catch {}
     }
     return res.json(ShippingAdminStore.listRates());
   });
-  app.post('/api/admin/shipping/rates', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.post('/api/admin/shipping/rates', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminCreateShippingRate(req.body || {})); } catch {}
     }
     return res.json(ShippingAdminStore.createRate(req.body || {}, actor));
   });
-  app.put('/api/admin/shipping/rates/:id', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.put('/api/admin/shipping/rates/:id', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminUpdateShippingRate(req.params.id, req.body || {})); } catch {}
     }
     const updated = ShippingAdminStore.updateRate(req.params.id, req.body || {}, actor);
     return updated ? res.json(updated) : res.status(404).json({ message: 'Rate not found' });
   });
-  app.post('/api/admin/shipping/rates/bulk-update', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.post('/api/admin/shipping/rates/bulk-update', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminBulkUpdateShippingRates(req.body || {})); } catch {}
     }
     return res.json(ShippingAdminStore.bulkUpdateRates(req.body || {}, actor));
   });
-  app.get('/api/admin/shipping/zones', async (_req, res) => {
+  app.get('/api/admin/shipping/zones', requireRole('admin'), async (_req, res) => {
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminListShippingZones()); } catch {}
     }
     return res.json(ShippingAdminStore.listZones());
   });
-  app.post('/api/admin/shipping/zones', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.post('/api/admin/shipping/zones', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminUpsertShippingZone(req.body || {})); } catch {}
     }
     return res.json(ShippingAdminStore.upsertZone(req.body || {}, actor));
   });
-  app.get('/api/admin/shipping/pincodes', async (_req, res) => {
+  app.get('/api/admin/shipping/pincodes', requireRole('admin'), async (_req, res) => {
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminListPincodes()); } catch {}
     }
     return res.json(ShippingAdminStore.listPincodes());
   });
-  app.post('/api/admin/shipping/pincodes/import', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.post('/api/admin/shipping/pincodes/import', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminImportPincodes(req.body || {})); } catch {}
     }
     return res.json(ShippingAdminStore.importPincodes(req.body || {}, actor));
   });
-  app.get('/api/admin/shipping/weight-slabs', async (_req, res) => {
+  app.get('/api/admin/shipping/weight-slabs', requireRole('admin'), async (_req, res) => {
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminListWeightSlabs()); } catch {}
     }
     return res.json(ShippingAdminStore.listWeightSlabs());
   });
-  app.post('/api/admin/shipping/weight-slabs', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.post('/api/admin/shipping/weight-slabs', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminCreateWeightSlab(req.body || {})); } catch {}
     }
     return res.json(ShippingAdminStore.createWeightSlab(req.body || {}, actor));
   });
-  app.get('/api/admin/shipping/rules', async (_req, res) => {
+  app.get('/api/admin/shipping/rules', requireRole('admin'), async (_req, res) => {
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminListShippingRules()); } catch {}
     }
     return res.json(ShippingAdminStore.listRules());
   });
-  app.post('/api/admin/shipping/rules', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.post('/api/admin/shipping/rules', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminCreateShippingRule(req.body || {})); } catch {}
     }
     return res.json(ShippingAdminStore.createRule(req.body || {}, actor));
   });
-  app.put('/api/admin/shipping/rules/:id', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.put('/api/admin/shipping/rules/:id', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminUpdateShippingRule(req.params.id, req.body || {})); } catch {}
     }
     const updated = ShippingAdminStore.updateRule(req.params.id, req.body || {}, actor);
     return updated ? res.json(updated) : res.status(404).json({ message: 'Rule not found' });
   });
-  app.get('/api/admin/shipping/warehouses', async (_req, res) => {
+  app.get('/api/admin/shipping/warehouses', requireRole('admin'), async (_req, res) => {
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.getShippingWarehouses()); } catch {}
     }
     return res.json(ShippingAdminStore.listWarehouses());
   });
-  app.post('/api/admin/shipping/warehouses', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.post('/api/admin/shipping/warehouses', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminUpsertWarehouse(req.body || {})); } catch {}
     }
     return res.json(ShippingAdminStore.upsertWarehouse(req.body || {}, actor));
   });
-  app.get('/api/admin/shipping/couriers', async (_req, res) => {
+  app.get('/api/admin/shipping/couriers', requireRole('admin'), async (_req, res) => {
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminListCouriers()); } catch {}
     }
     return res.json(ShippingAdminStore.listCouriers());
   });
-  app.put('/api/admin/shipping/couriers/:code', async (req, res) => {
-    const actor = String(req.headers['x-actor-id'] || 'admin');
+  app.put('/api/admin/shipping/couriers/:code', requireRole('admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!.sub;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminUpdateCourier(req.params.code, req.body || {})); } catch {}
     }
     return res.json(ShippingAdminStore.updateCourier(req.params.code, req.body || {}, actor));
   });
-  app.get('/api/admin/shipping/audit-logs', async (_req, res) => {
+  app.get('/api/admin/shipping/audit-logs', requireRole('admin'), async (_req, res) => {
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.adminGetShippingAuditLogs()); } catch {}
     }
-    return res.json(ShippingAdminStore.listAuditLogs());
+    return res.json(ShippingAdminStore.listAuditLogs().map((e) => redactSensitiveObject(e)));
   });
 
   // --- Shipment Lifecycle & Webhook APIs ---
-  app.get('/api/shipments', async (req, res) => {
+  app.get('/api/shipments', requireRole('seller', 'admin'), async (req, res) => {
     const orderId = typeof req.query.orderId === 'string' ? req.query.orderId : undefined;
     if (isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.listShipments(orderId)); } catch {}
     }
     return res.json(ShippingAdminStore.listShipments(orderId));
   });
-  app.post('/api/shipments/create', async (req, res) => {
+  app.post('/api/shipments/create', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
     try {
       if (isSpringBackendConfigured()) {
         try { return res.json(await SpringBackendService.createShipment(req.body || {})); } catch {}
       }
-      return res.json(ShippingAdminStore.createIdempotentShipment(req.body || {}));
+      const created = ShippingAdminStore.createIdempotentShipment(req.body || {});
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'SHIPMENT',
+        entityId: created.shipmentId,
+        action: 'CREATE_SHIPMENT',
+        actorId: req.authUser!.sub,
+        actorRole: req.authUser!.role,
+        ipAddress: getClientIp(req),
+        notes: `Created shipment for order ${created.orderId} via ${created.courierPartner}`,
+      });
+      return res.json(created);
     } catch (e: any) {
       return res.status(400).json({ success: false, message: e?.message || 'Failed to create shipment' });
     }
   });
   app.get('/api/shipments/:shipmentId', async (req, res) => {
-    if (isSpringBackendConfigured()) {
-      try { return res.json(await SpringBackendService.getShipment(req.params.shipmentId)); } catch {}
-    }
     const found = ShippingAdminStore.getShipment(req.params.shipmentId);
-    return found ? res.json(found) : res.status(404).json({ message: 'Shipment not found' });
+    if (!found && isSpringBackendConfigured()) {
+      try {
+        const remote = await SpringBackendService.getShipment(req.params.shipmentId);
+        if (remote) return res.json(remote);
+      } catch {}
+    }
+    if (!found) return res.status(404).json({ message: 'Shipment not found' });
+    const ord = DatasheetService.getRecord('orders', found.orderId) as Order | null;
+    if (ord) {
+      const access = canAccessOrder(req, ord, { allowSeller: true });
+      if (!access.allowed) {
+        logAccessDenial(req, access.status, `Unauthorized shipment access for ${req.params.shipmentId}`, access.viewer);
+        return res.status(access.status).json({ message: 'Forbidden: You cannot view this shipment.' });
+      }
+      if (!access.isOwner && access.viewer?.role !== 'admin') {
+        const { deliveryOtp: _otp, ...masked } = found;
+        return res.json(masked);
+      }
+    } else {
+      const { user } = getViewerContext(req);
+      if (!user || (user.role !== 'admin' && user.role !== 'seller')) {
+        return res.status(user ? 403 : 401).json({ message: 'Forbidden' });
+      }
+    }
+    return res.json(found);
   });
   app.get('/api/shipments/:shipmentId/tracking', async (req, res) => {
-    if (isSpringBackendConfigured()) {
+    const found = ShippingAdminStore.getShipment(req.params.shipmentId);
+    if (!found && isSpringBackendConfigured()) {
       try { return res.json(await SpringBackendService.getShipmentTracking(req.params.shipmentId)); } catch {}
     }
-    const found = ShippingAdminStore.getShipment(req.params.shipmentId);
-    return found ? res.json(found) : res.status(404).json({ message: 'Shipment not found' });
+    if (!found) return res.status(404).json({ message: 'Shipment not found' });
+    const ord = DatasheetService.getRecord('orders', found.orderId) as Order | null;
+    if (ord) {
+      const access = canAccessOrder(req, ord, { allowSeller: true });
+      if (!access.allowed) {
+        logAccessDenial(req, access.status, `Unauthorized shipment tracking read for ${req.params.shipmentId}`, access.viewer);
+        return res.status(access.status).json({ message: 'Forbidden: You cannot track this shipment.' });
+      }
+    } else {
+      const { user } = getViewerContext(req);
+      if (!user || (user.role !== 'admin' && user.role !== 'seller')) {
+        return res.status(user ? 403 : 401).json({ message: 'Forbidden' });
+      }
+    }
+    const { deliveryOtp: _otp, ...safeTracking } = found;
+    return res.json(safeTracking);
   });
-  app.post('/api/shipments/:shipmentId/schedule-pickup', async (req, res) => {
+  app.post('/api/shipments/:shipmentId/schedule-pickup', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
     try {
       if (isSpringBackendConfigured()) {
         try { return res.json(await SpringBackendService.scheduleShipmentPickup(req.params.shipmentId, req.body?.pickupWindow)); } catch {}
       }
-      return res.json(ShippingAdminStore.schedulePickup(req.params.shipmentId, req.body?.pickupWindow));
+      const shp = ShippingAdminStore.schedulePickup(req.params.shipmentId, req.body?.pickupWindow);
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'SHIPMENT',
+        entityId: req.params.shipmentId,
+        action: 'SCHEDULE_PICKUP',
+        actorId: req.authUser!.sub,
+        actorRole: req.authUser!.role,
+        ipAddress: getClientIp(req),
+        notes: `Scheduled courier pickup for shipment ${req.params.shipmentId}`,
+      });
+      return res.json(shp);
     } catch (e: any) {
       return res.status(400).json({ success: false, message: e?.message || 'Failed to schedule pickup' });
     }
   });
-  app.post('/api/shipments/:shipmentId/cancel', async (req, res) => {
+  app.post('/api/shipments/:shipmentId/cancel', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
     try {
       if (isSpringBackendConfigured()) {
         try { return res.json(await SpringBackendService.cancelShipment(req.params.shipmentId, req.body?.reason)); } catch {}
       }
       const cancelled = ShippingAdminStore.cancelShipment(req.params.shipmentId, req.body?.reason);
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'SHIPMENT',
+        entityId: req.params.shipmentId,
+        action: 'CANCEL_SHIPMENT',
+        actorId: req.authUser!.sub,
+        actorRole: req.authUser!.role,
+        ipAddress: getClientIp(req),
+        notes: `Cancelled shipment ${req.params.shipmentId}. Reason: ${req.body?.reason || 'N/A'}`,
+      });
       return res.json({ success: true, shipment: cancelled, message: 'Shipment cancelled successfully' });
     } catch (e: any) {
       return res.status(400).json({ success: false, message: e?.message || 'Failed to cancel shipment' });
     }
   });
-  app.post('/api/shipments/:shipmentId/ndr', async (req, res) => {
+  app.post('/api/shipments/:shipmentId/ndr', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
     try {
       if (isSpringBackendConfigured()) {
         try { return res.json(await SpringBackendService.recordShipmentNdr(req.params.shipmentId, req.body || {})); } catch {}
       }
-      return res.json(ShippingAdminStore.recordNdrAction(req.params.shipmentId, req.body || {}));
+      const resNdr = ShippingAdminStore.recordNdrAction(req.params.shipmentId, req.body || {});
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'SHIPMENT',
+        entityId: req.params.shipmentId,
+        action: 'NDR_ACTION',
+        actorId: req.authUser!.sub,
+        actorRole: req.authUser!.role,
+        ipAddress: getClientIp(req),
+        notes: `Recorded NDR/RTO action on shipment ${req.params.shipmentId}`,
+      });
+      return res.json(resNdr);
     } catch (e: any) {
       return res.status(400).json({ success: false, message: e?.message || 'Failed to record NDR/RTO' });
     }
   });
   app.post('/api/shipments/:shipmentId/reverse-pickup', async (req, res) => {
     try {
+      const found = ShippingAdminStore.getShipment(req.params.shipmentId);
+      if (found) {
+        const ord = DatasheetService.getRecord('orders', found.orderId) as Order | null;
+        if (ord) {
+          const access = canAccessOrder(req, ord, { allowSeller: true });
+          if (!access.allowed) {
+            logAccessDenial(req, access.status, `Unauthorized reverse pickup request for ${req.params.shipmentId}`, access.viewer);
+            return res.status(access.status).json({ success: false, message: 'Forbidden: Order ownership verification required.' });
+          }
+        }
+      }
       if (isSpringBackendConfigured()) {
         try { return res.json(await SpringBackendService.requestReversePickup(req.params.shipmentId, req.body || {})); } catch {}
       }
       const rp = ShippingAdminStore.createReversePickup(req.params.shipmentId, req.body || {});
+      const { user } = getViewerContext(req);
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'SHIPMENT',
+        entityId: req.params.shipmentId,
+        action: 'REVERSE_PICKUP',
+        actorId: user?.sub || 'guest_owner',
+        actorRole: user?.role || 'customer',
+        ipAddress: getClientIp(req),
+        notes: `Created reverse pickup ${rp.reverseAwb} for shipment ${req.params.shipmentId}`,
+      });
       return res.json({ success: true, reversePickup: rp, message: 'Reverse pickup scheduled' });
     } catch (e: any) {
       return res.status(400).json({ success: false, message: e?.message || 'Failed to request reverse pickup' });
     }
   });
-  app.post('/api/webhooks/shipping/:courier', async (req, res) => {
-    const rawBody = JSON.stringify(req.body || {});
-    const sig = typeof req.headers['x-webhook-signature'] === 'string' ? req.headers['x-webhook-signature'] : undefined;
-    if (!verifyShippingWebhookHmac(rawBody, sig, req.params.courier)) {
-      return res.status(401).json({ success: false, message: 'Invalid webhook HMAC signature' });
+  app.post('/api/shipments/:shipmentId/verify-otp', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
+    try {
+      const otp = String(req.body?.otp || '').trim();
+      const result = ShippingAdminStore.verifyDeliveryOtp(req.params.shipmentId, otp);
+      if (!result.found) return res.status(404).json({ success: false, message: result.message });
+      if (!result.verified) return res.status(400).json({ success: false, message: result.message });
+      const shipment = result.shipment!;
+      const ord = DatasheetService.getRecord('orders', shipment.orderId) as Order | null;
+      if (ord) {
+        await DatasheetService.updateRecordAsync('orders', ord.id, {
+          orderStatus: 'delivered',
+          deliveryOtpVerified: true,
+          deliveryOtpVerifiedAt: result.verifiedAt,
+          trackingHistory: [
+            {
+              status: 'Delivered (OTP Verified)',
+              date: result.verifiedAt || new Date().toISOString(),
+              description: `Shipment verified via 6-digit buyer delivery OTP.`,
+              meta: { deliveryOtpVerified: true, deliveryOtpVerifiedAt: result.verifiedAt },
+            },
+            ...(ord.trackingHistory || []),
+          ],
+        });
+      }
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'SHIPMENT',
+        entityId: req.params.shipmentId,
+        action: 'OTP_DELIVERY_VERIFIED',
+        actorId: req.authUser!.sub,
+        actorRole: req.authUser!.role,
+        ipAddress: getClientIp(req),
+        notes: `Shipment ${req.params.shipmentId} verified via 6-digit OTP.`,
+      });
+      return res.json({ success: true, shipment, verifiedAt: result.verifiedAt });
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'OTP verification failed' });
     }
-    return res.json(ShippingAdminStore.applyWebhookUpdate(req.params.courier, req.body || {}));
+  });
+  app.post('/api/webhooks/shipping/:courier', async (req, res) => {
+    const rawBody = typeof (req as any).rawBody === 'string' ? (req as any).rawBody : JSON.stringify(req.body || {});
+    const sigHeader =
+      req.headers['x-webhook-signature'] ||
+      req.headers['x-shiprocket-signature'] ||
+      req.headers['x-delhivery-signature'] ||
+      req.headers['x-bluedart-signature'] ||
+      req.headers['x-ecom-signature'];
+    const sig = typeof sigHeader === 'string' ? sigHeader : undefined;
+    const sigCheck = verifyShippingWebhookHmac(rawBody, sig, req.params.courier);
+    const clientIp = getClientIp(req);
+
+    if (!sigCheck.valid) {
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'WEBHOOK',
+        entityId: req.params.courier,
+        action: 'SIGNATURE_REJECTED',
+        actorId: 'webhook',
+        actorRole: 'external',
+        ipAddress: clientIp,
+        notes: `Rejected ${req.params.courier} webhook: ${sigCheck.reason || 'invalid signature'}`,
+      });
+      return res.status(401).json({
+        success: false,
+        message: sigCheck.reason || 'Invalid webhook HMAC signature',
+      });
+    }
+
+    const headerEventId =
+      typeof req.headers['x-webhook-id'] === 'string'
+        ? req.headers['x-webhook-id']
+        : typeof req.headers['x-event-id'] === 'string'
+          ? req.headers['x-event-id']
+          : undefined;
+    const headerTimestamp =
+      typeof req.headers['x-webhook-timestamp'] === 'string' ? req.headers['x-webhook-timestamp'] : undefined;
+
+    const webhookResult = ShippingAdminStore.applyWebhookUpdate(req.params.courier, req.body || {}, {
+      headerEventId,
+      headerTimestamp,
+      ipAddress: clientIp,
+    });
+    const statusCode = webhookResult.statusCode || 200;
+    return res.status(statusCode).json(webhookResult);
   });
 
   // Envia Multi-Carrier Shipping Rates (/ship/rate/)
@@ -2538,7 +3048,7 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   // Envia Shipping Label Generation (/ship/generate/)
-  app.post('/api/shipping/envia/label', async (req, res) => {
+  app.post('/api/shipping/envia/label', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
     const { orderId, carrier, service, markAsShipped = true } = req.body || {};
     if (!orderId || typeof orderId !== 'string') {
       return res.status(400).json({ success: false, message: 'Valid orderId is required' });
@@ -2627,8 +3137,27 @@ Respond strictly in JSON format matching the schema.`;
     }
   });
 
-  // Payments & Checkout flow
+  // Payments & Checkout flow (Idempotency-Key deduplicated)
   app.post('/api/payments/create', async (req, res) => {
+    const headerIdem = typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'].trim() : '';
+    const bodyIdem = typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey.trim() : '';
+    const rawIdemKey = headerIdem || bodyIdem;
+    const { user: sessionViewer } = getViewerContext(req);
+    const cacheKey = rawIdemKey ? `${sessionViewer?.sub || 'anon'}:${rawIdemKey}` : '';
+
+    if (cacheKey) {
+      const cached = paymentCreateCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return res.status(cached.status).json({ ...cached.body, idempotentReplay: true });
+      }
+      const inFlight = paymentCreateInFlight.get(cacheKey);
+      if (inFlight) {
+        const awaited = await inFlight;
+        return res.status(awaited.status).json({ ...awaited.body, idempotentReplay: true });
+      }
+    }
+
+    const executeCreate = async (): Promise<{ status: number; body: any }> => {
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const {
@@ -2654,7 +3183,7 @@ Respond strictly in JSON format matching the schema.`;
         normalizedGateway === 'razorpay' || normalizedGateway === 'paypal' ? normalizedGateway : 'stripe';
 
       if (!Array.isArray(items) || items.length === 0) {
-        return res.status(400).json({ message: 'No items in checkout order' });
+        return { status: 400, body: { message: 'No items in checkout order' } };
       }
 
       // Ensure products and users are hydrated from PostgreSQL before stock deduction / seller lookup on cold instances
@@ -2732,20 +3261,25 @@ Respond strictly in JSON format matching the schema.`;
           const baseTotalUsd = Math.max(0, subtotalUsd - authoritativeDiscount);
           authoritativeTotal = Number((baseTotalUsd + authoritativeTax + authoritativeShippingCost).toFixed(2));
         } catch (shipErr: any) {
-          return res.status(400).json({
-            message: shipErr?.message || `Shipping validation failed for PIN code ${rawDeliveryPin}`,
-          });
+          return {
+            status: 400,
+            body: { message: shipErr?.message || `Shipping validation failed for PIN code ${rawDeliveryPin}` },
+          };
         }
       } else if (isCodOrder) {
-        return res.status(400).json({
-          message: 'Cash on Delivery requires a valid 6-digit serviceable Indian PIN code.',
-        });
+        return {
+          status: 400,
+          body: { message: 'Cash on Delivery requires a valid 6-digit serviceable Indian PIN code.' },
+        };
       }
 
-      // Ensure buyer user record exists in PostgreSQL if userSnapshot was provided
-      let resolvedUserId: string | null = userId || null;
+      // Bind userId strictly to verified session when logged in (prevents placing orders under another customer's ID)
+      let resolvedUserId: string | null = sessionViewer ? sessionViewer.sub : (userId || null);
+      if (sessionViewer && userId && userId !== sessionViewer.sub && sessionViewer.role !== 'admin') {
+        resolvedUserId = sessionViewer.sub;
+      }
       const userSnapshot = body.userSnapshot && typeof body.userSnapshot === 'object' ? body.userSnapshot : null;
-      if (userSnapshot?.email) {
+      if (!sessionViewer && userSnapshot?.email) {
         const snapEmail = String(userSnapshot.email).trim().toLowerCase();
         const { items: matchedUsers } = DatasheetService.listRecords(
           'users',
@@ -2753,19 +3287,6 @@ Respond strictly in JSON format matching the schema.`;
         );
         if (matchedUsers.length > 0) {
           resolvedUserId = matchedUsers[0].id;
-        } else {
-          const syncedUser = await DatasheetService.createRecordAsync('users', {
-            id: userSnapshot.id && !String(userSnapshot.id).startsWith('user_loc_') ? String(userSnapshot.id) : undefined,
-            name: String(userSnapshot.name || shippingAddress?.name || 'Customer').trim(),
-            email: snapEmail,
-            password: 'customer123',
-            role: userSnapshot.role || 'customer',
-            avatar: userSnapshot.avatar || '',
-            phone: userSnapshot.phone || shippingAddress?.phone || undefined,
-            addresses: Array.isArray(userSnapshot.addresses) ? userSnapshot.addresses : [],
-            createdAt: userSnapshot.createdAt || new Date().toISOString(),
-          });
-          resolvedUserId = syncedUser.id;
         }
       }
 
@@ -2773,9 +3294,12 @@ Respond strictly in JSON format matching the schema.`;
       for (const item of items) {
         const product = DatasheetService.getRecord('products', item.productId) as Product | null;
         if (product && product.stock < (Number(item.quantity) || 1)) {
-          return res.status(400).json({
-            message: `Insufficient stock for "${product.name}". Available stock: ${product.stock}, requested: ${item.quantity}.`
-          });
+          return {
+            status: 400,
+            body: {
+              message: `Insufficient stock for "${product.name}". Available stock: ${product.stock}, requested: ${item.quantity}.`
+            },
+          };
         }
       }
 
@@ -2788,6 +3312,14 @@ Respond strictly in JSON format matching the schema.`;
           broadcastCatalogUpdate('stock-updated', product.id);
         }
       }
+
+      // Generate cryptographically random 6-digit Delivery OTP for handoff verification
+      const generatedOtp = generateSixDigitOtp();
+      const selectionStrategy: CourierSelectionStrategy =
+        body.selectionStrategy === 'CHEAPEST' || body.selectionStrategy === 'FASTEST'
+          ? body.selectionStrategy
+          : 'BALANCED';
+      const subscriptionId = typeof body.subscriptionId === 'string' && body.subscriptionId ? body.subscriptionId : null;
 
       // Generate draft Order in database with backend-verified shipping & totals
       const draftOrder = await DatasheetService.createRecordAsync('orders', {
@@ -2816,13 +3348,24 @@ Respond strictly in JSON format matching the schema.`;
         stockDeducted: true,
         trackingNumber: null,
         trackingCarrier: authoritativeShippingCarrier || null,
+        deliveryOtp: generatedOtp,
+        deliveryOtpVerified: false,
+        deliveryOtpVerifiedAt: null,
+        subscriptionId,
+        courierSelectionStrategy: selectionStrategy,
         trackingHistory: [
           {
             status: 'Processing',
             date: new Date().toISOString(),
             description: isCodOrder
               ? `COD order confirmed. Stock reserved and scheduled for ${authoritativeShippingCarrier || 'courier'} dispatch to PIN ${rawDeliveryPin}.`
-              : 'Order created, item stock deducted and awaiting payment verification.'
+              : 'Order created, item stock deducted and awaiting payment verification.',
+            meta: {
+              deliveryOtp: generatedOtp,
+              deliveryOtpVerified: false,
+              subscriptionId,
+              courierSelectionStrategy: selectionStrategy,
+            },
           }
         ]
       }) as Order;
@@ -2830,10 +3373,15 @@ Respond strictly in JSON format matching the schema.`;
       const orderCreateWriteStatus = DatasheetService.getLastWriteStatus();
       const orderCreateDbMeta = getActiveDatabaseInfo();
       if (shouldFailOnDbWriteError(orderCreateWriteStatus, orderCreateDbMeta)) {
-        return res.status(503).json({
-          message: `Failed to insert order into PostgreSQL: ${formatDbSyncFailureHint(orderCreateWriteStatus, orderCreateDbMeta)}`
-        });
+        return {
+          status: 503,
+          body: {
+            message: `Failed to insert order into PostgreSQL: ${formatDbSyncFailureHint(orderCreateWriteStatus, orderCreateDbMeta)}`
+          },
+        };
       }
+
+      const orderAccessToken = !resolvedUserId ? signGuestOrderToken(draftOrder.id, guestEmail) : undefined;
 
       if (isCodOrder) {
         const shipmentRecord = ShippingAdminStore.createIdempotentShipment({
@@ -2847,6 +3395,7 @@ Respond strictly in JSON format matching the schema.`;
           volumetricWeightKg: indianQuoteSnapshot?.totalVolumetricWeightKg || 0.8,
           chargeableWeightKg: indianQuoteSnapshot?.totalChargeableWeightKg || 0.8,
           shippingCost: authoritativeShippingCost,
+          deliveryOtp: generatedOtp,
           idempotencyKey: `${draftOrder.id}:cod`,
         });
 
@@ -2856,26 +3405,43 @@ Respond strictly in JSON format matching the schema.`;
           shippingLabelUrl: shipmentRecord.labelUrl,
           shippingTrackUrl: shipmentRecord.trackUrl,
           enviaShipmentId: shipmentRecord.shipmentId,
+          deliveryOtp: generatedOtp,
+          deliveryOtpVerified: false,
         }).catch(() => {});
 
-        return res.json({
-          orderId: draftOrder.id,
-          codConfirmed: true,
-          trackingNumber: shipmentRecord.awbNumber,
-          trackingCarrier: shipmentRecord.courierPartner,
-          shippingLabelUrl: shipmentRecord.labelUrl,
-          shippingTrackUrl: shipmentRecord.trackUrl,
-          authoritativeShippingCost,
-          authoritativeTotal,
-          paymentOrder: {
-            id: `cod_${draftOrder.id}`,
-            amount: authoritativeTotal,
-            currency: currency || 'INR',
-            gateway: 'cod',
-            mode: 'cod',
-          },
-          success: true,
+        ShippingAdminStore.recordSystemAudit({
+          entityType: 'PAYMENT_CHECKOUT',
+          entityId: draftOrder.id,
+          action: 'COD_ORDER_CREATED',
+          actorId: resolvedUserId || 'guest',
+          actorRole: sessionViewer?.role || 'customer',
+          ipAddress: getClientIp(req),
+          notes: `Created COD order ${draftOrder.id} with AWB ${shipmentRecord.awbNumber}`,
         });
+
+        return {
+          status: 200,
+          body: {
+            orderId: draftOrder.id,
+            orderAccessToken,
+            codConfirmed: true,
+            deliveryOtp: generatedOtp,
+            trackingNumber: shipmentRecord.awbNumber,
+            trackingCarrier: shipmentRecord.courierPartner,
+            shippingLabelUrl: shipmentRecord.labelUrl,
+            shippingTrackUrl: shipmentRecord.trackUrl,
+            authoritativeShippingCost,
+            authoritativeTotal,
+            paymentOrder: {
+              id: `cod_${draftOrder.id}`,
+              amount: authoritativeTotal,
+              currency: currency || 'INR',
+              gateway: 'cod',
+              mode: 'cod',
+            },
+            success: true,
+          },
+        };
       }
 
       try {
@@ -2895,13 +3461,17 @@ Respond strictly in JSON format matching the schema.`;
         }).catch(payErr => {
           console.info('[PaymentCreate] Payment detail logging note:', payErr?.message || payErr);
         });
-        return res.json({
-          orderId: draftOrder.id,
-          paymentOrder,
-          authoritativeShippingCost,
-          authoritativeTotal,
-          success: true
-        });
+        return {
+          status: 200,
+          body: {
+            orderId: draftOrder.id,
+            orderAccessToken,
+            paymentOrder,
+            authoritativeShippingCost,
+            authoritativeTotal,
+            success: true
+          },
+        };
       } catch (e: any) {
         console.error('Payment order creation failed:', e);
         // Restore stock on order creation failure
@@ -2921,17 +3491,40 @@ Respond strictly in JSON format matching the schema.`;
           failureReason: e?.message || 'Payment Order initialization failed',
           statusOverride: 'failed'
         }).catch(() => {});
-        return res.status(500).json({ message: e?.message || 'Payment Order initialization failed' });
+        return { status: 500, body: { message: e?.message || 'Payment Order initialization failed' } };
       }
     } catch (outerErr: any) {
       console.error('[PaymentCreate] Unexpected error:', outerErr);
-      return res.status(500).json({ message: outerErr?.message || 'Payment Order initialization failed' });
+      return { status: 500, body: { message: outerErr?.message || 'Payment Order initialization failed' } };
+    }
+    };
+
+    const runPromise = executeCreate();
+    if (cacheKey) {
+      paymentCreateInFlight.set(cacheKey, runPromise);
+    }
+    try {
+      const result = await runPromise;
+      if (cacheKey && result.status < 500) {
+        paymentCreateCache.set(cacheKey, {
+          status: result.status,
+          body: result.body,
+          expiresAt: Date.now() + 30 * 60 * 1000,
+        });
+      }
+      return res.status(result.status).json(result.body);
+    } finally {
+      if (cacheKey) {
+        paymentCreateInFlight.delete(cacheKey);
+      }
     }
   });
 
   app.post('/api/payments/verify', async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const lockKey = String(body.orderId || body.razorpayOrderId || body.paymentId || 'global');
+    return withOrderVerifyLock(lockKey, async () => {
     try {
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
       const {
         orderId: rawOrderId,
         paymentId,
@@ -2945,14 +3538,15 @@ Respond strictly in JSON format matching the schema.`;
         userSnapshot
       } = body;
 
+      const { user: viewer } = getViewerContext(req);
       await Promise.all([
         DatasheetService.syncProductsFromPostgreSQLIfNeeded(),
         DatasheetService.syncUsersFromPostgreSQLIfNeeded(),
       ]);
 
-      // Ensure buyer user exists in PostgreSQL if userSnapshot was supplied
-      let snapshotUserId: string | null = orderSnapshot?.userId || null;
-      if (userSnapshot?.email) {
+      // Bind user snapshot strictly when verified or for recovery matching
+      let snapshotUserId: string | null = viewer ? viewer.sub : (orderSnapshot?.userId || null);
+      if (!viewer && userSnapshot?.email) {
         const snapEmail = String(userSnapshot.email).trim().toLowerCase();
         const { items: matchedUsers } = DatasheetService.listRecords(
           'users',
@@ -2960,19 +3554,6 @@ Respond strictly in JSON format matching the schema.`;
         );
         if (matchedUsers.length > 0) {
           snapshotUserId = matchedUsers[0].id;
-        } else {
-          const syncedUser = await DatasheetService.createRecordAsync('users', {
-            id: userSnapshot.id && !String(userSnapshot.id).startsWith('user_loc_') ? String(userSnapshot.id) : undefined,
-            name: String(userSnapshot.name || orderSnapshot?.shippingAddress?.name || 'Customer').trim(),
-            email: snapEmail,
-            password: 'customer123',
-            role: userSnapshot.role || 'customer',
-            avatar: userSnapshot.avatar || '',
-            phone: userSnapshot.phone || orderSnapshot?.shippingAddress?.phone || undefined,
-            addresses: Array.isArray(userSnapshot.addresses) ? userSnapshot.addresses : [],
-            createdAt: userSnapshot.createdAt || new Date().toISOString(),
-          });
-          snapshotUserId = syncedUser.id;
         }
       }
 
@@ -3059,13 +3640,29 @@ Respond strictly in JSON format matching the schema.`;
         return res.status(404).json({ message: 'Associated order draft not found', success: false, retryable: false });
       }
 
+    // Order ownership check when verifying an existing draft order
+    if (order.userId) {
+      const access = canAccessOrder(req, order, { allowSeller: false });
+      if (!access.allowed) {
+        logAccessDenial(req, access.status, `Unauthorized payment verification for order ${order.id}`, access.viewer);
+        return res.status(access.status).json({
+          message: 'Forbidden: Order ownership verification failed.',
+          success: false,
+          retryable: false,
+        });
+      }
+    }
+
     // Idempotent guard: if an earlier attempt actually succeeded on the server, return success cleanly
     if (order.paymentStatus === 'paid') {
       return res.json({
         message: 'Payment already captured and verified.',
         success: true,
+        idempotentReplay: true,
         orderId,
+        orderAccessToken: !order.userId ? signGuestOrderToken(order.id, order.guestEmail) : undefined,
         transactionId: order.transactionId || null,
+        deliveryOtp: order.deliveryOtp || null,
         trackingNumber: order.trackingNumber,
         trackingCarrier: order.trackingCarrier
       });
@@ -3081,8 +3678,8 @@ Respond strictly in JSON format matching the schema.`;
           : 'stripe');
     const effectiveRazorpayOrderId = razorpayOrderId || storedGatewayOrderId;
 
-    // Log incoming signature payload prior to verification check
-    console.info('[PaymentVerify] Checking payment signature payload:', {
+    // Log incoming signature payload check without leaking raw secrets/signatures
+    console.info('[PaymentVerify] Checking payment signature:', {
       attempt,
       maxAttempts,
       deferStockRestore: Boolean(deferStockRestore),
@@ -3091,9 +3688,7 @@ Respond strictly in JSON format matching the schema.`;
       paymentId: paymentId || null,
       razorpayOrderId: razorpayOrderId || null,
       storedGatewayOrderId: storedGatewayOrderId || null,
-      effectiveRazorpayOrderId: effectiveRazorpayOrderId || null,
       signatureProvided: Boolean(signature),
-      signaturePreview: typeof signature === 'string' ? `${signature.slice(0, 20)}${signature.length > 20 ? '...' : ''}` : null,
       orderPaymentStatus: order.paymentStatus,
       stockDeducted: Boolean(order.stockDeducted)
     });
@@ -3121,24 +3716,43 @@ Respond strictly in JSON format matching the schema.`;
           }
         }
 
-        // Provision Envia Shipping label/tracking automatically upon verified payment
+        // Provision Envia & ShippingAdminStore shipment manifest automatically upon verified payment
         let assignedCarrier = order.trackingCarrier || order.shippingCarrier || 'FedEx (Envia)';
         let assignedTracking = order.trackingNumber;
         let shippingLabelUrl = order.shippingLabelUrl || null;
         let shippingTrackUrl = order.shippingTrackUrl || null;
         let enviaShipmentId = order.enviaShipmentId || null;
+        const deliveryOtp = order.deliveryOtp || generateSixDigitOtp();
 
         if (!assignedTracking) {
-          const enviaLabel = await EnviaShippingService.generateLabel({
-            order,
-            carrier: order.shippingCarrier || order.trackingCarrier || undefined,
-            service: order.shippingService || undefined,
-          });
-          assignedCarrier = enviaLabel.carrier;
-          assignedTracking = enviaLabel.trackingNumber;
-          shippingLabelUrl = enviaLabel.labelUrl;
-          shippingTrackUrl = enviaLabel.trackUrl;
-          enviaShipmentId = enviaLabel.shipmentId;
+          const pin = String(order.shippingAddress?.postalCode || '').trim();
+          if (/^[1-9][0-9]{5}$/.test(pin)) {
+            const shp = ShippingAdminStore.createIdempotentShipment({
+              orderId: order.id,
+              deliveryPincode: pin,
+              courierCode: order.shippingCarrier || order.trackingCarrier || 'SHIPROCKET',
+              serviceType: order.shippingService || 'STANDARD',
+              shippingCost: Number(order.shippingCost || 0),
+              deliveryOtp,
+              idempotencyKey: `${order.id}:prepaid`,
+            });
+            assignedCarrier = shp.courierPartner;
+            assignedTracking = shp.awbNumber;
+            shippingLabelUrl = shp.labelUrl;
+            shippingTrackUrl = shp.trackUrl;
+            enviaShipmentId = shp.shipmentId;
+          } else {
+            const enviaLabel = await EnviaShippingService.generateLabel({
+              order,
+              carrier: order.shippingCarrier || order.trackingCarrier || undefined,
+              service: order.shippingService || undefined,
+            });
+            assignedCarrier = enviaLabel.carrier;
+            assignedTracking = enviaLabel.trackingNumber;
+            shippingLabelUrl = enviaLabel.labelUrl;
+            shippingTrackUrl = enviaLabel.trackUrl;
+            enviaShipmentId = enviaLabel.shipmentId;
+          }
         }
 
         const resolvedTransactionId = verifyResult.transactionId || paymentId || null;
@@ -3153,15 +3767,23 @@ Respond strictly in JSON format matching the schema.`;
           shippingLabelUrl,
           shippingTrackUrl,
           enviaShipmentId,
+          deliveryOtp,
+          deliveryOtpVerified: Boolean(order.deliveryOtpVerified),
           trackingHistory: [
             {
               status: 'Payment Verified',
               date: new Date().toISOString(),
               description: attempt > 1
-                ? `Payment successfully captured on verification attempt ${attempt}. Envia shipment #${assignedTracking} prepared (${assignedCarrier}).`
-                : `Payment successfully captured. Envia shipment #${assignedTracking} prepared (${assignedCarrier}).`,
+                ? `Payment successfully captured on verification attempt ${attempt}. Shipment #${assignedTracking} prepared (${assignedCarrier}). Delivery OTP ready.`
+                : `Payment successfully captured. Shipment #${assignedTracking} prepared (${assignedCarrier}). Delivery OTP ready.`,
               labelUrl: shippingLabelUrl || undefined,
               trackUrl: shippingTrackUrl || undefined,
+              meta: {
+                deliveryOtp,
+                deliveryOtpVerified: Boolean(order.deliveryOtpVerified),
+                subscriptionId: order.subscriptionId || null,
+                courierSelectionStrategy: order.courierSelectionStrategy || 'BALANCED',
+              },
             },
             ...order.trackingHistory
           ]
@@ -3177,12 +3799,24 @@ Respond strictly in JSON format matching the schema.`;
           });
         }
 
+        ShippingAdminStore.recordSystemAudit({
+          entityType: 'PAYMENT',
+          entityId: orderId,
+          action: 'PAYMENT_VERIFIED',
+          actorId: viewer?.sub || order.userId || 'guest',
+          actorRole: viewer?.role || 'customer',
+          ipAddress: getClientIp(req),
+          notes: `Verified ${resolvedGateway} payment for order ${orderId}; shipment ${assignedTracking}`,
+        });
+
         res.json({
           message: 'Payment successfully captured and verified.',
           success: true,
           orderId,
+          orderAccessToken: !order.userId ? signGuestOrderToken(order.id, order.guestEmail) : undefined,
           transactionId: resolvedTransactionId,
           attempt,
+          deliveryOtp,
           trackingNumber: assignedTracking,
           trackingCarrier: assignedCarrier,
           shippingLabelUrl,
@@ -3201,10 +3835,18 @@ Respond strictly in JSON format matching the schema.`;
           orderId,
           gateway: resolvedGateway,
           paymentId: paymentId || null,
-          effectiveRazorpayOrderId: effectiveRazorpayOrderId || null,
-          providedSignature: signature || null,
+          signatureProvided: Boolean(signature),
           code: verifyResult.code || 'VERIFICATION_FAILED',
           reason: failureReason
+        });
+        ShippingAdminStore.recordSystemAudit({
+          entityType: 'PAYMENT',
+          entityId: orderId,
+          action: 'PAYMENT_VERIFY_FAILED',
+          actorId: viewer?.sub || order.userId || 'guest',
+          actorRole: viewer?.role || 'customer',
+          ipAddress: getClientIp(req),
+          notes: `${resolvedGateway} verification failed (${verifyResult.code || 'FAILED'}): ${failureReason}`,
         });
 
         if (shouldDeferRestore) {
@@ -3311,6 +3953,7 @@ Respond strictly in JSON format matching the schema.`;
         retryable: true,
       });
     }
+    });
   });
 
   // Explicit endpoint to report payment failure and restore stock item count
@@ -3327,6 +3970,14 @@ Respond strictly in JSON format matching the schema.`;
     }
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+    const access = canAccessOrder(req, order, { allowSeller: false });
+    if (!access.allowed) {
+      logAccessDenial(req, access.status, `Unauthorized /api/payments/fail on order ${orderId}`, access.viewer);
+      return res.status(access.status).json({ message: 'Forbidden: Order ownership verification failed.' });
+    }
+    if (order.paymentStatus === 'paid') {
+      return res.status(400).json({ message: 'Paid orders cannot be marked as failed.' });
     }
 
     if (order.stockDeducted) {
@@ -3374,7 +4025,14 @@ Respond strictly in JSON format matching the schema.`;
     message: string;
   }> = [];
 
-  const sseClients: Set<express.Response> = new Set();
+  interface SseClientEntry {
+    res: express.Response;
+    viewerId: string | null;
+    viewerRole: string | null;
+    guestOrderIds: Set<string>;
+  }
+
+  const sseClients: Set<SseClientEntry> = new Set();
 
   function broadcastOrderStatusEvent(event: {
     orderId: string;
@@ -3402,55 +4060,106 @@ Respond strictly in JSON format matching the schema.`;
     orderStatusEvents.push(fullEvent);
     if (orderStatusEvents.length > 100) orderStatusEvents.shift();
 
-    // Push to connected SSE clients
+    // Push to authorized SSE clients only (owner, admin, or holder of signed guest order token)
     const payload = `data: ${JSON.stringify(fullEvent)}\n\n`;
-    sseClients.forEach((clientRes) => {
+    sseClients.forEach((client) => {
+      const canSee =
+        client.viewerRole === 'admin' ||
+        (client.viewerId && event.userId && client.viewerId === event.userId) ||
+        client.guestOrderIds.has(event.orderId);
+      if (!canSee) return;
       try {
-        clientRes.write(payload);
-      } catch (err) {
-        sseClients.delete(clientRes);
+        client.res.write(payload);
+      } catch {
+        sseClients.delete(client);
       }
     });
   }
 
-  // SSE Real-time Order Stream Endpoint
+  // SSE Real-time Order Stream Endpoint (scoped to viewer/guest tokens)
   app.get('/api/orders/events-stream', (req, res) => {
+    const { user: viewer, guestOrderIds } = getViewerContext(req);
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
-    sseClients.add(res);
+    const entry: SseClientEntry = {
+      res,
+      viewerId: viewer?.sub || null,
+      viewerRole: viewer?.role || null,
+      guestOrderIds,
+    };
+    sseClients.add(entry);
 
     // Initial ping
     res.write(`data: ${JSON.stringify({ type: 'connected', timestamp: new Date().toISOString() })}\n\n`);
 
     req.on('close', () => {
-      sseClients.delete(res);
+      sseClients.delete(entry);
     });
   });
 
-  // Polling endpoint for order events
+  // Polling endpoint for order events (scoped to viewer/guest tokens)
   app.get('/api/orders/status-events', (req, res) => {
     const { since, userId } = req.query;
     const sinceTime = Number(since) || 0;
-    
+    const { user: viewer, guestOrderIds } = getViewerContext(req);
+
+    if (typeof userId === 'string' && userId && viewer && viewer.role !== 'admin' && userId !== viewer.sub) {
+      logAccessDenial(req, 403, `Attempted status-events read for foreign user ${userId}`, viewer);
+      return res.status(403).json({ message: 'Forbidden: Cannot read status events for another user.' });
+    }
+
     let filtered = orderStatusEvents.filter(e => new Date(e.timestamp).getTime() > sinceTime);
-    if (userId) {
-      filtered = filtered.filter(e => e.userId === userId || e.userId === 'user_customer');
+    if (viewer?.role === 'admin') {
+      if (typeof userId === 'string' && userId) {
+        filtered = filtered.filter(e => e.userId === userId);
+      }
+    } else if (viewer) {
+      filtered = filtered.filter(e => e.userId === viewer.sub || guestOrderIds.has(e.orderId));
+    } else if (guestOrderIds.size > 0) {
+      filtered = filtered.filter(e => guestOrderIds.has(e.orderId));
+    } else {
+      filtered = [];
     }
 
     res.json({ events: filtered, serverTime: Date.now() });
   });
 
-  // Order Endpoints
+  // Order Endpoints (customer isolated + seller masked summary + admin full access)
   app.get('/api/orders', async (req, res) => {
     await DatasheetService.syncOrdersFromPostgreSQLIfNeeded();
     const { userId } = req.query;
-    
+    const reqUserId = typeof userId === 'string' && userId.trim() ? userId.trim() : null;
+    const { user: viewer, guestOrderIds } = getViewerContext(req);
+
+    if (reqUserId && !viewer) {
+      logAccessDenial(req, 401, `Unauthenticated /api/orders query for userId=${reqUserId}`);
+      return res.status(401).json({ message: 'Authentication required to view customer orders.' });
+    }
+
+    if (reqUserId && viewer && viewer.role !== 'admin' && reqUserId !== viewer.sub) {
+      logAccessDenial(req, 403, `Attempted cross-user order list query for userId=${reqUserId}`, viewer);
+      return res.status(403).json({ message: 'Forbidden: Customers can access only their own orders.' });
+    }
+
+    if (!viewer && guestOrderIds.size === 0) {
+      return res.json({ items: [], total: 0, page: 1, limit: 50, totalPages: 1 });
+    }
+
     const filters = (order: Order) => {
-      if (userId && order.userId !== userId) return false;
-      return true;
+      if (viewer?.role === 'admin') {
+        return reqUserId ? order.userId === reqUserId : true;
+      }
+      if (viewer?.role === 'seller') {
+        if (reqUserId) return order.userId === viewer.sub;
+        return order.userId === viewer.sub || doesSellerFulfillOrder(viewer.sub, order);
+      }
+      if (viewer) {
+        return order.userId === viewer.sub || (!order.userId && guestOrderIds.has(order.id));
+      }
+      return !order.userId && guestOrderIds.has(order.id);
     };
 
     const sortFn = (a: Order, b: Order) => {
@@ -3458,19 +4167,37 @@ Respond strictly in JSON format matching the schema.`;
     };
 
     const result = DatasheetService.listRecords('orders', filters, sortFn);
-    res.json(result);
+    const sanitizedItems = result.items.map((o) =>
+      sanitizeOrderForViewer(o, {
+        viewerId: viewer?.sub || null,
+        viewerRole: viewer?.role || null,
+        isGuestOwner: !o.userId && guestOrderIds.has(o.id),
+      })
+    );
+    res.json({ ...result, items: sanitizedItems });
   });
 
   app.get('/api/orders/:id', async (req, res) => {
     await DatasheetService.syncOrdersFromPostgreSQLIfNeeded();
-    const order = DatasheetService.getRecord('orders', req.params.id);
+    const order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
-    res.json(order);
+    const access = canAccessOrder(req, order, { allowSeller: true });
+    if (!access.allowed) {
+      logAccessDenial(req, access.status, `Unauthorized read of order ${order.id}`, access.viewer);
+      return res.status(access.status).json({ message: 'Forbidden: You can access only your own orders.' });
+    }
+    res.json(
+      sanitizeOrderForViewer(order, {
+        viewerId: access.viewer?.sub || null,
+        viewerRole: access.viewer?.role || null,
+        isGuestOwner: access.isGuestOwner,
+      })
+    );
   });
 
-  app.get('/api/payments', async (req, res) => {
+  app.get('/api/payments', requireRole('admin'), async (req, res) => {
     const { orderId, buyerId, sellerId, status } = req.query;
     const items = await DatasheetService.listPaymentsFromPostgreSQL({
       orderId: typeof orderId === 'string' && orderId ? orderId : undefined,
@@ -3482,6 +4209,24 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   app.get('/api/payments/order/:orderId', async (req, res) => {
+    let order = DatasheetService.getRecord('orders', req.params.orderId) as Order | null;
+    if (!order) {
+      await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+      order = DatasheetService.getRecord('orders', req.params.orderId) as Order | null;
+    }
+    if (!order) {
+      const { user } = getViewerContext(req);
+      if (user?.role !== 'admin') {
+        logAccessDenial(req, user ? 403 : 401, `Unauthorized /api/payments/order/${req.params.orderId} lookup`, user);
+        return res.status(user ? 403 : 401).json({ message: 'Forbidden' });
+      }
+      return res.json({ items: [], total: 0 });
+    }
+    const access = canAccessOrder(req, order, { allowSeller: true });
+    if (!access.allowed) {
+      logAccessDenial(req, access.status, `Unauthorized payment lookup for order ${order.id}`, access.viewer);
+      return res.status(access.status).json({ message: 'Forbidden: Order ownership verification failed.' });
+    }
     const items = await DatasheetService.listPaymentsFromPostgreSQL({
       orderId: req.params.orderId,
     });
@@ -3496,6 +4241,11 @@ Respond strictly in JSON format matching the schema.`;
     }
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+    const access = canAccessOrder(req, order, { allowSeller: false });
+    if (!access.allowed) {
+      logAccessDenial(req, access.status, `Unauthorized cancel attempt on order ${order.id}`, access.viewer);
+      return res.status(access.status).json({ message: 'Forbidden: You can cancel only your own orders.' });
     }
 
     if (order.orderStatus === 'shipped' || order.orderStatus === 'delivered') {
@@ -3537,6 +4287,18 @@ Respond strictly in JSON format matching the schema.`;
       });
     }
 
+    ShippingAdminStore.recordSystemAudit({
+      entityType: 'ORDER',
+      entityId: order.id,
+      action: 'ORDER_CANCELLED',
+      actorId: access.viewer?.sub || 'guest_owner',
+      actorRole: access.viewer?.role || 'customer',
+      ipAddress: getClientIp(req),
+      previousValue: { orderStatus: oldStatus },
+      newValue: { orderStatus: 'cancelled', paymentStatus: nextPaymentStatus },
+      notes: `Order ${order.id} cancelled by authorized owner/admin`,
+    });
+
     broadcastOrderStatusEvent({
       orderId: req.params.id,
       userId: order.userId,
@@ -3551,7 +4313,8 @@ Respond strictly in JSON format matching the schema.`;
     res.json({ message: 'Order cancelled successfully', success: true });
   });
 
-  app.put('/api/orders/:id/status', async (req, res) => {
+  app.put('/api/orders/:id/status', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!;
     const { status, description, trackingCarrier, trackingNumber } = req.body;
     let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
     if (!order) {
@@ -3562,12 +4325,16 @@ Respond strictly in JSON format matching the schema.`;
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
+    if (actor.role === 'seller' && !doesSellerFulfillOrder(actor.sub, order)) {
+      logAccessDenial(req, 403, `Seller ${actor.sub} attempted status update on foreign order ${order.id}`, actor);
+      return res.status(403).json({ message: 'Forbidden: Sellers can update only orders containing their products.' });
+    }
 
     const oldStatus = order.orderStatus;
 
     const trackingHistory = [
       { 
-        status: status.toUpperCase(), 
+        status: String(status || '').toUpperCase(), 
         date: new Date().toISOString(), 
         description: description || `Order status updated to ${status}.` 
       },
@@ -3579,7 +4346,7 @@ Respond strictly in JSON format matching the schema.`;
       trackingCarrier: trackingCarrier !== undefined ? trackingCarrier : order.trackingCarrier,
       trackingNumber: trackingNumber !== undefined ? trackingNumber : order.trackingNumber,
       trackingHistory
-    });
+    }) as Order | null;
 
     const statusWriteResult = DatasheetService.getLastWriteStatus();
     const statusDbMeta = getActiveDatabaseInfo();
@@ -3589,6 +4356,18 @@ Respond strictly in JSON format matching the schema.`;
       });
     }
 
+    ShippingAdminStore.recordSystemAudit({
+      entityType: 'ORDER',
+      entityId: order.id,
+      action: 'ORDER_STATUS_OVERRIDE',
+      actorId: actor.sub,
+      actorRole: actor.role,
+      ipAddress: getClientIp(req),
+      previousValue: { orderStatus: oldStatus },
+      newValue: { orderStatus: status },
+      notes: `Order status changed from ${oldStatus} to ${status}`,
+    });
+
     broadcastOrderStatusEvent({
       orderId: req.params.id,
       userId: order.userId,
@@ -3597,30 +4376,19 @@ Respond strictly in JSON format matching the schema.`;
       carrier: trackingCarrier || order.trackingCarrier,
       trackingNumber: trackingNumber || order.trackingNumber,
       totalAmount: order.totalAmount,
-      message: `Order #${order.id.slice(-6).toUpperCase()} updated to ${status.toUpperCase()}.`
+      message: `Order #${order.id.slice(-6).toUpperCase()} updated to ${String(status || '').toUpperCase()}.`
     });
 
-    res.json(updated);
+    res.json(
+      updated
+        ? sanitizeOrderForViewer(updated, { viewerId: actor.sub, viewerRole: actor.role })
+        : updated
+    );
   });
 
-  // Simulation endpoint for testing live order status progression (Seller & Admin only)
-  app.post('/api/orders/:id/simulate-next-status', async (req, res) => {
-    const headerRole = typeof req.headers['x-user-role'] === 'string' ? req.headers['x-user-role'].trim().toLowerCase() : '';
-    const bodyRole = typeof req.body?.actorRole === 'string' ? req.body.actorRole.trim().toLowerCase() : '';
-    const actorId = typeof req.body?.actorId === 'string'
-      ? req.body.actorId.trim()
-      : (typeof req.headers['x-user-id'] === 'string' ? req.headers['x-user-id'].trim() : '');
-    let resolvedRole = bodyRole || headerRole;
-    if (!resolvedRole && actorId) {
-      await DatasheetService.syncUsersFromPostgreSQLIfNeeded();
-      const actor = DatasheetService.getRecord('users', actorId) as User | null;
-      resolvedRole = actor?.role ? String(actor.role).toLowerCase() : '';
-    }
-    if (resolvedRole !== 'seller' && resolvedRole !== 'admin') {
-      return res.status(403).json({
-        message: 'Forbidden: Simulate status update is restricted to Seller and Admin accounts.',
-      });
-    }
+  // Simulation endpoint for testing live order status progression (Verified Seller & Admin session only)
+  app.post('/api/orders/:id/simulate-next-status', requireRole('seller', 'admin'), async (req: AuthedRequest, res) => {
+    const actor = req.authUser!;
 
     let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
     if (!order) {
@@ -3629,6 +4397,10 @@ Respond strictly in JSON format matching the schema.`;
     }
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+    if (actor.role === 'seller' && !doesSellerFulfillOrder(actor.sub, order)) {
+      logAccessDenial(req, 403, `Seller ${actor.sub} attempted status simulation on foreign order ${order.id}`, actor);
+      return res.status(403).json({ message: 'Forbidden: Sellers can advance only orders containing their products.' });
     }
 
     const oldStatus = order.orderStatus;
@@ -3651,6 +4423,18 @@ Respond strictly in JSON format matching the schema.`;
     const updated = await DatasheetService.updateRecordAsync('orders', req.params.id, {
       orderStatus: newStatus,
       trackingHistory
+    }) as Order | null;
+
+    ShippingAdminStore.recordSystemAudit({
+      entityType: 'ORDER',
+      entityId: order.id,
+      action: 'ORDER_STATUS_SIMULATED',
+      actorId: actor.sub,
+      actorRole: actor.role,
+      ipAddress: getClientIp(req),
+      previousValue: { orderStatus: oldStatus },
+      newValue: { orderStatus: newStatus },
+      notes: `Simulated order progression ${oldStatus} -> ${newStatus}`,
     });
 
     broadcastOrderStatusEvent({
@@ -3664,7 +4448,576 @@ Respond strictly in JSON format matching the schema.`;
       message: `[Live Backend Event] Order #${order.id.slice(-6).toUpperCase()} status changed from ${oldStatus} to ${newStatus.toUpperCase()}!`
     });
 
-    res.json({ success: true, oldStatus, newStatus, order: updated });
+    res.json({
+      success: true,
+      oldStatus,
+      newStatus,
+      order: updated ? sanitizeOrderForViewer(updated, { viewerId: actor.sub, viewerRole: actor.role }) : updated,
+    });
+  });
+
+  // Live Delivery Map Tracking Telemetry (#14) — Protected against foreign customer access & PII leaks
+  app.get('/api/orders/:id/tracking-map', async (req, res) => {
+    let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    if (!order) {
+      await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+      order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    }
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    const access = canAccessOrder(req, order, { allowSeller: true });
+    if (!access.allowed) {
+      logAccessDenial(req, access.status, `Unauthorized tracking-map access for order ${order.id}`, access.viewer);
+      return res.status(access.status).json({ success: false, message: 'Forbidden: Order ownership verification failed.' });
+    }
+    const route = ShippingAdminStore.buildOrderTrackingRoute(order);
+    const sanitized = sanitizeOrderForViewer(order, {
+      viewerId: access.viewer?.sub || null,
+      viewerRole: access.viewer?.role || null,
+      isGuestOwner: access.isGuestOwner,
+    });
+    return res.json({
+      success: true,
+      route,
+      deliveryOtpVerified: Boolean(sanitized.deliveryOtpVerified),
+      reversePickup: sanitized.reversePickup || null,
+      trackingHistory: sanitized.trackingHistory || [],
+    });
+  });
+
+  // Delivery OTP Verification Endpoint (#16) — Ownership / Seller / Admin Guarded + Audited
+  app.post('/api/orders/:id/verify-delivery-otp', async (req, res) => {
+    const otpInput = String(req.body?.otp || '').trim();
+    if (!/^\d{6}$/.test(otpInput)) {
+      return res.status(400).json({ success: false, message: 'Enter a valid 6-digit numeric delivery OTP.' });
+    }
+
+    let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    if (!order) {
+      await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+      order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+    }
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    const access = canAccessOrder(req, order, { allowSeller: true });
+    if (!access.allowed) {
+      logAccessDenial(req, access.status, `Unauthorized delivery OTP attempt for order ${order.id}`, access.viewer);
+      return res.status(access.status).json({ success: false, message: 'Forbidden: Order ownership verification failed.' });
+    }
+    if (order.orderStatus === 'cancelled') {
+      return res.status(400).json({ success: false, message: 'Cancelled orders cannot be delivered.' });
+    }
+
+    const shipmentCheck = ShippingAdminStore.verifyDeliveryOtp(order.id, otpInput);
+    const expectedOtp = order.deliveryOtp || shipmentCheck.shipment?.deliveryOtp;
+    if (!expectedOtp || expectedOtp !== otpInput) {
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'ORDER_OTP',
+        entityId: order.id,
+        action: 'OTP_VERIFICATION_FAILED',
+        actorId: access.viewer?.sub || 'guest_owner',
+        actorRole: access.viewer?.role || 'customer',
+        ipAddress: getClientIp(req),
+        notes: `Incorrect 6-digit delivery OTP submitted for order ${order.id}`,
+      });
+      return res.status(400).json({ success: false, message: 'Incorrect delivery OTP code. Please verify with customer.' });
+    }
+
+    const now = new Date().toISOString();
+    const oldStatus = order.orderStatus;
+    const updatedOrder = await DatasheetService.updateRecordAsync('orders', order.id, {
+      orderStatus: 'delivered',
+      deliveryOtpVerified: true,
+      deliveryOtpVerifiedAt: now,
+      trackingHistory: [
+        {
+          status: 'Delivery Verified (OTP)',
+          date: now,
+          description: `Package handoff confirmed using 6-digit buyer Delivery OTP.`,
+          meta: { deliveryOtpVerified: true, deliveryOtpVerifiedAt: now },
+        },
+        ...(order.trackingHistory || []),
+      ],
+    }) as Order | null;
+
+    ShippingAdminStore.recordSystemAudit({
+      entityType: 'ORDER_OTP',
+      entityId: order.id,
+      action: 'OTP_VERIFIED',
+      actorId: access.viewer?.sub || 'guest_owner',
+      actorRole: access.viewer?.role || 'customer',
+      ipAddress: getClientIp(req),
+      previousValue: { orderStatus: oldStatus, deliveryOtpVerified: false },
+      newValue: { orderStatus: 'delivered', deliveryOtpVerified: true },
+      notes: `Delivery OTP confirmed for order ${order.id}`,
+    });
+
+    broadcastOrderStatusEvent({
+      orderId: order.id,
+      userId: order.userId || 'guest',
+      oldStatus,
+      newStatus: 'delivered',
+      carrier: order.trackingCarrier || order.shippingCarrier,
+      trackingNumber: order.trackingNumber || undefined,
+      totalAmount: order.totalAmount,
+      message: `Order #${order.id.slice(-6).toUpperCase()} Delivery OTP verified — Marked DELIVERED!`,
+    });
+
+    return res.json({
+      success: true,
+      verifiedAt: now,
+      order: updatedOrder
+        ? sanitizeOrderForViewer(updatedOrder, {
+            viewerId: access.viewer?.sub || null,
+            viewerRole: access.viewer?.role || null,
+            isGuestOwner: access.isGuestOwner,
+          })
+        : updatedOrder,
+    });
+  });
+
+  // Validated Return Proof Image Upload Endpoint (Magic Bytes, Size <= 5MB, JPEG/PNG/WebP Only, Max 4)
+  app.post('/api/orders/:id/return-images', async (req, res) => {
+    try {
+      let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+      if (!order) {
+        await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+        order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+      }
+      if (!order) {
+        return res.status(404).json({ success: false, message: 'Order not found' });
+      }
+      const access = canAccessOrder(req, order, { allowSeller: false });
+      if (!access.allowed) {
+        logAccessDenial(req, access.status, `Unauthorized return image upload for order ${order.id}`, access.viewer);
+        return res.status(access.status).json({ success: false, message: 'Forbidden: Only the order owner can upload return images.' });
+      }
+      if (order.orderStatus !== 'delivered' && order.orderStatus !== 'returned') {
+        return res.status(400).json({
+          success: false,
+          message: 'Return images can only be uploaded for delivered orders.',
+        });
+      }
+
+      const incoming = Array.isArray(req.body?.images) ? req.body.images : [];
+      if (incoming.length === 0) {
+        return res.status(400).json({ success: false, message: 'Provide at least one JPG, PNG, or WebP return proof photo.' });
+      }
+      if (incoming.length > 4) {
+        return res.status(400).json({ success: false, message: 'Maximum 4 return proof photos allowed per order.' });
+      }
+
+      const uploadedUrls: string[] = [];
+      for (let i = 0; i < incoming.length; i++) {
+        const item = incoming[i] || {};
+        const check = validateReturnImagePayload({
+          fileName: item.fileName,
+          mimeType: item.mimeType,
+          dataUrlOrBase64: item.data || item.dataUrl,
+        });
+        if (!check.ok || !check.buffer || !check.contentType || !check.safeFileName) {
+          ShippingAdminStore.recordSystemAudit({
+            entityType: 'RETURN_MEDIA',
+            entityId: order.id,
+            action: 'RETURN_IMAGE_REJECTED',
+            actorId: access.viewer?.sub || 'guest_owner',
+            actorRole: access.viewer?.role || 'customer',
+            ipAddress: getClientIp(req),
+            notes: `Rejected invalid return upload (${item.fileName || `photo_${i + 1}`}): ${check.error}`,
+          });
+          return res.status(400).json({ success: false, message: check.error || 'Invalid return image upload.' });
+        }
+
+        const stored = await uploadToS3({
+          fileName: check.safeFileName,
+          fileBuffer: check.buffer,
+          fileType: check.contentType,
+          productId: `returns_${order.id}`,
+        });
+        uploadedUrls.push(stored.mediaUrl);
+      }
+
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'RETURN_MEDIA',
+        entityId: order.id,
+        action: 'RETURN_IMAGES_UPLOADED',
+        actorId: access.viewer?.sub || 'guest_owner',
+        actorRole: access.viewer?.role || 'customer',
+        ipAddress: getClientIp(req),
+        newValue: { count: uploadedUrls.length },
+        notes: `Uploaded ${uploadedUrls.length} validated return proof photo(s) for order ${order.id}`,
+      });
+
+      return res.json({ success: true, images: uploadedUrls });
+    } catch (e: any) {
+      return res.status(500).json({ success: false, message: e?.message || 'Return image validation/upload failed.' });
+    }
+  });
+
+  // Automatic Return Pickup Scheduling Endpoint (#17)
+  app.post('/api/orders/:id/auto-return-pickup', async (req, res) => {
+    try {
+      let order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+      if (!order) {
+        await DatasheetService.syncOrdersFromPostgreSQLIfNeeded(0, true);
+        order = DatasheetService.getRecord('orders', req.params.id) as Order | null;
+      }
+      if (!order) {
+        return res.status(404).json({ success: false, message: 'Order not found' });
+      }
+      const access = canAccessOrder(req, order, { allowSeller: false });
+      if (!access.allowed) {
+        logAccessDenial(req, access.status, `Unauthorized auto-return-pickup on order ${order.id}`, access.viewer);
+        return res.status(access.status).json({ success: false, message: 'Forbidden: Only the order owner can schedule return pickup.' });
+      }
+      if (order.orderStatus !== 'delivered') {
+        return res.status(400).json({
+          success: false,
+          message: 'Automatic return pickup can only be scheduled once the order is delivered.',
+        });
+      }
+      if (order.reversePickup) {
+        return res.json({ success: true, reversePickup: order.reversePickup, order, alreadyScheduled: true });
+      }
+
+      const pickupPincode = String(req.body?.pickupPincode || order.shippingAddress?.postalCode || '110001').trim();
+      const reason = String(req.body?.reason || 'Size / Fit or Damaged Item Return').trim();
+      const pickupSlot = String(req.body?.pickupSlot || 'Tomorrow 10:00 AM – 1:00 PM').trim();
+
+      const rawImages = Array.isArray(req.body?.returnImages) ? req.body.returnImages : [];
+      const sanitizedReturnImages = rawImages
+        .filter((u: unknown): u is string => typeof u === 'string')
+        .map((u: string) => u.trim())
+        .filter(
+          (u: string) =>
+            /^\/api\/media\/file\/[a-zA-Z0-9._-]+$/.test(u) ||
+            /^https:\/\/[a-z0-9.-]+\.s3\.[a-z0-9-]+\.amazonaws\.com\/products\/returns_[a-zA-Z0-9_-]+\//.test(u)
+        )
+        .slice(0, 4);
+
+      const { reversePickup } = ShippingAdminStore.autoScheduleReversePickup({
+        orderId: order.id,
+        pickupPincode,
+        courierCode: order.trackingCarrier || order.shippingCarrier,
+        reason,
+        pickupSlot,
+        returnImages: sanitizedReturnImages,
+      });
+
+      const oldStatus = order.orderStatus;
+      const updatedOrder = await DatasheetService.updateRecordAsync('orders', order.id, {
+        orderStatus: 'returned',
+        reversePickup,
+        trackingHistory: [
+          {
+            status: 'Return Pickup Scheduled',
+            date: reversePickup.scheduledAt,
+            description: `Auto return pickup scheduled via ${reversePickup.courierCode} (${reversePickup.reverseAwb}) for ${pickupSlot}. Reason: ${reason}`,
+            meta: { reversePickup },
+          },
+          ...(order.trackingHistory || []),
+        ],
+      }) as Order | null;
+
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'REVERSE_PICKUP',
+        entityId: order.id,
+        action: 'AUTO_RETURN_SCHEDULED',
+        actorId: access.viewer?.sub || 'guest_owner',
+        actorRole: access.viewer?.role || 'customer',
+        ipAddress: getClientIp(req),
+        newValue: { reverseAwb: reversePickup.reverseAwb, courierCode: reversePickup.courierCode, imageCount: sanitizedReturnImages.length },
+        notes: `Scheduled reverse pickup ${reversePickup.reverseAwb} for order ${order.id}`,
+      });
+
+      broadcastOrderStatusEvent({
+        orderId: order.id,
+        userId: order.userId || 'guest',
+        oldStatus,
+        newStatus: 'returned',
+        carrier: reversePickup.courierCode,
+        trackingNumber: reversePickup.reverseAwb,
+        totalAmount: order.totalAmount,
+        message: `Auto Return Pickup #${reversePickup.reverseAwb} scheduled (${pickupSlot})!`,
+      });
+
+      return res.json({
+        success: true,
+        reversePickup,
+        order: updatedOrder
+          ? sanitizeOrderForViewer(updatedOrder, {
+              viewerId: access.viewer?.sub || null,
+              viewerRole: access.viewer?.role || null,
+              isGuestOwner: access.isGuestOwner,
+            })
+          : updatedOrder,
+      });
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Unable to schedule automatic return pickup.' });
+    }
+  });
+
+  // Subscription Orders Helper & Endpoints (#11)
+  const computeNextRunAt = (frequency: SubscriptionFrequency, from = new Date()): string => {
+    const next = new Date(from.getTime());
+    if (frequency === 'weekly') next.setDate(next.getDate() + 7);
+    else if (frequency === 'biweekly') next.setDate(next.getDate() + 14);
+    else if (frequency === 'quarterly') next.setDate(next.getDate() + 90);
+    else next.setDate(next.getDate() + 30);
+    return next.toISOString();
+  };
+
+  const executeSubscriptionRenewal = async (sub: SubscriptionOrder) => {
+    if (subscriptionRenewalLocks.has(sub.id)) {
+      throw new Error('Subscription renewal already in progress.');
+    }
+    if (sub.lastRunAt && Date.now() - new Date(sub.lastRunAt).getTime() < 10_000) {
+      throw new Error('Duplicate subscription renewal ignored within cooldown window.');
+    }
+    subscriptionRenewalLocks.add(sub.id);
+    try {
+      await DatasheetService.syncProductsFromPostgreSQLIfNeeded();
+      for (const item of sub.items) {
+        const prod = DatasheetService.getRecord('products', item.productId) as Product | null;
+        if (prod && prod.stock >= item.quantity) {
+          await DatasheetService.updateRecordAsync('products', prod.id, { stock: prod.stock - item.quantity });
+          broadcastCatalogUpdate('stock-updated', prod.id);
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const deliveryOtp = generateSixDigitOtp();
+      const deliveryPin = String(sub.shippingAddress?.postalCode || '110001').trim();
+      const renewalOrder = await DatasheetService.createRecordAsync('orders', {
+        userId: sub.userId,
+        guestEmail: sub.guestEmail,
+        currency: sub.currency || 'USD',
+        items: sub.items,
+        shippingAddress: sub.shippingAddress,
+        billingAddress: sub.billingAddress,
+        paymentMethod: `${sub.paymentMethod} (Auto-Renew)`,
+        paymentStatus: 'paid',
+        orderStatus: 'processing',
+        couponApplied: `SUB-${sub.discountPercent}OFF`,
+        discountAmount: Number(((sub.totalAmount * (sub.discountPercent / 100))).toFixed(2)),
+        taxAmount: 0,
+        shippingCost: 0,
+        shippingCarrier: sub.shippingCarrier || 'SHIPROCKET',
+        shippingService: sub.shippingService || 'STANDARD',
+        totalAmount: sub.totalAmount,
+        stockDeducted: true,
+        deliveryOtp,
+        deliveryOtpVerified: false,
+        subscriptionId: sub.id,
+        courierSelectionStrategy: sub.selectionStrategy || 'BALANCED',
+        trackingNumber: null,
+        trackingCarrier: sub.shippingCarrier || 'SHIPROCKET',
+        trackingHistory: [
+          {
+            status: 'Subscription Auto-Renewed',
+            date: nowIso,
+            description: `Recurring ${sub.frequency} subscription order dispatched (${sub.discountPercent}% subscriber discount applied).`,
+            meta: {
+              deliveryOtpVerified: false,
+              subscriptionId: sub.id,
+              courierSelectionStrategy: sub.selectionStrategy || 'BALANCED',
+            },
+          },
+        ],
+      }) as Order;
+
+      const shp = ShippingAdminStore.createIdempotentShipment({
+        orderId: renewalOrder.id,
+        deliveryPincode: /^[1-9][0-9]{5}$/.test(deliveryPin) ? deliveryPin : '110001',
+        courierCode: sub.shippingCarrier || 'SHIPROCKET',
+        serviceType: sub.shippingService || 'STANDARD',
+        deliveryOtp,
+        idempotencyKey: `${renewalOrder.id}:sub`,
+      });
+
+      const finalizedOrder = await DatasheetService.updateRecordAsync('orders', renewalOrder.id, {
+        trackingNumber: shp.awbNumber,
+        trackingCarrier: shp.courierPartner,
+        shippingLabelUrl: shp.labelUrl,
+        shippingTrackUrl: shp.trackUrl,
+        enviaShipmentId: shp.shipmentId,
+      }) as Order;
+
+      const nextRunAt = computeNextRunAt(sub.frequency, new Date());
+      const updatedSub = await DatasheetService.updateRecordAsync('subscriptions', sub.id, {
+        lastRunAt: nowIso,
+        lastOrderId: renewalOrder.id,
+        nextRunAt,
+        runCount: (sub.runCount || 0) + 1,
+        updatedAt: nowIso,
+      }) as SubscriptionOrder;
+
+      ShippingAdminStore.recordSystemAudit({
+        entityType: 'SUBSCRIPTION',
+        entityId: sub.id,
+        action: 'SUBSCRIPTION_RENEWED',
+        actorId: sub.userId || 'system_scheduler',
+        actorRole: 'system',
+        newValue: { orderId: renewalOrder.id, awb: shp.awbNumber, runCount: updatedSub.runCount },
+        notes: `Processed recurring subscription ${sub.id} -> order ${renewalOrder.id}`,
+      });
+
+      broadcastOrderStatusEvent({
+        orderId: renewalOrder.id,
+        userId: sub.userId || 'guest',
+        oldStatus: 'scheduled',
+        newStatus: 'processing',
+        carrier: shp.courierPartner,
+        trackingNumber: shp.awbNumber,
+        totalAmount: sub.totalAmount,
+        message: `Recurring subscription order #${renewalOrder.id.slice(-6).toUpperCase()} placed (${shp.awbNumber})!`,
+      });
+
+      const orderAccessToken = !renewalOrder.userId ? signGuestOrderToken(renewalOrder.id, renewalOrder.guestEmail) : undefined;
+      return { order: finalizedOrder || renewalOrder, subscription: updatedSub, orderAccessToken };
+    } finally {
+      subscriptionRenewalLocks.delete(sub.id);
+    }
+  };
+
+  app.get('/api/subscriptions', (req, res) => {
+    const reqUserId = typeof req.query.userId === 'string' && req.query.userId.trim() ? req.query.userId.trim() : null;
+    const { user: viewer, guestOrderIds } = getViewerContext(req);
+    if (reqUserId && !viewer) {
+      logAccessDenial(req, 401, `Unauthenticated subscription query for userId=${reqUserId}`);
+      return res.status(401).json({ success: false, message: 'Authentication required to view subscriptions.' });
+    }
+    if (reqUserId && viewer && viewer.role !== 'admin' && reqUserId !== viewer.sub) {
+      logAccessDenial(req, 403, `Forbidden subscription query for userId=${reqUserId}`, viewer);
+      return res.status(403).json({ success: false, message: 'Forbidden: Customers can access only their own subscriptions.' });
+    }
+    if (!viewer && guestOrderIds.size === 0) {
+      return res.json({ items: [], total: 0 });
+    }
+    const { items } = DatasheetService.listRecords(
+      'subscriptions',
+      (s: SubscriptionOrder) => {
+        if (viewer?.role === 'admin') return reqUserId ? s.userId === reqUserId : true;
+        if (viewer) return s.userId === viewer.sub || Boolean(s.lastOrderId && guestOrderIds.has(s.lastOrderId));
+        return Boolean(s.lastOrderId && guestOrderIds.has(s.lastOrderId));
+      },
+      (a: SubscriptionOrder, b: SubscriptionOrder) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    return res.json({ items, total: items.length });
+  });
+
+  app.post('/api/subscriptions', async (req, res) => {
+    try {
+      const { user: viewer, guestOrderIds } = getViewerContext(req);
+      const body = req.body || {};
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (items.length === 0) {
+        return res.status(400).json({ success: false, message: 'Subscription requires at least one product item.' });
+      }
+      if (!viewer && (!body.initialOrderId || !guestOrderIds.has(String(body.initialOrderId)))) {
+        logAccessDenial(req, 401, 'Unauthenticated subscription create without verified order token');
+        return res.status(401).json({ success: false, message: 'Sign in to create a recurring subscription.' });
+      }
+      const frequency: SubscriptionFrequency =
+        body.frequency === 'weekly' || body.frequency === 'biweekly' || body.frequency === 'quarterly'
+          ? body.frequency
+          : 'monthly';
+      const nowIso = new Date().toISOString();
+      const created = await DatasheetService.createRecordAsync('subscriptions', {
+        userId: viewer ? viewer.sub : null,
+        guestEmail: body.guestEmail,
+        items,
+        frequency,
+        status: 'active',
+        discountPercent: Number(body.discountPercent) || 5,
+        shippingAddress: body.shippingAddress || {},
+        billingAddress: body.billingAddress || body.shippingAddress || {},
+        paymentMethod: body.paymentMethod || 'Auto-Debit Mandate',
+        shippingCarrier: body.shippingCarrier || 'SHIPROCKET',
+        shippingService: body.shippingService || 'STANDARD',
+        selectionStrategy: body.selectionStrategy || 'BALANCED',
+        totalAmount: Number(body.totalAmount) || 0,
+        currency: body.currency || 'USD',
+        nextRunAt: computeNextRunAt(frequency, new Date()),
+        lastRunAt: body.initialOrderId ? nowIso : null,
+        lastOrderId: body.initialOrderId || null,
+        runCount: body.initialOrderId ? 1 : 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }) as SubscriptionOrder;
+      return res.status(201).json({ success: true, subscription: created });
+    } catch (e: any) {
+      return res.status(400).json({ success: false, message: e?.message || 'Failed to create subscription' });
+    }
+  });
+
+  app.patch('/api/subscriptions/:id', async (req, res) => {
+    const existing = DatasheetService.getRecord('subscriptions', req.params.id) as SubscriptionOrder | null;
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Subscription not found' });
+    }
+    const { user: viewer, guestOrderIds } = getViewerContext(req);
+    const isAllowed =
+      viewer?.role === 'admin' ||
+      (viewer && existing.userId === viewer.sub) ||
+      Boolean(existing.lastOrderId && guestOrderIds.has(existing.lastOrderId));
+    if (!isAllowed) {
+      logAccessDenial(req, viewer ? 403 : 401, `Unauthorized subscription update for ${existing.id}`, viewer);
+      return res.status(viewer ? 403 : 401).json({ success: false, message: 'Forbidden: Subscription ownership verification failed.' });
+    }
+    const body = req.body || {};
+    const nextFreq: SubscriptionFrequency =
+      body.frequency === 'weekly' || body.frequency === 'biweekly' || body.frequency === 'monthly' || body.frequency === 'quarterly'
+        ? body.frequency
+        : existing.frequency;
+    const nextStatus =
+      body.status === 'active' || body.status === 'paused' || body.status === 'cancelled'
+        ? body.status
+        : existing.status;
+
+    let nextRunAt = existing.nextRunAt;
+    if (body.skipNext) {
+      nextRunAt = computeNextRunAt(nextFreq, new Date(existing.nextRunAt || Date.now()));
+    } else if (body.frequency && body.frequency !== existing.frequency) {
+      nextRunAt = computeNextRunAt(nextFreq, new Date());
+    }
+
+    const updated = await DatasheetService.updateRecordAsync('subscriptions', req.params.id, {
+      status: nextStatus,
+      frequency: nextFreq,
+      nextRunAt,
+      updatedAt: new Date().toISOString(),
+    });
+    return res.json({ success: true, subscription: updated });
+  });
+
+  app.post('/api/subscriptions/:id/run-now', async (req, res) => {
+    const existing = DatasheetService.getRecord('subscriptions', req.params.id) as SubscriptionOrder | null;
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Subscription not found' });
+    }
+    const { user: viewer, guestOrderIds } = getViewerContext(req);
+    const isAllowed =
+      viewer?.role === 'admin' ||
+      (viewer && existing.userId === viewer.sub) ||
+      Boolean(existing.lastOrderId && guestOrderIds.has(existing.lastOrderId));
+    if (!isAllowed) {
+      logAccessDenial(req, viewer ? 403 : 401, `Unauthorized subscription renewal trigger for ${existing.id}`, viewer);
+      return res.status(viewer ? 403 : 401).json({ success: false, message: 'Forbidden: Subscription ownership verification failed.' });
+    }
+    if (existing.status === 'cancelled') {
+      return res.status(400).json({ success: false, message: 'Cancelled subscription cannot be renewed.' });
+    }
+    try {
+      const result = await executeSubscriptionRenewal(existing);
+      return res.json({ success: true, ...result });
+    } catch (e: any) {
+      const msg = e?.message || 'Subscription renewal execution failed';
+      const status = /already in progress|cooldown/i.test(msg) ? 409 : 500;
+      return res.status(status).json({ success: false, message: msg });
+    }
   });
 
   // Reviews Endpoints
@@ -3674,18 +5027,21 @@ Respond strictly in JSON format matching the schema.`;
   });
 
   app.post('/api/reviews', async (req, res) => {
+    const { user: viewer } = getViewerContext(req);
     const { productId, userId, userName, rating, title, comment } = req.body;
+    const effectiveUserId = viewer ? viewer.sub : (userId || 'guest');
+    const effectiveUserName = viewer ? (userName || viewer.name) : (userName || 'Guest Shopper');
 
     // Detect verified purchase by checking customer orders
-    const { items: customerOrders } = DatasheetService.listRecords('orders', (o) => o.userId === userId && o.paymentStatus === 'paid');
+    const { items: customerOrders } = DatasheetService.listRecords('orders', (o) => o.userId === effectiveUserId && o.paymentStatus === 'paid');
     const verifiedPurchase = customerOrders.some(order => 
       order.items.some(item => item.productId === productId)
     );
 
     const newReview = DatasheetService.createRecord('reviews', {
       productId,
-      userId,
-      userName,
+      userId: effectiveUserId,
+      userName: effectiveUserName,
       rating: parseFloat(rating),
       title,
       comment,
@@ -3717,8 +5073,8 @@ Respond strictly in JSON format matching the schema.`;
     res.json(updated);
   });
 
-  // Admin Analytics Summary
-  app.get('/api/admin/analytics', async (req, res) => {
+  // Admin Analytics Summary (Admin RBAC Only, PII Redacted in summary)
+  app.get('/api/admin/analytics', requireRole('admin'), async (req, res) => {
     await Promise.all([
       DatasheetService.syncOrdersFromPostgreSQLIfNeeded(),
       DatasheetService.syncUsersFromPostgreSQLIfNeeded(),
@@ -6340,7 +7696,26 @@ Write ONLY the final prompt in 2-3 cinematic sentences (around 40-70 words). Do 
     }
   }, 25000);
 
-    httpServer.on('close', () => clearInterval(wsHeartbeatInterval));
+    // Background Subscription Auto-Renewal Scheduler (checks every 60s)
+    const subscriptionSchedulerInterval = setInterval(async () => {
+      try {
+        const nowMs = Date.now();
+        const { items: dueSubs } = DatasheetService.listRecords(
+          'subscriptions',
+          (s: SubscriptionOrder) => s.status === 'active' && new Date(s.nextRunAt).getTime() <= nowMs
+        );
+        for (const sub of dueSubs) {
+          await executeSubscriptionRenewal(sub).catch((err) => {
+            console.warn('[SubscriptionScheduler] Renewal skipped:', err?.message || err);
+          });
+        }
+      } catch {}
+    }, 60_000);
+
+    httpServer.on('close', () => {
+      clearInterval(wsHeartbeatInterval);
+      clearInterval(subscriptionSchedulerInterval);
+    });
   };
 
   return { app, PORT, attachWebSockets };

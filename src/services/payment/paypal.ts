@@ -39,7 +39,7 @@ export class PaypalGateway implements PaymentGateway {
         orderId: details.orderId,
         paymentId: details.paymentId || null,
         gatewayOrderId: details.gatewayOrderId || null,
-        providedSignature: details.signature || null,
+        signatureProvided: Boolean(details.signature),
         secretConfigured: Boolean(paypalConfig.clientSecret),
       });
       return {
