@@ -31,8 +31,9 @@ import { ToastContainer } from './components/ToastContainer';
 import { OmniVideoModal } from './components/OmniVideoModal';
 import { DynamicMetaTagManager } from './components/DynamicMetaTagManager';
 import { LegalSupportPages } from './components/LegalSupportPages';
+import { VoiceAssistantModal } from './components/VoiceAssistantModal';
 import { VIEW_TO_PATH, PolicyView } from './context/AppContext';
-import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldCheck, CreditCard, Lock, Heart, ShoppingCart, Tag, RefreshCw } from 'lucide-react';
+import { SlidersHorizontal, Grid, RotateCcw, AlertCircle, ShoppingBag, ShieldCheck, CreditCard, Lock, Heart, ShoppingCart, Tag, RefreshCw, Mic, Sparkles } from 'lucide-react';
 
 export default function App() {
   const {
@@ -54,6 +55,7 @@ export default function App() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartPanelTab, setCartPanelTab] = useState<'cart' | 'wishlist'>('cart');
   const [isVeoModalOpen, setIsVeoModalOpen] = useState(false);
+  const [isVoiceAssistantOpen, setIsVoiceAssistantOpen] = useState(false);
   const [veoModalPrompt, setVeoModalPrompt] = useState('');
   const [veoModalAspectRatio, setVeoModalAspectRatio] = useState<'16:9' | '9:16'>('16:9');
   const [veoModalImage, setVeoModalImage] = useState<string>('');
@@ -661,6 +663,37 @@ export default function App() {
         initialAspectRatio={veoModalAspectRatio}
         initialImageUrl={veoModalImage}
       />
+
+      {/* Global Voice AI Shopping Assistant Modal */}
+      <VoiceAssistantModal
+        isOpen={isVoiceAssistantOpen}
+        onClose={() => setIsVoiceAssistantOpen(false)}
+      />
+
+      {/* Floating Voice AI Concierge Trigger Button */}
+      <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end gap-2">
+        <button
+          type="button"
+          onClick={() => setIsVoiceAssistantOpen(true)}
+          className="group relative flex items-center gap-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-4 py-3.5 rounded-2xl shadow-2xl hover:shadow-emerald-500/40 transition-all duration-300 hover:scale-105 cursor-pointer border border-emerald-400/30"
+          title="Open Voice Shopping AI"
+        >
+          <span className="absolute -top-1 -right-1 flex h-3 w-3">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-400"></span>
+          </span>
+          <div className="w-7 h-7 rounded-xl bg-white/20 flex items-center justify-center text-white">
+            <Mic className="h-4 w-4 animate-pulse" />
+          </div>
+          <div className="text-left hidden sm:block">
+            <div className="text-[10px] uppercase font-mono tracking-wider text-emerald-200 font-bold flex items-center gap-1">
+              <Sparkles className="h-3 w-3" />
+              Voice AI Agent
+            </div>
+            <div className="text-xs font-bold">Search &amp; Buy</div>
+          </div>
+        </button>
+      </div>
 
       {/* Global Real-time Feedback Toast Overlay */}
       <ToastContainer />

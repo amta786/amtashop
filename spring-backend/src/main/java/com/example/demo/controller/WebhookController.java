@@ -113,7 +113,8 @@ public class WebhookController {
         // 4. Process Event & Reconcile Order / Payment transactions
         try {
             if (gatewayOrderId != null && !gatewayOrderId.isBlank()) {
-                Optional<OrderEntity> orderOpt = orderRepository.findByGatewayOrderId(gatewayOrderId);
+                final String finalGatewayOrderId = gatewayOrderId;
+                Optional<OrderEntity> orderOpt = orderRepository.findByGatewayOrderId(finalGatewayOrderId);
                 if (orderOpt.isPresent()) {
                     OrderEntity order = orderOpt.get();
                     if ("payment.captured".equals(eventType) || "order.paid".equals(eventType)) {
@@ -125,7 +126,7 @@ public class WebhookController {
 
                         // Update corresponding payment entity status
                         Optional<PaymentEntity> paymentOpt = paymentRepository.findAllByOrderByCreatedAtDesc().stream()
-                                .filter(p -> gatewayOrderId.equals(p.getGatewayOrderId()) || order.getId().equals(p.getOrderId()))
+                                .filter(p -> finalGatewayOrderId.equals(p.getGatewayOrderId()) || order.getId().equals(p.getOrderId()))
                                 .findFirst();
                         if (paymentOpt.isPresent()) {
                             PaymentEntity payment = paymentOpt.get();

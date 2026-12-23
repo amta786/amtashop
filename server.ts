@@ -5084,6 +5084,79 @@ Respond strictly in JSON format matching the schema.`;
     res.json(summary);
   });
 
+  // Voice Shopping Concierge AI endpoint (using Gemini AI with store catalog & market intelligence)
+  app.post('/api/gemini/voice-assistant', async (req, res) => {
+    try {
+      const { transcript } = req.body || {};
+      const query = String(transcript || '').trim().toLowerCase();
+      if (!query) {
+        return res.status(400).json({ message: 'Transcript query is required.' });
+      }
+
+      await DatasheetService.syncProductsFromPostgreSQLIfNeeded(100);
+      const { items: products } = DatasheetService.listRecords('products', undefined, undefined, 1, 100);
+
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        const matched = products.find(p => 
+          p.name.toLowerCase().includes(query) || 
+          p.category.toLowerCase().includes(query) || 
+          (p.description && p.description.toLowerCase().includes(query))
+        ) || products[0];
+
+        return res.json({
+          reply: `I found our top market pick matching your request: "${matched?.name}". It offers exceptional value at $${matched?.price}. Would you like me to add it to your cart or open checkout?`,
+          recommendedProductId: matched?.id || null,
+          suggestedAction: 'cart',
+          targetSearchQuery: query
+        });
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+      });
+
+      const catalogSummary = products.map(p => `- ID: ${p.id}, Name: ${p.name}, Price: $${p.price}, Category: ${p.category}`).join('\n');
+
+      const prompt = `You are the AWF Voice Shopping Concierge AI. A customer spoke this request: "${transcript}".
+Here is our current store product catalog:
+${catalogSummary}
+
+Analyze the customer request, find the best matching product from our catalog or suggest a market search, and return a JSON object with:
+- "reply": Friendly conversational spoken response (1-2 sentences).
+- "recommendedProductId": The exact ID of the best matching product from the catalog above, or null.
+- "suggestedAction": One of "search", "cart", or "checkout".
+- "targetSearchQuery": Keywords for store search if applicable.
+
+Output ONLY valid JSON matching this structure without markdown formatting.`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json"
+        }
+      });
+
+      const parsed = JSON.parse(response.text?.trim() || '{}');
+      return res.json({
+        reply: parsed.reply || "I've found our top recommendation for you.",
+        recommendedProductId: parsed.recommendedProductId || null,
+        suggestedAction: parsed.suggestedAction || 'search',
+        targetSearchQuery: parsed.targetSearchQuery || query
+      });
+    } catch (err: any) {
+      console.error('[Voice Assistant] Error:', err);
+      res.json({
+        reply: "I understand you're looking for the best market deal. Let me show you our top products.",
+        recommendedProductId: null,
+        suggestedAction: 'search',
+        targetSearchQuery: req.body?.transcript || ''
+      });
+    }
+  });
+
   // Price Comparison Agent endpoint (using Gemini Search Grounding with robust fallbacks)
   app.post('/api/gemini/compare-price', async (req, res) => {
     const { productName, productBrand, price, description } = req.body;
